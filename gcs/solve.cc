@@ -66,6 +66,11 @@ namespace
         bool enabled;
     };
 
+    [[nodiscard]] auto learned_nogoods_constraint_id() -> ConstraintID
+    {
+        return NamedConstraint{"learned_nogoods"};
+    }
+
     auto solve_with_state(unsigned long long depth, Stats & stats, Problem & problem, Propagators & propagators, State & state,
         const optional<Literal> & this_branch_guess, SolveCallbacks & callbacks, const BranchCallback & branch_callback, ProofLogger * const logger,
         bool & this_subtree_contains_solution, Integer & number_of_solutions, optional<Integer> & objective_value, RestartState & restart,
@@ -268,6 +273,9 @@ namespace
                     for (const auto & cond : reduced_prefix)
                         decisions.push_back(cond);
                     decisions.push_back(sibling);
+                    // The nogood is for the learned nogoods constraint to use.
+                    const auto constraint_id = learned_nogoods_constraint_id();
+                    ProofLogger::ReasoningForConstraint reasoning{logger, &constraint_id};
                     logger->emit_learned_nogood(decisions, backtrack_clause_set);
                 }
 
@@ -361,7 +369,7 @@ auto gcs::solve_with(
         // the legacy scan path, for the scan-vs-refined differential and perf check.
         bool refined_nogoods = (std::getenv("GCS_LEARNED_NOGOODS_SCAN") == nullptr);
         auto nogoods_constraint = nogoods_over_learned_store(nogood_store, problem.all_normal_variables(), refined_nogoods);
-        nogoods_constraint.set_constraint_id(NamedConstraint{"learned_nogoods"});
+        nogoods_constraint.set_constraint_id(learned_nogoods_constraint_id());
         std::move(nogoods_constraint).install(propagators, state, optional_proof ? optional_proof->model() : nullptr);
     }
 

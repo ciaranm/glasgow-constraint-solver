@@ -109,7 +109,9 @@ ProofModel::~ProofModel()
 
 auto ProofModel::advance_constraint_counter() -> ProofLineNumber
 {
-    return ProofLineNumber{++_imp->number_of_constraints.number};
+    auto line = ProofLineNumber{++_imp->number_of_constraints.number};
+    names_and_ids_tracker().note_model_row(line);
+    return line;
 }
 
 auto ProofModel::claim_labels(const vector<string> & labels) -> void
@@ -139,6 +141,7 @@ auto ProofModel::begin_constraint_block_comment(const string & constraint_type, 
     _imp->opb += as_string(constraint_id);
     _imp->opb += '\n';
     write_out_pending();
+    names_and_ids_tracker().begin_constraint_block(constraint_id);
 }
 
 auto ProofModel::add_constraint(const Literals & lits) -> void
@@ -508,7 +511,7 @@ auto ProofModel::set_up_direct_only_variable_encoding(SimpleOrProofOnlyIntegerVa
         }
         _imp->opb += ">= -1 ;\n";
         write_out_pending();
-        advance_constraint_counter();
+        names_and_ids_tracker().note_rup_hint_line_for(id, advance_constraint_counter());
     }
 }
 

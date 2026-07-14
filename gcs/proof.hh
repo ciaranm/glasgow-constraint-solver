@@ -76,6 +76,10 @@ namespace gcs
         AssertionLevel assertion_level = AssertionLevel::Off;
         bool assertion_level_set_explicitly = false; ///< Was assertion_level set in code (so it overrides the env var)?
 
+        /// Hint RUP steps with groups of constraints: see set_emit_rup_group_hints.
+        bool emit_rup_group_hints = false;
+        bool emit_rup_group_hints_set_explicitly = false; ///< Was emit_rup_group_hints set in code (so it overrides the env var)?
+
         /// Write annotated assertions instead of full justifications. Work in
         /// progress, not expected to work in every case yet: see AssertionLevel.
         ProofOptions & set_assertion_level(AssertionLevel a = AssertionLevel::Inferences)
@@ -108,6 +112,21 @@ namespace gcs
         ProofOptions & set_compact_boolean_encoding(bool c = true)
         {
             use_compact_boolean_encoding = c;
+            return *this;
+        }
+        /// Experimental: hint each RUP inference that needs no explicit steps
+        /// with a group of constraints, `rup ... : ! &cv[constraint] ;`. The
+        /// group has the constraint's OPB rows, the lines that it has written
+        /// since and not deleted, and the encoding of every variable that it has
+        /// reasoned about. Hints that name lines are also marked with `!`.
+        ///
+        /// This is for generating benchmark proofs. It needs a VeriPB with
+        /// support for `grpa`, groups and markers, which no released version
+        /// has. Also set by GCS_RUP_GROUPS=1 in the environment.
+        ProofOptions & set_emit_rup_group_hints(bool g = true)
+        {
+            emit_rup_group_hints = g;
+            emit_rup_group_hints_set_explicitly = true;
             return *this;
         }
     };

@@ -478,12 +478,48 @@ struct NamesAndIDsTracker::Imp
     bool finalised = false;
     bool use_compact_boolean_encoding = false;
     AssertionLevel assertion_level = AssertionLevel::Off;
+
+    // --- Constraint-group RUP hints (ProofOptions::emit_rup_group_hints) ---
+    //
+    // A checker-side group that grows as the proof does. Members are noted as
+    // their lines are written, and handed to the checker by a `grpa` line just
+    // before the first step that needs them.
+    struct HintGroup
+    {
+        string name;
+        vector<ProofLine> unannounced;
+        std::size_t prune_at = 1024;
+        bool declared = false;
+
+        // Drop deleted lines, which the checker would reject.
+        auto prune(const ProofLogger & logger) -> void
+        {
+            std::erase_if(unannounced, [&](const ProofLine & line) { return logger.line_was_deleted(line); });
+        }
+    };
+
+    bool emit_rup_group_hints = false;
+    // &v[...]: every proof line that forms part of a variable's encoding (atom
+    // definitions, order chain links, boundary pins, bits bound rows, AL1/AM1,
+    // view links, containment and partition rows). It has to be all of them:
+    // unit propagation is only guaranteed to simulate reasoning about bounds
+    // and domains over the complete encoding.
+    map<SimpleOrProofOnlyIntegerVariableID, HintGroup> variable_hint_groups;
+    // &c[...]: the OPB rows of a constraint, and the lines its initialisers and
+    // propagators have written since, for as long as those are not deleted.
+    map<ConstraintID, HintGroup> constraint_hint_groups;
+    // &cv[...]: &c[...], and the &v[...] of every variable that a step of the
+    // constraint has mentioned so far, which are these.
+    map<ConstraintID, set<SimpleOrProofOnlyIntegerVariableID>> variables_in_cv_hint_group;
+    // The constraint whose OPB block is being written.
+    optional<ConstraintID> current_constraint_block;
 };
 
 NamesAndIDsTracker::NamesAndIDsTracker(const ProofOptions & proof_options) : _imp(make_unique<Imp>())
 {
     _imp->use_compact_boolean_encoding = proof_options.use_compact_boolean_encoding;
     _imp->assertion_level = proof_options.assertion_level;
+    _imp->emit_rup_group_hints = proof_options.emit_rup_group_hints;
 
     if (proof_options.proof_file_names.variables_map_file) {
         _imp->variables_map_file_name = *proof_options.proof_file_names.variables_map_file;
@@ -524,6 +560,13 @@ auto NamesAndIDsTracker::emit_proof_line_now_or_at_start(const function<auto(Pro
 {
     if (_imp->logger)
         func(_imp->logger);
+    else if (_imp->current_constraint_block)
+        // Only ever set for constraint-group RUP hints: what a constraint asks
+        // for while its rows are being written is part of its group too.
+        _imp->delayed_proof_steps.push_back([func, id = *_imp->current_constraint_block](ProofLogger * const logger) {
+            ProofLogger::ReasoningForConstraint reasoning{logger, &id};
+            func(logger);
+        });
     else
         _imp->delayed_proof_steps.push_back(func);
 }
@@ -555,6 +598,104 @@ auto NamesAndIDsTracker::associate_condition_with_xliteral(const VariableConditi
 auto NamesAndIDsTracker::track_variable_takes_at_least_one_value(const SimpleOrProofOnlyIntegerVariableID & id, ProofLine line) -> void
 {
     _imp->variable_at_least_one_constraints.emplace(id, line);
+    note_rup_hint_line_for(id, line);
+}
+
+// ----- Constraint-group RUP hints -----------------------------------------
+//
+// Each variable's encoding is a checker-side group &v[...], each constraint's
+// rows and cached lemmas are a group &c[...], and each constraint has a group
+// &cv[...] that includes its &c[...] and the &v[...] of every variable it has
+// reasoned about. A RUP step that needs nothing else is hinted with just the
+// &cv[...] of its constraint. Groups are included by reference, so adding to a
+// &v[...] also adds to every &cv[...] that includes it.
+
+auto NamesAndIDsTracker::note_rup_hint_line_for(const SimpleOrProofOnlyIntegerVariableID & id, const ProofLine & line) -> void
+{
+    if (! _imp->emit_rup_group_hints)
+        return;
+    // At the higher assertion levels some definitions are not written, and
+    // have a zero in place of their line.
+    if (auto n = std::get_if<ProofLineNumber>(&line); n && n->number == 0)
+        return;
+    _imp->variable_hint_groups[id].unannounced.push_back(line);
+}
+
+auto NamesAndIDsTracker::note_rup_hint_line_for(const ConstraintID & id, const ProofLine & line) -> void
+{
+    if (! _imp->emit_rup_group_hints)
+        return;
+    auto & group = _imp->constraint_hint_groups[id];
+    group.unannounced.push_back(line);
+    // A constraint that writes a lot of scaffolding might rarely use its group.
+    if (_imp->logger && group.unannounced.size() >= group.prune_at) {
+        group.prune(*_imp->logger);
+        group.prune_at = std::max<std::size_t>(1024, 2 * group.unannounced.size());
+    }
+}
+
+auto NamesAndIDsTracker::begin_constraint_block(const ConstraintID & id) -> void
+{
+    if (_imp->emit_rup_group_hints)
+        _imp->current_constraint_block = id;
+}
+
+auto NamesAndIDsTracker::note_model_row(const ProofLine & line) -> void
+{
+    if (_imp->current_constraint_block)
+        note_rup_hint_line_for(*_imp->current_constraint_block, line);
+}
+
+auto NamesAndIDsTracker::announce_hint_group_for(const SimpleOrProofOnlyIntegerVariableID & id) -> const string &
+{
+    auto & group = _imp->variable_hint_groups[id];
+    if (! group.declared)
+        group.name = "v[" + definitional_label_base(id) + "]";
+
+    // The atoms of a view reach the encoding of the variable it is a view of
+    // through the link rows, so a step about the view can need both.
+    vector<string> included;
+    if (auto pid_ptr = std::get_if<ProofOnlySimpleIntegerVariableID>(&id))
+        if (auto view_it = _imp->view_proof_only_to_view.find(*pid_ptr); view_it != _imp->view_proof_only_to_view.end()) {
+            const auto & underlying = announce_hint_group_for(view_it->second.actual_variable);
+            if (! group.declared)
+                included.push_back(underlying);
+        }
+
+    group.prune(*_imp->logger);
+    if (! group.declared || ! group.unannounced.empty())
+        _imp->logger->emit_rup_hint_group_add(group.name, included, group.unannounced);
+    group.unannounced.clear();
+    group.declared = true;
+    return group.name;
+}
+
+auto NamesAndIDsTracker::rup_hint_group_for(const ConstraintID & id, const vector<SimpleOrProofOnlyIntegerVariableID> & vars) -> string
+{
+    auto cv_name = "cv[" + as_string(id) + "]";
+    vector<string> new_in_cv;
+
+    auto & c_group = _imp->constraint_hint_groups[id];
+    if (! c_group.declared) {
+        c_group.name = "c[" + as_string(id) + "]";
+        new_in_cv.push_back(c_group.name);
+    }
+    c_group.prune(*_imp->logger);
+    if (! c_group.declared || ! c_group.unannounced.empty())
+        _imp->logger->emit_rup_hint_group_add(c_group.name, {}, c_group.unannounced);
+    c_group.unannounced.clear();
+    c_group.declared = true;
+
+    auto & already_in_cv = _imp->variables_in_cv_hint_group[id];
+    for (const auto & var : vars) {
+        const auto & v_name = announce_hint_group_for(var);
+        if (already_in_cv.insert(var).second)
+            new_in_cv.push_back(v_name);
+    }
+
+    if (! new_in_cv.empty())
+        _imp->logger->emit_rup_hint_group_add(cv_name, new_in_cv, {});
+    return cv_name;
 }
 
 auto NamesAndIDsTracker::need_constraint_saying_variable_takes_at_least_one_value(IntegerVariableID var) -> ProofLine
@@ -570,6 +711,7 @@ auto NamesAndIDsTracker::need_constraint_saying_variable_takes_at_least_one_valu
                     al1s += 1_i * (var == v);
 
                 auto line = _imp->logger->emit_rup_proof_line(al1s >= 1_i, ProofLevel::TopAndCore);
+                note_rup_hint_line_for(var, line);
                 result = _imp->variable_at_least_one_constraints.emplace(var, line).first;
             }
             return result->second;
@@ -592,6 +734,7 @@ auto NamesAndIDsTracker::need_constraint_saying_variable_takes_at_least_one_valu
                         al1s += 1_i * (*v_id == v);
 
                     auto line = _imp->logger->emit_rup_proof_line(al1s >= 1_i, ProofLevel::TopAndCore);
+                    note_rup_hint_line_for(*v_id, line);
                     result = _imp->variable_at_least_one_constraints.emplace(*v_id, line).first;
                 }
                 return result->second;
@@ -748,6 +891,7 @@ auto NamesAndIDsTracker::ensure_boundary_pin(const SimpleOrProofOnlyIntegerVaria
         // emitting the same unit again --- which is what the pin being a
         // persistent top-of-proof line is for.
         _imp->atoms_for(id).ge_pins.insert_or_assign(v.raw_value, line);
+        note_rup_hint_line_for(id, line);
     });
 }
 
@@ -1241,6 +1385,8 @@ auto NamesAndIDsTracker::need_direct_encoding_for(SimpleOrProofOnlyIntegerVariab
     }
 
     _imp->atoms_for(id).eq_defs.try_emplace(v.raw_value, pair{forwards_line, reverse_line});
+    note_rup_hint_line_for(id, forwards_line);
+    note_rup_hint_line_for(id, reverse_line);
 
     // If `id` is a view's proof-only var, eagerly emit the
     // eq-atom-level link `V=v <=> X=k_x` as two RUP lines. The GE-atom
@@ -1277,14 +1423,14 @@ auto NamesAndIDsTracker::need_direct_encoding_for(SimpleOrProofOnlyIntegerVariab
             // drops the step entirely during model building, losing the
             // channelling between the proof-only encoding and the actual
             // variable. See the matching pattern in need_gevar's bound links.
-            emit_proof_line_now_or_at_start([v_cond, x_cond](ProofLogger * const logger) {
+            emit_proof_line_now_or_at_start([this, id, v_cond, x_cond](ProofLogger * const logger) {
                 if (logger->get_assertion_level() > AssertionLevel::Links)
                     return;
 
                 auto assert_or_rup =
                     logger->get_assertion_level() == AssertionLevel::Links ? ProofRule(AssertProofRule{}) : ProofRule(RUPProofRule{});
-                logger->emit(assert_or_rup, WPBSum{} + 1_i * ! v_cond + 1_i * x_cond >= 1_i, ProofLevel::TopAndCore);
-                logger->emit(assert_or_rup, WPBSum{} + 1_i * ! x_cond + 1_i * v_cond >= 1_i, ProofLevel::TopAndCore);
+                note_rup_hint_line_for(id, logger->emit(assert_or_rup, WPBSum{} + 1_i * ! v_cond + 1_i * x_cond >= 1_i, ProofLevel::TopAndCore));
+                note_rup_hint_line_for(id, logger->emit(assert_or_rup, WPBSum{} + 1_i * ! x_cond + 1_i * v_cond >= 1_i, ProofLevel::TopAndCore));
             });
         }
     }
@@ -1362,6 +1508,8 @@ auto NamesAndIDsTracker::need_gevar(SimpleOrProofOnlyIntegerVariableID id, Integ
             [&](const auto & id) { return _imp->logger->emit_red_proof_lines_reifying(WPBSum{} + (1_i * id) >= v, id >= v, ProofLevel::TopAndCore); },
             id);
         _imp->atoms_for(id).ge_defs.try_emplace(v.raw_value, def_lines);
+        note_rup_hint_line_for(id, def_lines.first);
+        note_rup_hint_line_for(id, def_lines.second);
     }
     else {
         // Label the two halves @<base>[ge<v>][r]/[f]: the base is @i[name] for a
@@ -1370,13 +1518,15 @@ auto NamesAndIDsTracker::need_gevar(SimpleOrProofOnlyIntegerVariableID id, Integ
         // ~ge..) is cake's [r]; the second is [f]. v may be negative -- veripb
         // 3.0.2 allows `-` in @labels.
         string ge_label = definitional_label_base(id) + "[ge" + to_string(v.raw_value) + "]";
-        _imp->atoms_for(id).ge_defs.try_emplace(v.raw_value,
-            visit(
-                [&](const auto & vid) -> pair<ProofLine, ProofLine> {
-                    return pair{_imp->model->add_labelled_constraint(ge_label + "[r]", WPBSum{} + (1_i * vid) >= v, {{vid >= v}}),
-                        _imp->model->add_labelled_constraint(ge_label + "[f]", WPBSum{} + (-1_i * vid) >= -v + 1_i, {{vid < v}})};
-                },
-                id));
+        auto def_lines = visit(
+            [&](const auto & vid) -> pair<ProofLine, ProofLine> {
+                return pair{_imp->model->add_labelled_constraint(ge_label + "[r]", WPBSum{} + (1_i * vid) >= v, {{vid >= v}}),
+                    _imp->model->add_labelled_constraint(ge_label + "[f]", WPBSum{} + (-1_i * vid) >= -v + 1_i, {{vid < v}})};
+            },
+            id);
+        _imp->atoms_for(id).ge_defs.try_emplace(v.raw_value, def_lines);
+        note_rup_hint_line_for(id, def_lines.first);
+        note_rup_hint_line_for(id, def_lines.second);
         ++_imp->model_variables;
     }
 
@@ -1434,12 +1584,12 @@ auto NamesAndIDsTracker::need_gevar(SimpleOrProofOnlyIntegerVariableID id, Integ
         overloaded{
             [&](const ProofOnlySimpleIntegerVariableID & id) {
                 auto chain_con = WPBSum{} + (1_i * (id >= v)) + (1_i * ! (id >= *higher_gevar)) >= 1_i;
-                emit_proof_line_now_or_at_start([c = chain_con, link_hint](ProofLogger * const logger) {
+                emit_proof_line_now_or_at_start([this, id, c = chain_con, link_hint](ProofLogger * const logger) {
                     if (logger->get_assertion_level() > AssertionLevel::Links)
                         return;
                     ProofRule assert_or_rup =
                         logger->get_assertion_level() == AssertionLevel::Links ? ProofRule(AssertProofRule{}) : ProofRule(RUPProofRule{});
-                    logger->emit(assert_or_rup, c, ProofLevel::TopAndCore, link_hint);
+                    note_rup_hint_line_for(id, logger->emit(assert_or_rup, c, ProofLevel::TopAndCore, link_hint));
                 });
             }, //
             [&](const SimpleIntegerVariableID & id) {
@@ -1448,13 +1598,14 @@ auto NamesAndIDsTracker::need_gevar(SimpleOrProofOnlyIntegerVariableID id, Integ
                 }
                 else if (_imp->assertion_level == AssertionLevel::Links) {
                     auto chain_con = WPBSum{} + (1_i * (id >= v)) + (1_i * ! (id >= *higher_gevar)) >= 1_i;
-                    emit_proof_line_now_or_at_start([c = chain_con, link_hint](ProofLogger * const logger) {
-                        logger->emit(AssertProofRule{}, c, ProofLevel::TopAndCore, link_hint);
+                    emit_proof_line_now_or_at_start([this, id, c = chain_con, link_hint](ProofLogger * const logger) {
+                        note_rup_hint_line_for(id, logger->emit(AssertProofRule{}, c, ProofLevel::TopAndCore, link_hint));
                     });
                 }
                 else {
                     auto pol = make_pol_chain_line(id >= v, ! (id >= *higher_gevar));
-                    emit_proof_line_now_or_at_start([pol](ProofLogger * const logger) { pol->emit(*logger, ProofLevel::TopAndCore); });
+                    emit_proof_line_now_or_at_start(
+                        [this, id, pol](ProofLogger * const logger) { note_rup_hint_line_for(id, pol->emit(*logger, ProofLevel::TopAndCore)); });
                 }
             } //
         }
@@ -1466,12 +1617,12 @@ auto NamesAndIDsTracker::need_gevar(SimpleOrProofOnlyIntegerVariableID id, Integ
         overloaded{
             [&](const ProofOnlySimpleIntegerVariableID & id) {
                 auto chain_con = WPBSum{} + (1_i * (id >= *prev(this_gevar))) + (1_i * ! (id >= v)) >= 1_i;
-                emit_proof_line_now_or_at_start([c = chain_con, link_hint = link_hint](ProofLogger * const logger) {
+                emit_proof_line_now_or_at_start([this, id, c = chain_con, link_hint = link_hint](ProofLogger * const logger) {
                     if (logger->get_assertion_level() > AssertionLevel::Links)
                         return;
                     ProofRule assert_or_rup =
                         logger->get_assertion_level() == AssertionLevel::Links ? ProofRule(AssertProofRule{}) : ProofRule(RUPProofRule{});
-                    logger->emit(assert_or_rup, c, ProofLevel::TopAndCore, link_hint);
+                    note_rup_hint_line_for(id, logger->emit(assert_or_rup, c, ProofLevel::TopAndCore, link_hint));
                 });
             }, //
             [&](const SimpleIntegerVariableID & id) {
@@ -1480,13 +1631,14 @@ auto NamesAndIDsTracker::need_gevar(SimpleOrProofOnlyIntegerVariableID id, Integ
                 }
                 else if (_imp->assertion_level == AssertionLevel::Links) {
                     auto chain_con = WPBSum{} + (1_i * (id >= *prev(this_gevar))) + (1_i * ! (id >= v)) >= 1_i;
-                    emit_proof_line_now_or_at_start([c = chain_con, link_hint = link_hint](ProofLogger * const logger) {
-                        logger->emit(AssertProofRule{}, c, ProofLevel::TopAndCore, link_hint);
+                    emit_proof_line_now_or_at_start([this, id, c = chain_con, link_hint = link_hint](ProofLogger * const logger) {
+                        note_rup_hint_line_for(id, logger->emit(AssertProofRule{}, c, ProofLevel::TopAndCore, link_hint));
                     });
                 }
                 else {
                     auto pol = make_pol_chain_line(id >= *prev(this_gevar), ! (id >= v));
-                    emit_proof_line_now_or_at_start([pol](ProofLogger * const logger) { pol->emit(*logger, ProofLevel::TopAndCore); });
+                    emit_proof_line_now_or_at_start(
+                        [this, id, pol](ProofLogger * const logger) { note_rup_hint_line_for(id, pol->emit(*logger, ProofLevel::TopAndCore)); });
                 }
             } //
         }
@@ -1531,9 +1683,9 @@ auto NamesAndIDsTracker::need_gevar(SimpleOrProofOnlyIntegerVariableID id, Integ
                 auto x_cond = view.negate_first ? ! x_atom : x_atom;
                 auto d1 = WPBSum{} + 1_i * ! v_atom + 1_i * x_cond >= 1_i;
                 auto d2 = WPBSum{} + 1_i * ! x_cond + 1_i * v_atom >= 1_i;
-                emit_proof_line_now_or_at_start([d1, d2, link_hint](ProofLogger * const logger) {
-                    logger->emit(AssertProofRule{}, d1, ProofLevel::TopAndCore, link_hint);
-                    logger->emit(AssertProofRule{}, d2, ProofLevel::TopAndCore, link_hint);
+                emit_proof_line_now_or_at_start([this, id, d1, d2, link_hint](ProofLogger * const logger) {
+                    note_rup_hint_line_for(id, logger->emit(AssertProofRule{}, d1, ProofLevel::TopAndCore, link_hint));
+                    note_rup_hint_line_for(id, logger->emit(AssertProofRule{}, d2, ProofLevel::TopAndCore, link_hint));
                 });
                 return;
             }
@@ -1555,9 +1707,9 @@ auto NamesAndIDsTracker::need_gevar(SimpleOrProofOnlyIntegerVariableID id, Integ
                 b1->add(*v_fwd_line).add(link.first).add(d1_x).saturate();
                 auto b2 = make_shared<PolBuilder>();
                 b2->add(*v_rev_line).add(link.second).add(d2_x).saturate();
-                emit_proof_line_now_or_at_start([b1, b2](ProofLogger * const logger) {
-                    b1->emit(*logger, ProofLevel::TopAndCore);
-                    b2->emit(*logger, ProofLevel::TopAndCore);
+                emit_proof_line_now_or_at_start([this, id, b1, b2](ProofLogger * const logger) {
+                    note_rup_hint_line_for(id, b1->emit(*logger, ProofLevel::TopAndCore));
+                    note_rup_hint_line_for(id, b2->emit(*logger, ProofLevel::TopAndCore));
                 });
             }
         }
@@ -1602,7 +1754,7 @@ auto NamesAndIDsTracker::link_immediate_containment(SimpleOrProofOnlyIntegerVari
                 else
                     edge += 1_i * not_in_range(id, clo, chi);
                 edge += 1_i * in_range(id, plo, phi);
-                _imp->logger->emit_rup_proof_line(move(edge) >= 1_i, ProofLevel::TopAndCore);
+                note_rup_hint_line_for(id, _imp->logger->emit_rup_proof_line(move(edge) >= 1_i, ProofLevel::TopAndCore));
             },
             id);
     };
@@ -1681,6 +1833,8 @@ auto NamesAndIDsTracker::define_plain_invar(SimpleOrProofOnlyIntegerVariableID i
         : make_pair(ProofLine{}, ProofLine{});
 
     _imp->invars_that_exist[id].emplace(pair{lo, hi}, lines);
+    note_rup_hint_line_for(id, lines.first);
+    note_rup_hint_line_for(id, lines.second);
 
     // No containment tree apparatus needed at higher assertion levels.
     if (_imp->logger->get_assertion_level() > AssertionLevel::Links)
@@ -1746,7 +1900,7 @@ auto NamesAndIDsTracker::ensure_partition_cut(SimpleOrProofOnlyIntegerVariableID
     visit([&](const auto & id) { covering += 1_i * not_in_range(id, a, b); }, id);
     append_cell_literal_to(covering, id, a, p - 1_i);
     append_cell_literal_to(covering, id, p, b);
-    _imp->logger->emit_rup_proof_line(move(covering) >= 1_i, ProofLevel::TopAndCore);
+    note_rup_hint_line_for(id, _imp->logger->emit_rup_proof_line(move(covering) >= 1_i, ProofLevel::TopAndCore));
 }
 
 auto NamesAndIDsTracker::init_interval_partition(SimpleOrProofOnlyIntegerVariableID id, Integer request_lo, Integer request_hi) -> void
@@ -1792,7 +1946,7 @@ auto NamesAndIDsTracker::init_interval_partition(SimpleOrProofOnlyIntegerVariabl
             define_plain_invar(id, cell_lo, cell_hi);
         append_cell_literal_to(root_covering, id, cell_lo, cell_hi);
     }
-    _imp->logger->emit_rup_proof_line(move(root_covering) >= 1_i, ProofLevel::TopAndCore);
+    note_rup_hint_line_for(id, _imp->logger->emit_rup_proof_line(move(root_covering) >= 1_i, ProofLevel::TopAndCore));
 }
 
 auto NamesAndIDsTracker::define_invar_with_covering(SimpleOrProofOnlyIntegerVariableID id, Integer lo, Integer hi) -> void
@@ -1838,7 +1992,7 @@ auto NamesAndIDsTracker::define_invar_with_covering(SimpleOrProofOnlyIntegerVari
     visit([&](const auto & id) { covering += 1_i * not_in_range(id, lo, hi); }, id);
     for (auto it = boundaries.find(span_lo); *it != span_hi + 1_i; ++it)
         append_cell_literal_to(covering, id, *it, *next(it) - 1_i);
-    _imp->logger->emit_rup_proof_line(move(covering) >= 1_i, ProofLevel::TopAndCore);
+    note_rup_hint_line_for(id, _imp->logger->emit_rup_proof_line(move(covering) >= 1_i, ProofLevel::TopAndCore));
 }
 
 auto NamesAndIDsTracker::mirror_invar_across_view_link(SimpleOrProofOnlyIntegerVariableID id, Integer lo, Integer hi) -> void
@@ -1881,8 +2035,8 @@ auto NamesAndIDsTracker::mirror_invar_across_view_link(SimpleOrProofOnlyIntegerV
         auto assert_or_rup = _imp->logger->get_assertion_level() == AssertionLevel::Links ? ProofRule(AssertProofRule{}) : ProofRule(RUPProofRule{});
         auto v_cond = in_range(v_id, a, b);
         auto x_cond = in_range(x, p, q);
-        _imp->logger->emit(assert_or_rup, WPBSum{} + 1_i * ! v_cond + 1_i * x_cond >= 1_i, ProofLevel::TopAndCore);
-        _imp->logger->emit(assert_or_rup, WPBSum{} + 1_i * ! x_cond + 1_i * v_cond >= 1_i, ProofLevel::TopAndCore);
+        note_rup_hint_line_for(v_id, _imp->logger->emit(assert_or_rup, WPBSum{} + 1_i * ! v_cond + 1_i * x_cond >= 1_i, ProofLevel::TopAndCore));
+        note_rup_hint_line_for(v_id, _imp->logger->emit(assert_or_rup, WPBSum{} + 1_i * ! x_cond + 1_i * v_cond >= 1_i, ProofLevel::TopAndCore));
     };
 
     // Called for every range literal at the point it is *named*: from need_invar,
@@ -2073,6 +2227,8 @@ auto NamesAndIDsTracker::need_view(const ViewOfIntegerVariableID & view) -> Proo
     _imp->view_proof_only_vars.emplace(view, v_id);
     _imp->view_proof_only_to_view.emplace(v_id, view);
     _imp->view_link_ids.emplace(v_id, pair{link_le, link_ge});
+    note_rup_hint_line_for(v_id, link_le);
+    note_rup_hint_line_for(v_id, link_ge);
     _imp->views_of_variable[view.actual_variable].push_back(v_id);
 
     derive_view_bound_lines(view, v_id, link_le, link_ge);
@@ -2248,6 +2404,8 @@ auto NamesAndIDsTracker::declared_bounds(const IntegerVariableID & id) const -> 
 auto NamesAndIDsTracker::track_bound_rows(const SimpleOrProofOnlyIntegerVariableID & id, ProofLine lower_row, ProofLine upper_row) -> void
 {
     _imp->integer_variable_bound_rows.emplace(id, pair{lower_row, upper_row});
+    note_rup_hint_line_for(id, lower_row);
+    note_rup_hint_line_for(id, upper_row);
 }
 
 auto NamesAndIDsTracker::bound_rows(const SimpleOrProofOnlyIntegerVariableID & id) const -> optional<pair<ProofLine, ProofLine>>

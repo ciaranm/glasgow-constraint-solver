@@ -29,6 +29,11 @@ namespace gcs::innards
     struct RUPProofRule
     {
         std::optional<std::vector<ProofLine>> lines;
+
+        /// Hint with the group of the constraint that is reasoning: see
+        /// ProofOptions::emit_rup_group_hints. For
+        /// ProofLogger::emit_under_reason only.
+        bool use_constraint_group = false;
     };
 
     struct AssertProofRule
@@ -83,6 +88,15 @@ namespace gcs::innards
         auto advance_proof_line_number() -> ProofLineNumber;
 
         auto record_proof_line(ProofLineNumber line, ProofLevel level) -> ProofLineNumber;
+
+        // The group for a RUPProofRule with use_constraint_group set. Every
+        // condition in the step must already have its proof name, since the
+        // group has to include the definitions.
+        auto rup_hint_group_for(const ReasonLiterals & reason, const SumLessThanEqual<Weighted<PseudoBooleanTerm>> & ineq) -> std::string;
+
+        // Mark the hints of a RUP step as sufficient, if the checker is one
+        // that knows about markers.
+        auto append_rup_hint_marker_to(std::string &) const -> void;
 
         auto end_proof() -> void;
 
@@ -218,6 +232,44 @@ namespace gcs::innards
          * infer(lit, JustifyUsingRUP{}, reason).
          */
         auto infer_using_hinted_rup(const Literal & lit, const RUPProofRule & rule, const ReasonLiterals & reason) -> void;
+
+        /**
+         * \brief While one of these is alive, whatever is written belongs to
+         * the given constraint, for constraint-group RUP hints (see
+         * ProofOptions::emit_rup_group_hints).
+         *
+         * infer() hints a plain RUP with that constraint's group, and any other
+         * lines become members of it. A null constraint means that neither
+         * happens, for a RUP that needs lines which are not in any group. The
+         * constraint ID must outlive this. The logger may be null.
+         */
+        class ReasoningForConstraint
+        {
+        private:
+            ProofLogger * const _logger;
+            const ConstraintID * _previous = nullptr;
+
+        public:
+            ReasoningForConstraint(ProofLogger * const logger, const ConstraintID * const constraint_id);
+            ~ReasoningForConstraint();
+
+            ReasoningForConstraint(const ReasoningForConstraint &) = delete;
+            auto operator=(const ReasoningForConstraint &) -> ReasoningForConstraint & = delete;
+        };
+
+        /**
+         * \brief Has this line been deleted? Only known when writing
+         * constraint-group RUP hints, and not for a line given by its label.
+         */
+        [[nodiscard]] auto line_was_deleted(const ProofLine &) const -> bool;
+
+        /**
+         * \brief Write a `grpa` line, which adds groups and lines to a group.
+         * None of the lines may have been deleted.
+         *
+         * It derives no constraint, so it does not get a line number.
+         */
+        auto emit_rup_hint_group_add(const std::string & name, const std::vector<std::string> & groups, const std::vector<ProofLine> & lines) -> void;
 
         /**
          * \brief Return the current <em>active proof level</em> &mdash; the

@@ -169,6 +169,10 @@ namespace gcs::innards
         auto derive_view_bound_lines(
             const ViewOfIntegerVariableID & view, const ProofOnlySimpleIntegerVariableID & v_id, ProofLine link_le, ProofLine link_ge) -> void;
 
+        // Bring the &v[...] group of a variable up to date in the checker, and
+        // return its name.
+        auto announce_hint_group_for(const SimpleOrProofOnlyIntegerVariableID &) -> const std::string &;
+
     public:
         /**
          * \name Constructors, destructors, and the like.
@@ -663,6 +667,47 @@ namespace gcs::innards
          * Track that an at-least-one constraint exists for a given variable.
          */
         auto track_variable_takes_at_least_one_value(const SimpleOrProofOnlyIntegerVariableID &, ProofLine) -> void;
+
+        /**
+         * \name Constraint-group RUP hints (ProofOptions::emit_rup_group_hints)
+         *
+         * The functions that note a line do nothing unless group hints are on.
+         * \{
+         */
+
+        /**
+         * Note a line that is part of a variable's encoding, and so of its
+         * &v[...] group.
+         */
+        auto note_rup_hint_line_for(const SimpleOrProofOnlyIntegerVariableID &, const ProofLine &) -> void;
+
+        /**
+         * Note a line that a constraint's later RUP steps may need, and so a
+         * member of its &c[...] group.
+         */
+        auto note_rup_hint_line_for(const ConstraintID &, const ProofLine &) -> void;
+
+        /**
+         * The OPB rows written from now until the next call are the given
+         * constraint's.
+         */
+        auto begin_constraint_block(const ConstraintID &) -> void;
+
+        /**
+         * Note an OPB row, as a member of the &c[...] group of the constraint
+         * whose block is being written, if any.
+         */
+        auto note_model_row(const ProofLine &) -> void;
+
+        /**
+         * The name of the group to hint a RUP step with, for a step that a
+         * constraint takes about the given variables. Writes any `grpa` lines
+         * needed to bring the group up to date first. Only for when group hints
+         * are on and the proof has started.
+         */
+        [[nodiscard]] auto rup_hint_group_for(const ConstraintID &, const std::vector<SimpleOrProofOnlyIntegerVariableID> &) -> std::string;
+
+        /** \} */
 
         /**
          * Track that a given proof flag exists with this name.

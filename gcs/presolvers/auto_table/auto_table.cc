@@ -133,7 +133,12 @@ auto AutoTable::run(Problem & problem, Propagators & propagators, State & initia
     // accumulated and the other overwritten.
     size_t search_nodes = 0;
     auto selector_var_id = initial_state.what_variable_id_will_be_created_next();
-    solve_subproblem(0, tuples, _vars, propagators, initial_state, nullopt, branch_callback, logger, selector_var_id, search_nodes);
+    // A presolver-derived propagator has no posted-constraint identity of its own.
+    const ConstraintID constraint_id = CurrentlyUnnamedConstraint{};
+    {
+        ProofLogger::ReasoningForConstraint reasoning{logger, &constraint_id};
+        solve_subproblem(0, tuples, _vars, propagators, initial_state, nullopt, branch_callback, logger, selector_var_id, search_nodes);
+    }
 
     _stats->tuples = tuples.size();
     _stats->search_nodes = search_nodes;
@@ -165,9 +170,8 @@ auto AutoTable::run(Problem & problem, Propagators & propagators, State & initia
 
     Triggers triggers;
     triggers.on_change = {_vars.begin(), _vars.end()};
-    // A presolver-derived propagator has no posted-constraint identity of its own.
     propagators.install(
-        CurrentlyUnnamedConstraint{},
+        constraint_id,
         [data = move(data)](const State & state, auto & inference, ProofLogger * const logger) -> PropagatorState {
             return propagate_extensional(data, state, inference, logger);
         },

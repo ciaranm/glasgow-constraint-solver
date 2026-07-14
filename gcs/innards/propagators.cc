@@ -382,7 +382,15 @@ struct Propagators::Imp : RefinedWatchSink
     std::map<std::pair<const void *, std::type_index>, std::any> shared_derived_data;
 
     vector<PropagationFunction> propagation_functions;
-    std::array<vector<InitialisationFunction>, number_of_initialiser_priorities> initialisation_functions_by_priority;
+    struct Initialiser
+    {
+        InitialisationFunction function;
+        optional<ConstraintID> constraint_id;
+    };
+
+    std::array<vector<Initialiser>, number_of_initialiser_priorities> initialisation_functions_by_priority;
+    // Which constraint install_initialiser() is being called for, if known.
+    optional<ConstraintID> installing_constraint;
     // How many of each bucket initialise() has already run. A presolver can
     // install a constraint after the first round, and that constraint's
     // initialiser has to run like any other: the next round picks up from here,
@@ -916,7 +924,12 @@ auto Propagators::disable_propagators_for_constraints(std::span<const Constraint
 
 auto Propagators::install_initialiser(InitialisationFunction && f, InitialiserPriority priority) -> void
 {
-    _imp->initialisation_functions_by_priority[to_underlying(priority)].emplace_back(move(f));
+    _imp->initialisation_functions_by_priority[to_underlying(priority)].push_back(Imp::Initialiser{move(f), _imp->installing_constraint});
+}
+
+auto Propagators::set_installing_constraint(const optional<ConstraintID> & constraint_id) -> void
+{
+    _imp->installing_constraint = constraint_id;
 }
 
 auto Propagators::initialise(State & state, ProofLogger * const logger) -> bool
@@ -938,10 +951,13 @@ auto Propagators::initialise(State & state, ProofLogger * const logger) -> bool
             // By index, and re-reading the size: the bucket can grow underneath
             // this loop.
             while (_imp->initialisers_already_run[priority] < _imp->initialisation_functions_by_priority[priority].size()) {
-                auto & f = _imp->initialisation_functions_by_priority[priority][_imp->initialisers_already_run[priority]];
+                auto & [f, constraint_id] = _imp->initialisation_functions_by_priority[priority][_imp->initialisers_already_run[priority]];
                 ++_imp->initialisers_already_run[priority];
                 anything_left = true;
 
+                // Copied, since the bucket can be reallocated while f runs.
+                auto owner = constraint_id;
+                ProofLogger::ReasoningForConstraint reasoning{logger, owner ? &*owner : nullptr};
                 try {
                     // As in propagate(): with no logger, run the lean tracker.
                     if (logger) {
@@ -1356,6 +1372,7 @@ auto Propagators::propagate(const Literals & guesses, State & state, ProofLogger
                     _imp->propagator_stats_wanted == PropagatorStatsWanted::Time ? &_imp->nanos_by_propagator[propagator_id] : nullptr};
                 tracker.begin_propagator_run();
                 RefinedWatchContext watches{*_imp, propagator_id, _imp->inbox_by_propagator[propagator_id]};
+                ProofLogger::ReasoningForConstraint reasoning{logger, &_imp->constraint_ids[_imp->propagator_constraint_index[propagator_id]]};
                 auto propagator_state = _imp->propagation_functions[propagator_id](state, tracker, logger, watches);
                 // The fired set has now been delivered; clear it so that, if this
                 // propagator is woken again later in this fixpoint, it sees only the
