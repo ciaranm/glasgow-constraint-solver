@@ -395,13 +395,13 @@ cover `t`:
      witness has a variable capacity, a converted height or a set-aside task,
      a `recover_constant_argument_row` `pol` comes first. That reduction is
      uncached, once per pair (#705 item 3).
-3. The merge induction (`recover_am1_from_pairs`), ending on an `ia` pin to
-   `Σ_{p ∈ K, active} cact_{p,t} ≤ 1` at `Top`.
+3. The merge (`recover_am1_from_pairs`): one `cases` line over the members,
+   deriving `Σ_{p ∈ K, active} cact_{p,t} ≤ 1` at `Top`.
 
 A time point with one member present emits a single RUP `cact ≤ 1` at `Top`
 instead, with no comment marker.
 
-**Deletion.** Everything but the pin is deleted when the scaffolding scope
+**Deletion.** Everything but the merged line is deleted when the scaffolding scope
 closes. The pin lives at `Top` for the rest of the proof, unless a later
 stretch makes the install decline, in which case every row already derived
 for the constraint is deleted (`cumulative.md`).
@@ -663,15 +663,17 @@ it enables is certified in the proof, and nothing it writes is an assertion.
 - **Proof technique** — per time point: `pol` (the pairwise at-most-one, by
   weakening, saturation and division by the margin `h_u + h_v − C`, per
   `build_am1_from_row`; one `pol` with the pair's bridges stacked on it), then
-  a `pol` sequence (the clique merge, the classical induction in
-  `am1_from_pairs.hh`), then `ia` (the pin). Where the two at-most-one demands
-  both exceed `C`, the line comes out at degree zero and is strictly
-  stronger; the induction still advances and the `ia` still passes
-  (`pair_both_over`). A single member present gives `RUP`. The procedure is
-  ours: the at-most-one recovery and the bridge are from this codebase. The
-  merge is textbook clique-from-pairs cutting planes. The preconditions are
-  that the members are pairwise distinct and that each pair line really is
-  that pair's at-most-one; the pin checks the conclusion's shape, not those.
+  one `cases` line over the members (the clique merge, in
+  `am1_from_pairs.hh`): where a member is active, its at-most-ones propagate
+  the others inactive. Where the two at-most-one demands both exceed `C`, the
+  pair line comes out at degree zero and is strictly stronger, which the
+  merge's branches accept just the same (`pair_both_over`). A single member
+  present gives `RUP`. The procedure is ours: the at-most-one recovery and the
+  bridge are from this codebase. The merge replaces textbook clique-from-pairs
+  cutting planes. The preconditions are that the members are pairwise distinct
+  and that each pair line propagates at least as strongly as that pair's
+  at-most-one; a member whose branch does not close is rejected at the
+  `cases` line.
 - **Neutral?** Time-table neutral, which is why time-tabling is off. A pair is
   already apart on its witness, so the derived profile adds nothing. The test
   asserts the same solution set and recursion count with energy rules off
@@ -1262,8 +1264,8 @@ the cross-resource conflict graph, with capacity bound `L` and budgets `N_cover`
 and `N_out`. This audit did not survey earlier uses of conflict cliques as
 implied unary resources. It knows of no earlier certification of the
 inference. Here it is certified per time
-point in cutting planes, with the clique merge being the textbook induction
-from pairwise at-most-ones.
+point in cutting planes, with the clique merge, the textbook induction from
+pairwise at-most-ones, written as one `cases` step.
 
 ## Further reading
 

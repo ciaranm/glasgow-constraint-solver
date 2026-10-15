@@ -1,25 +1,25 @@
 /* Merging pairwise at-most-ones into a clique inequality.
  *
- * Nothing here goes near a Cumulative. The routine's whole job is the cutting-
- * planes arithmetic, so it is tested on a micro model of `k` fresh flags whose
- * only constraints are the pairwise at-most-ones --- and that model is
- * *satisfiable* (everything false satisfies every at-most-one), which matters:
- * against an unsatisfiable one every RUP step is vacuously valid and a
- * corrupted derivation would sail through, which is the trap #656 walked into.
+ * Nothing here goes near a Cumulative. The routine is tested on a micro model
+ * of `k` fresh flags whose only constraints are the pairwise at-most-ones ---
+ * and that model is *satisfiable* (everything false satisfies every
+ * at-most-one), which matters: against an unsatisfiable one every RUP step is
+ * vacuously valid and a corrupted derivation would sail through, which is the
+ * trap #656 walked into.
  *
- * The four claims made here are separate:
+ * The claims made here are separate:
  *
- *   1. the derivation follows, for cliques of two to twelve;
- *   2. the line that comes back is the clique inequality and not something
- *      weaker --- which nothing but the `ia` pin can say *here*, because every
- *      step of a corrupted merge is still individually sound, and this model
- *      has no consumer to reject it downstream;
- *   3. the induction is necessary, which the NaiveOneShot mutation shows by
- *      being accepted for two and three members and rejected from four on;
- *   4. a guard rides through unchanged and comes out with coefficient exactly
- *      `k - 1`, which the guarded contradiction pins down from both sides: too
- *      few copies of the guard-is-false axiom and the pol does not close, too
- *      many and it is not a contradiction the checker will take.
+ *   1. the derivation follows, for cliques of two to twelve and for two well
+ *      past the twelve case variables VeriPB will brute-force, which it never
+ *      has to here;
+ *   2. it rests on the at-most-ones: with one missing from the model, the
+ *      `cases` step is rejected;
+ *   3. the line says no more than it should: claiming no member active is
+ *      rejected;
+ *   4. a guard comes out with coefficient exactly `k - 1`, which the guarded
+ *      contradiction pins down from both sides: too few copies of the
+ *      guard-is-false axiom and the pol does not close, too many and it is not
+ *      a contradiction the checker will take.
  */
 
 #include <gcs/constraints/innards/constraints_test_utils.hh>
@@ -76,6 +76,9 @@ namespace
         /// The at-most-ones alone: satisfiable, so every step has to stand up
         /// on its own.
         Plain,
+        /// Missing the at-most-one for the first and last members, so that
+        /// both may be active.
+        MissingPair,
         /// Plus an axiom forcing two members active, which the clique
         /// inequality must contradict.
         WithTwoActive
@@ -111,19 +114,19 @@ namespace
         if (guard_kind == Guard::Present)
             guard = model.create_proof_flag("guard");
 
-        // The lower triangle, in the order the induction consumes it. Labelled,
-        // because a pol step may only reference an OPB row by name. A guarded
-        // pair is `~a_i + ~a_j + g >= 1`, written here as `a_i + a_j + ~g <= 2`.
-        vector<vector<ProofLine>> at_most_ones(k);
+        // A guarded pair is `~a_i + ~a_j + g >= 1`, written here as
+        // `a_i + a_j + ~g <= 2`.
         for (size_t j = 1; j < k; ++j)
             for (size_t i = 0; i < j; ++i) {
+                if (model_kind == Model::MissingPair && i == 0 && j == k - 1)
+                    continue;
                 WPBSum pair;
                 pair += 1_i * flags[i];
                 pair += 1_i * flags[j];
                 if (guard)
                     pair += 1_i * ! *guard;
                 auto bound = guard ? 2_i : 1_i;
-                at_most_ones[j].push_back(model.add_labelled_constraint("amo" + to_string(i) + "x" + to_string(j), move(pair) <= bound));
+                model.add_constraint(move(pair) <= bound);
             }
 
         std::optional<ProofLine> two_active, guard_false;
@@ -145,8 +148,8 @@ namespace
         logger.start_proof(model);
         tracker.emit_delayed_proof_steps();
 
-        auto clique = recover_am1_from_pairs(
-            logger, members, at_most_ones, ProofLevel::Top, guard ? std::optional<ProofLiteralOrFlag>{*guard} : std::nullopt, mutation);
+        auto clique =
+            recover_am1_from_pairs(logger, members, ProofLevel::Top, guard ? std::optional<ProofLiteralOrFlag>{*guard} : std::nullopt, mutation);
 
         if (two_active) {
             // The clique inequality says at most one is active and the axiom
@@ -184,78 +187,43 @@ auto main(int argc, char * argv[]) -> int
         return EXIT_SUCCESS;
     }
 
-    // The derivation follows, over the whole range the callers will use. Twelve
-    // is where #548 expects to stop caring: the merge is O(k^2) additions per
-    // time point, so a clique is not something to be casual about.
-    for (size_t k = 2; k <= 12; ++k)
+    // The derivation follows, over the whole range the callers will use, and
+    // beyond the brute-force cap: VeriPB settles each member on its own.
+    for (size_t k : {2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 20, 40})
         check(k, am1_from_pairs_mutation::None{}, Model::Plain, Guard::None, "honest", VeripbAccepts{});
-    println(cerr, "cliques of 2 to 12 members: derived and verified");
+    println(cerr, "cliques of 2 to 12, 20 and 40 members: derived and verified");
 
     // And it means what it says: two members active contradicts it.
     for (size_t k : {2, 3, 5, 8})
         check(k, am1_from_pairs_mutation::None{}, Model::WithTwoActive, Guard::None, "contradiction", VeripbAccepts{});
     println(cerr, "the clique inequality contradicts two active members");
 
-    // Dropping an input from the last merge. Worth being clear about what this
-    // catches: the merge itself stays sound, and lands on a weaker line that
-    // VeriPB would be right to accept. It is the `ia` pin that rejects, which
-    // is the only reason this mutation is a test at all.
-    for (size_t k : {3, 4, 7})
-        check(k, am1_from_pairs_mutation::DropAnAtMostOne{}, Model::Plain, Guard::None, "dropped", VeripbRejects{GCS_VERIPB_REJECTS_HINT});
-    println(cerr, "veripb rejected a merge missing an at-most-one, as expected");
+    // It rests on every at-most-one.
+    for (size_t k : {2, 3, 7})
+        check(k, am1_from_pairs_mutation::None{}, Model::MissingPair, Guard::None, "missing", VeripbRejects{GCS_VERIPB_REJECTS_CASES});
+    println(cerr, "veripb rejected a clique missing an at-most-one, as expected");
 
     // Claiming no member may be active at all.
     for (size_t k : {2, 3, 6})
-        check(k, am1_from_pairs_mutation::ClaimOneMore{}, Model::Plain, Guard::None, "onemore", VeripbRejects{GCS_VERIPB_REJECTS_HINT});
+        check(k, am1_from_pairs_mutation::ClaimOneMore{}, Model::Plain, Guard::None, "onemore", VeripbRejects{GCS_VERIPB_REJECTS_CASES});
     println(cerr, "veripb rejected the one-stronger claim, as expected");
 
-    // The induction is necessary, and here is where. Summing every at-most-one
-    // and dividing once gives `ceil(k/2)`, which is `k - 1` exactly while
-    // `k <= 3`. So the naive derivation is *accepted* for two and three members
-    // and rejected from four on --- if this boundary ever moves, the argument
-    // for the induction has changed and the comment explaining it is wrong.
-    for (size_t k : {2, 3})
-        check(k, am1_from_pairs_mutation::NaiveOneShot{}, Model::Plain, Guard::None, "naive", VeripbAccepts{});
-    for (size_t k : {4, 5, 9})
-        check(k, am1_from_pairs_mutation::NaiveOneShot{}, Model::Plain, Guard::None, "naive", VeripbRejects{GCS_VERIPB_REJECTS_HINT});
-    println(cerr, "the one-shot merge works to three members and fails from four, as the induction's premise says");
-
-    // Leaving the division off the last merge gives a line that is *stronger*
-    // than the clique inequality, and the pin rejects it regardless, because an
-    // implication check cannot see an equivalence that needs dividing. Not a
-    // corruption to be defended against so much as a property being relied on:
-    // it says the final division is load-bearing for the pin and not only for
-    // the induction.
-    for (size_t k : {3, 5})
-        check(k, am1_from_pairs_mutation::SkipFinalDivision{}, Model::Plain, Guard::None, "nodivide", VeripbRejects{GCS_VERIPB_REJECTS_HINT});
-    println(cerr, "veripb rejected an undivided --- and strictly stronger --- last merge, as expected");
-
-    // And the same again with a guard riding through the induction, which is
-    // min_distance's shape. The claim being tested is the one the header makes
-    // about the coefficient: the guard comes out at exactly `k - 1`, so the pin
-    // states it, and the contradiction below cancels it with exactly that many
-    // copies of the axiom ruling the guard out. Either number being wrong is a
-    // rejection, which is why the contradiction model is the interesting one
-    // here rather than an extra.
-    for (size_t k = 2; k <= 12; ++k)
+    // And the same again with a guard, which is min_distance's shape. The claim
+    // being tested is the one the header makes about the coefficient: the guard
+    // comes out at exactly `k - 1`, and the contradiction below cancels it with
+    // exactly that many copies of the axiom ruling the guard out. Either number
+    // being wrong is a rejection, which is why the contradiction model is the
+    // interesting one here rather than an extra.
+    for (size_t k : {2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 20})
         check(k, am1_from_pairs_mutation::None{}, Model::Plain, Guard::Present, "ghonest", VeripbAccepts{});
     for (size_t k : {2, 3, 5, 8})
         check(k, am1_from_pairs_mutation::None{}, Model::WithTwoActive, Guard::Present, "gcontradiction", VeripbAccepts{});
     println(cerr, "the guarded fold derives, and carries the guard at k-1 exactly");
 
-    // A guard does not soften the pin: every mutation is still caught, and the
-    // one-shot merge still turns from right to wrong between three members and
-    // four.
-    for (size_t k : {3, 4, 7})
-        check(k, am1_from_pairs_mutation::DropAnAtMostOne{}, Model::Plain, Guard::Present, "gdropped", VeripbRejects{GCS_VERIPB_REJECTS_HINT});
+    for (size_t k : {2, 3, 7})
+        check(k, am1_from_pairs_mutation::None{}, Model::MissingPair, Guard::Present, "gmissing", VeripbRejects{GCS_VERIPB_REJECTS_CASES});
     for (size_t k : {2, 3, 6})
-        check(k, am1_from_pairs_mutation::ClaimOneMore{}, Model::Plain, Guard::Present, "gonemore", VeripbRejects{GCS_VERIPB_REJECTS_HINT});
-    for (size_t k : {2, 3})
-        check(k, am1_from_pairs_mutation::NaiveOneShot{}, Model::Plain, Guard::Present, "gnaive", VeripbAccepts{});
-    for (size_t k : {4, 5, 9})
-        check(k, am1_from_pairs_mutation::NaiveOneShot{}, Model::Plain, Guard::Present, "gnaive", VeripbRejects{GCS_VERIPB_REJECTS_HINT});
-    for (size_t k : {3, 5})
-        check(k, am1_from_pairs_mutation::SkipFinalDivision{}, Model::Plain, Guard::Present, "gnodivide", VeripbRejects{GCS_VERIPB_REJECTS_HINT});
+        check(k, am1_from_pairs_mutation::ClaimOneMore{}, Model::Plain, Guard::Present, "gonemore", VeripbRejects{GCS_VERIPB_REJECTS_CASES});
     println(cerr, "the guarded fold rejects every mutation the plain one does");
 
     return EXIT_SUCCESS;

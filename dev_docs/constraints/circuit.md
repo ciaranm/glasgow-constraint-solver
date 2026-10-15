@@ -1444,7 +1444,7 @@ solver's, and their soundness is argued in **Why it is true** and in the note.
 - **Proof size** — up to `n²` layer facts with up to `n` candidate lemmas each,
   so `O(n³)` lines, each carrying the reason. The pigeonhole is derived once
   per value and cached: each value's at-most-one is `m(m−1)/2` pairwise RUPs,
-  `m` the non-constant successors, plus `recover_am1_from_pairs`' induction,
+  `m` the non-constant successors, plus `recover_am1_from_pairs`' one `cases` line,
   and the first at-least-one pulls in `n − 1` of them, so `O(n²)` lines per
   value and `O(n³)` in all; only the final at-least-one `pol` has `O(n)`
   terms. The comment at `subcircuit_base.hh:71-74` says the same: it used to

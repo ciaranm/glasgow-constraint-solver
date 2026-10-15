@@ -739,16 +739,15 @@ auto MinDistance::install_matching_propagator(Propagators & propagators) -> void
                         return std::nullopt;
                     }
                     vector<ProofLiteralOrFlag> members;
-                    vector<vector<ProofLine>> at_most_ones(lits.size());
                     for (std::size_t i = 0; i < lits.size(); ++i) {
                         members.push_back(ProofLiteral{x[lits[i].first] == lits[i].second});
                         for (std::size_t j = 0; j < i; ++j)
-                            at_most_ones[i].push_back(logger->emit_rup_proof_line(
+                            logger->emit_rup_proof_line(
                                 WPBSum{} + 1_i * (x[lits[i].first] != lits[i].second) + 1_i * (x[lits[j].first] != lits[j].second) + 1_i * guard >=
                                     1_i,
-                                ProofLevel::Temporary));
+                                ProofLevel::Temporary);
                     }
-                    return recover_am1_from_pairs(*logger, members, at_most_ones, ProofLevel::Temporary, ProofLiteralOrFlag{ProofLiteral{guard}});
+                    return recover_am1_from_pairs(*logger, members, ProofLevel::Temporary, ProofLiteralOrFlag{ProofLiteral{guard}});
                 };
 
                 PolBuilder final_pol;

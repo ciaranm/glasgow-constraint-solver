@@ -1049,14 +1049,13 @@ auto gcs::innards::install_sortedness_propagator(Propagators & propagators, cons
             inj_lines->clear();
             for (size_t k = 0; n >= 2 && k < n; ++k) {
                 vector<ProofLiteralOrFlag> members;
-                vector<vector<ProofLine>> at_most_ones(n);
                 for (size_t i = 0; i < n; ++i) {
                     members.push_back(ProofLiteral{pos[i] == Integer(k)});
                     for (size_t ip = 0; ip < i; ++ip)
-                        at_most_ones[i].push_back(logger->emit_rup_proof_line(
-                            WPBSum{} + 1_i * (pos[i] != Integer(k)) + 1_i * (pos[ip] != Integer(k)) >= 1_i, ProofLevel::Temporary));
+                        logger->emit_rup_proof_line(
+                            WPBSum{} + 1_i * (pos[i] != Integer(k)) + 1_i * (pos[ip] != Integer(k)) >= 1_i, ProofLevel::Temporary);
                 }
-                inj_lines->push_back(recover_am1_from_pairs(*logger, members, at_most_ones, ProofLevel::Top));
+                inj_lines->push_back(recover_am1_from_pairs(*logger, members, ProofLevel::Top));
             }
         },
         InitialiserPriority::Expensive);

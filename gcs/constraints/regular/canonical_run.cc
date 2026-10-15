@@ -317,7 +317,6 @@ auto gcs::innards::emit_regular_canonical_run(ProofLogger & logger, const vector
                 members.push_back(next_q);
         if (members.size() < 2)
             continue;
-        vector<vector<ProofLine>> at_most_ones(members.size());
         for (size_t hi = 0; hi < members.size(); ++hi)
             for (size_t lo = 0; lo < hi; ++lo) {
                 for (const auto & edge : edges_into[i][members[lo]]) {
@@ -329,12 +328,12 @@ auto gcs::innards::emit_regular_canonical_run(ProofLogger & logger, const vector
                 WPBSum pair_line;
                 add_term_to(pair_line, 1_i, ! *c[i][members[lo]]);
                 add_term_to(pair_line, 1_i, ! *c[i][members[hi]]);
-                at_most_ones[hi].push_back(rup(move(pair_line), ProofLevel::Temporary));
+                rup(move(pair_line), ProofLevel::Temporary);
             }
         vector<ProofLiteralOrFlag> member_flags;
         for (auto q : members)
             member_flags.push_back(*c[i][q]);
-        static_cast<void>(recover_am1_from_pairs(logger, member_flags, at_most_ones, ProofLevel::Temporary));
+        static_cast<void>(recover_am1_from_pairs(logger, member_flags, ProofLevel::Temporary));
     }
 
     // Pin the state flags to c. One guard per live state flag, with

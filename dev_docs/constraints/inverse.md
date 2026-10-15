@@ -374,10 +374,9 @@ cake's OPB as well as ours.
   value `v`, over the whole of `x`: `C(m, 2)` pairwise clauses
   `x[a] ≠ v ∨ x[b] ≠ v` at `ProofLevel::Temporary`, each RUP through the two
   rows from `x` to `y` that force `y[v]` to two values (these exist in both
-  forms). Then `recover_am1_from_pairs` folds them by induction: `m − 2` `pol`
-  merges at `Temporary`, a comment, and one `ia` that pins the clique
-  inequality at `ProofLevel::Top`. The last merge is deleted at once, and the
-  pairwise lines later, with the justification's other temporaries. This is `all_different`'s
+  forms). Then `recover_am1_from_pairs` folds them with one `cases` line over
+  the `m` literals, which derives the clique inequality at `ProofLevel::Top`.
+  The pairwise lines are deleted later, with the justification's other temporaries. This is `all_different`'s
   own `need_value_am1s`, reached through rules 4, 5 and 7. The line numbers go
   into a `map<Integer, ProofLine>` that the propagator owns and hands to the
   justification, which builds only the values it lacks. **The at-most-ones are

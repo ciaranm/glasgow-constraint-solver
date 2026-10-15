@@ -377,7 +377,7 @@ auto main(int argc, char * argv[]) -> int
 
     // Mutations: each presolver's own, over the projection's rows.
     expect_rejected(strip, Setup{.which = Which::Disjunctive, .disjunctive_mutation = inferred_disjunctive_mutation::ClaimRhsZero{}},
-        "inferred disjunctive rhs zero", GCS_VERIPB_REJECTS_HINT);
+        "inferred disjunctive rhs zero", GCS_VERIPB_REJECTS_CASES);
     expect_rejected(strip, Setup{.which = Which::Cumulative, .cumulative_mutation = inferred_cumulative_mutation::ClaimTighterCapacity{}},
         "inferred cumulative tighter capacity", GCS_VERIPB_REJECTS_HINT);
     expect_rejected(bars, Setup{.which = Which::Strengthening, .strengthening_mutation = cumulative_strengthening_mutation::ClaimOneBetter{}},

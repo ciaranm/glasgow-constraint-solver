@@ -330,7 +330,7 @@ That holds for every *pairwise* rule, and the energy rules are the
 exception (#1039). Their per-time at-most-ones are derived *from* the
 separation clause inside a `pol` (the overload check's bridge, below),
 so an optional pair's presence disjuncts land in each at-most-one, and
-the fold's pin, which states the at-most-one without them, is rejected.
+the fold, which states the at-most-one without them, is rejected.
 The answer is `Cumulative`'s: an optional task's
 activity flag carries its presence as a conjunct, and the bridge cancels
 the clause's disjuncts against it. See the time-indexed certificate's
@@ -482,7 +482,7 @@ reason-free and so still cacheable. The row is added once per presence
 two operations on a machine) put it in the clause twice, the halving
 leaves one copy, and a second row would leave a `present` behind that
 saturation cannot remove. Without the third conjunct nothing
-cancels them, and VeriPB rejects the fold's pin, which states the
+cancels them, and VeriPB rejects the fold, which states the
 at-most-one without them. That is so for a fold over two members as
 well as over more: the issue met it only on instances of three optional
 tasks or more, but its test lane rejects two-member folds too.
@@ -630,8 +630,14 @@ with the search unchanged. The proof halves, and the checking barely
 moves: VeriPB's `instructions:u` go down 6.5% for edge-finding and *up*
 3.5% for the set-based rule. Profiled, both set-based checks spend about
 60% of their time in unit propagation, which is the RUP steps, and a
-fold is a chain of `pol`s and an `ia` pin, cheap to check. So not
-deriving it again saves bytes rather than checking time. The set-based
+fold was then a chain of `pol`s and an `ia` pin, cheap to check. So not
+deriving it again saved bytes rather than checking time. The fold is now
+one `cases` line over the members, which costs VeriPB a RUP per member;
+the checker at `98603e90` also tries every member's negative branch,
+and in this shape each of those fails only after a full propagation and
+an implication scan. Those failures took `la01`'s edge-finding proof
+from 4.9 s to 713 s; skipping a variable's negative branch once its
+positive one closes brings it back to 5.9 s. The set-based
 rule's small rise is consistent with the kept folds standing in the
 database that every later RUP propagates over, where re-derived ones
 were deleted on backtrack, but that has not been shown.
@@ -687,13 +693,11 @@ something must say how short the task can be before the bridge can
 cancel it. The obvious candidate — the duration's current lower bound —
 is a **state** fact, so citing it makes the bridge row reason-backed,
 and the reason's literals then sit inside the per-time at-most-ones,
-where `recover_am1_from_pairs` adds `m` of them to `m−1` copies of its
-running row and divides by `m`.
-
-**A uniform guard survives a case split's division — that is exactly
-what `ComparatorNetwork::assume` exploits — but not this fold's
-induction:** the coefficient grows, roughly `(2m−1)c/m`, instead of
-cancelling. So the pairs must be clean and the floor must be
+which `recover_am1_from_pairs` folds by cases on the members with no
+reason of its own. A member's branch then cannot propagate the others
+inactive without the reason's literals, so the fold does not close. It
+would close if the fold were stated under the reason, but then it could
+not be kept. So the pairs must be clean and the floor must be
 reason-free. It is the duration's **declared** lower bound, a model
 fact, as one cached RUP per task cited by every bridge; the non-strict
 zero-length escape is pinned false the same way, by the model's own

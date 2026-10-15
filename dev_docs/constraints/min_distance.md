@@ -825,8 +825,8 @@ Facts that hold for every rule:
   edge and per unmatched site, a guarded at-most-one over the positions' `= site`
   literals, from pairwise clauses `¬l ∨ ¬l′ ∨ g` (each RUP: cross-site by the
   pair clause, same-site by the count row, same-position by the variable's own
-  at-most-one) folded by `recover_am1_from_pairs` with the guard at coefficient
-  `|L| − 1`, each pinned by an `ia`; then each non-constant position's
+  at-most-one) folded by `recover_am1_from_pairs` (one `cases` line over the literals) with
+  the guard at coefficient `|L| − 1`; then each non-constant position's
   at-least-one (per value over its definition range up to 100 values, else a
   cover of every site its install-time domain held, lost or not; see [Interval
   efficiency](#interval-efficiency)); one `pol` sums and divides by the
@@ -849,13 +849,14 @@ Facts that hold for every rule:
   is deterministic, and any matching with `|A| − |M| < p` will do), then writes
   the counting derivation. Nothing solver-side is needed.
 - **Proof size** — per edge `C(|L_ab|, 2)` guarded clauses with `|L_ab| ≤ 2p`,
-  per unmatched site `C(|P_c|, 2)`, so `O(|A| · p²)` RUP lines; a fold of `|L|
-  − 1` `pol`s and one `ia` per clique; an at-least-one per position on its
+  per unmatched site `C(|P_c|, 2)`, so `O(|A| · p²)` RUP lines; one `cases`
+  line per clique for the fold; an at-least-one per position on its
   first use only in the per-value form, which the tracker caches at
   `TopAndCore` (in the cover form, one per distinct cover, cached at `Top`);
   one summing `pol`; the closing RUP. The prototype's root inference, the first
-  use, is 85 lines: 62 guarded clauses, four at-least-ones, 14 fold `pol`s,
-  three `ia` pins, one sum and one closing RUP.
+  use, was 85 lines before the fold became one `cases` line: 62 guarded
+  clauses, four at-least-ones, 14 fold `pol`s, three `ia` pins, one sum and
+  one closing RUP. The fold now takes one line per clique.
 - **Gaps** — none known. Until #1362, VeriPB could reject the closing RUP
   when a position's at-least-one took the cover form (a definition range over
   100 values) and the position had lost a site of its install-time domain: the
@@ -869,12 +870,13 @@ Facts that hold for every rule:
   (`.pbp:42657`), and the same run on #1362's head verifies
   (`tmp/fd-wrapup/fc/fc3/mine/p120/RESULTS.txt`). The cover is now given
   exactly the sites the at-most-ones name, lost or not.
-- **Tightness** — shown once, not in the tree: #805 removed the `ia` pin and
-  found `DropAnAtMostOne`, `NaiveOneShot` and `SkipFinalDivision` each rejected
-  at this call site (recorded in `am1_from_pairs.hh`). `am1_from_pairs_test`
-  runs lanes on the helper itself in "min_distance's shape", with the guard
-  riding through: honest control lanes on synthetic cliques of 2 to 12 members,
-  and guarded mutation lanes on cliques of 2 to 9.
+- **Tightness** — `am1_from_pairs_test` runs lanes on the helper itself in
+  "min_distance's shape", with the guard riding through: honest lanes on
+  synthetic cliques of 2 to 12 and 20 members, and guarded mutation lanes (a
+  missing at-most-one, a claim one stronger), each rejected at the fold's
+  `cases` line. Before the fold was a `cases` line, #805 removed its `ia` pin
+  and found the induction's `DropAnAtMostOne`, `NaiveOneShot` and
+  `SkipFinalDivision` mutations each rejected at this call site.
 
 ### Rule: matching-contradiction
 
