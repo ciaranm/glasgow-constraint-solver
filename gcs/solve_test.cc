@@ -113,6 +113,129 @@ TEST_CASE("Solve unsat by model optimisation")
     CHECK(verify_proof_and_dispose(proof_name));
 }
 
+// One wide domain gives us a long descent without the quadratic domain-copy
+// storage of thousands of Boolean variables. Rejecting one value at a time
+// used to exhaust the C++ call stack well before reaching the first solution.
+TEST_CASE("Deep search descends and unwinds without recursion")
+{
+    Problem p;
+    const auto depth = 50000_i;
+    auto x = p.create_integer_variable(0_i, depth);
+    bool enumerate = false;
+    optional<RestartSchedule> restarts;
+    SECTION("Stop at the first solution")
+    {
+    }
+    SECTION("Stop with a deep reduced nogood prefix")
+    {
+        restarts = RestartSchedule::luby(1);
+    }
+    SECTION("Enumerate through every suspended branch")
+    {
+        enumerate = true;
+    }
+
+    auto expected = depth;
+    bool completed = false;
+    auto stats = solve_with(p,
+        SolveCallbacks{.solution = [&](const CurrentState & s) -> bool {
+                           CHECK(s(x) == expected);
+                           --expected;
+                           return enumerate;
+                       },
+            .branch = branch_with(variable_order::in_order({x}), value_order::smallest_out()),
+            .completed = [&] { completed = true; },
+            .restarts = restarts});
+
+    CHECK(stats.max_depth == static_cast<unsigned long long>(depth.raw_value));
+    CHECK(stats.solutions == (enumerate ? depth.raw_value + 1 : 1));
+    CHECK(stats.failures == 0);
+    CHECK(completed == enumerate);
+}
+
+TEST_CASE("Stopping deep search restores every epoch")
+{
+    Problem p;
+    const auto depth = 20000_i;
+    auto x = p.create_integer_variable(0_i, depth + 1_i);
+    atomic<bool> abort{false};
+    bool stop_by_flag = false;
+    SECTION("Trace callback")
+    {
+    }
+    SECTION("Abort flag")
+    {
+        stop_by_flag = true;
+    }
+
+    auto branch = branch_with(variable_order::in_order({x}), value_order::smallest_out());
+    unsigned long long backtracks = 0;
+    bool completed = false;
+    auto stats = solve_with(p,
+        SolveCallbacks{.trace = [&](const CurrentState & s) -> bool {
+                           if (s.lower_bound(x) != depth)
+                               return true;
+                           abort = stop_by_flag;
+                           return stop_by_flag;
+                       },
+            .branch = [&](const Problem & problem, State & state, Propagators & propagators) -> BranchCallback {
+                auto next = branch(problem, state, propagators);
+                return [&, next](const CurrentState & s, const Propagators & props) {
+                    auto lower = s.lower_bound(x);
+                    if (lower > 0_i)
+                        state.on_backtrack([&, lower] {
+                            CHECK(state.lower_bound(x) == lower - 1_i);
+                            ++backtracks;
+                        });
+                    return next(s, props);
+                };
+            },
+            .completed = [&] { completed = true; }},
+        nullopt, &abort);
+
+    CHECK(stats.max_depth == static_cast<unsigned long long>(depth.raw_value));
+    CHECK(backtracks == static_cast<unsigned long long>(depth.raw_value));
+    CHECK(stats.solutions == 0);
+    CHECK(! completed);
+}
+
+TEST_CASE("Suspended branchers see restored state across nested searches")
+{
+    Problem outer;
+    auto x = outer.create_integer_variable(0_i, 200_i);
+    auto expected = 200_i;
+    auto stats = solve_with(outer,
+        SolveCallbacks{.solution = [&](const CurrentState & s) -> bool {
+                           CHECK(s(x) == expected);
+                           Problem inner;
+                           auto y = inner.create_integer_variable(0_i, 2_i);
+                           auto inner_stats = solve(inner, [&](const CurrentState & t) {
+                               CHECK(t(y) >= 0_i);
+                               CHECK(t(y) <= 2_i);
+                               CHECK(s(x) == expected);
+                               return true;
+                           });
+                           CHECK(inner_stats.solutions == 3);
+                           CHECK(s(x) == expected);
+                           --expected;
+                           return true;
+                       },
+            .branch = [x](const Problem &, State &, Propagators &) -> BranchCallback {
+                return [x](const CurrentState & s, const Propagators &) -> std::generator<IntegerVariableCondition> {
+                    if (s.has_single_value(x))
+                        co_return;
+                    auto lower = s.lower_bound(x);
+                    co_yield x != lower;
+                    // Read the same CurrentState reference again after the
+                    // child search and its nested solves, not just at begin().
+                    CHECK(s.lower_bound(x) == lower);
+                    co_yield x == lower;
+                };
+            }});
+    CHECK(stats.solutions == 201);
+    CHECK(expected == -1_i);
+}
+
 // Four variables over three values, pairwise different: unsatisfiable, and
 // posted as weak pairwise NotEquals (no Hall pruning) so search must branch and
 // hit conflicts rather than wiping out at the root. A luby(1) schedule then

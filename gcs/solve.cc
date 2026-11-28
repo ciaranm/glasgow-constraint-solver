@@ -54,7 +54,7 @@ namespace
     };
 
     /**
-     * The restart budget threaded through the recursion: how many conflicts
+     * The restart budget shared by the frames: how many conflicts
      * (dead-end nodes) the current run has seen, and the cutoff at which it
      * should abandon the tree and restart. When restarts are disabled the cutoff
      * is "infinite", so the check never fires and search is a single pass.
@@ -66,169 +66,55 @@ namespace
         bool enabled;
     };
 
-    auto solve_with_state(unsigned long long depth, Stats & stats, Problem & problem, Propagators & propagators, State & state,
-        const optional<Literal> & this_branch_guess, SolveCallbacks & callbacks, const BranchCallback & branch_callback, ProofLogger * const logger,
-        bool & this_subtree_contains_solution, Integer & number_of_solutions, optional<Integer> & objective_value, RestartState & restart,
-        NogoodStore * const learned_nogoods, const vector<IntegerVariableCondition> & reduced_prefix, atomic<bool> * optional_abort_flag)
-        -> SearchResult
+    struct Branches
     {
-        stats.max_depth = max(stats.max_depth, depth);
-        ++stats.recursions;
+        std::generator<IntegerVariableCondition> generator;
+        decltype(generator.begin()) iter;
 
-        if (logger)
-            logger->enter_proof_level(depth + 1);
-
-        auto result = SearchResult::Complete;
-
-        // Branch decisions this frame tried and whose subtree was then fully
-        // refuted, before any restart cutoff hit. On a restart unwind each is a
-        // learned nogood (the path to here plus that decision).
-        vector<Literal> refuted_siblings;
-
-        if (restart.conflicts_since_restart >= restart.cutoff) {
-            // This run has spent its conflict budget: abandon the tree and unwind
-            // to the root for a restart. Unlike Stop we fall through to the tail
-            // backtrack/forget logging below, at this and every ancestor frame, so
-            // the proof stays balanced and the restart can continue it.
-            result = SearchResult::RestartCutoffHit;
+        explicit Branches(std::generator<IntegerVariableCondition> g) : generator(move(g)), iter(generator.begin())
+        {
         }
-        else {
-            bool objective_failure = false;
-            Literals guesses;
-            if (this_branch_guess)
-                guesses.push_back(*this_branch_guess);
-            if (auto objective = problem.optional_objective(); objective && objective_value) {
-                auto objective_bound = objective->direction == ObjectiveDirection::Minimise ? objective->variable < *objective_value
-                                                                                            : objective->variable >= *objective_value + 1_i;
-                switch (state.infer(objective_bound)) {
-                case Inference::Contradiction: objective_failure = true; break;
-                case Inference::NoChange: break;
-                // The branch-and-bound bound tightened the objective variable, so seed the queue with
-                // its propagators too. Without this only this_branch_guess seeds the queue, and a
-                // propagator that would react to the new objective bound is not re-run here (issue #418).
-                case Inference::BoundsChanged:
-                case Inference::InteriorValuesChanged:
-                case Inference::Instantiated: guesses.push_back(objective_bound); break;
-                }
-            }
+    };
 
-            if ((! objective_failure) && propagators.propagate(guesses, state, logger, optional_abort_flag)) {
-                if (optional_abort_flag && optional_abort_flag->load())
-                    return SearchResult::Stop;
+    struct SearchFrame
+    {
+        // The root has no epoch to undo. Each other frame restores its parent's
+        // state and reduced prefix when it is popped.
+        optional<Timestamp> epoch;
+        std::size_t prefix_size;
+        bool contains_solution = false;
+        optional<Branches> branches = nullopt;
+        vector<IntegerVariableCondition> refuted_siblings = {};
+    };
 
-                // The root fixpoint holds under no decision, so from here on a
-                // reason need not restate it. Its lines are at this frame's
-                // level, which is also what forgets the assumption.
-                if (logger && 0 == depth)
-                    logger->assume_current_bounds(state);
-
-                // The branchers in search_heuristics.cc are coroutines, so calling
-                // branch_callback only builds the frame: the CurrentState reference is
-                // stored, and nothing reads it until begin() resumes the coroutine on
-                // the next line. State::current() returns by value, so a temporary here
-                // would be dead by then -- it works only for as long as nothing reuses
-                // that stack slot. Bind it to a local that outlives the generator.
-                auto current_state = state.current();
-                auto branch_generator = branch_callback(current_state, propagators);
-                auto branch_iter = branch_generator.begin();
-
-                if (branch_iter == branch_generator.end()) {
-                    if (logger) {
-                        vector<pair<IntegerVariableID, Integer>> vars_and_values;
-                        for (const auto & v : problem.all_normal_variables())
-                            vars_and_values.emplace_back(v, state(v));
-                        logger->solution(vars_and_values, problem.optional_objective().transform([&](const Objective & objective) {
-                            return pair{objective, state(objective.variable)};
-                        }));
-                    }
-
-                    if (auto objective = problem.optional_objective())
-                        objective_value = state(objective->variable);
-
-                    ++stats.solutions;
-                    ++number_of_solutions;
-                    this_subtree_contains_solution = true;
-                    if (callbacks.solution && ! callbacks.solution(state.current()))
-                        return SearchResult::Stop;
-
-                    // Continuing past a solution while restarting is sound: the
-                    // proof's solx excludes each solution, so a fully-explored
-                    // subtree (solutions and all) is refuted and the nld nogood
-                    // learned for it stops a later pass re-entering and re-counting
-                    // it. So enumeration accumulates each solution exactly once.
-                }
-                else {
-                    if (callbacks.trace && ! callbacks.trace(state.current()))
-                        return SearchResult::Stop;
-
-                    if (optional_abort_flag && optional_abort_flag->load())
-                        return SearchResult::Stop;
-
-                    auto recurse = [&](const Literal & guess, const vector<IntegerVariableCondition> & child_prefix) -> SearchResult {
-                        if (optional_abort_flag && optional_abort_flag->load())
-                            return SearchResult::Stop;
-
-                        auto timestamp = state.new_epoch();
-                        state.guess(guess);
-                        bool child_contains_solution = false;
-                        auto child_result = solve_with_state(depth + 1, stats, problem, propagators, state, guess, callbacks, branch_callback, logger,
-                            child_contains_solution, number_of_solutions, objective_value, restart, learned_nogoods, child_prefix,
-                            optional_abort_flag);
-
-                        if (child_contains_solution)
-                            this_subtree_contains_solution = true;
-                        else
-                            ++stats.failures;
-
-                        state.backtrack(timestamp);
-                        return child_result;
-                    };
-
-                    // Reduced nld-nogoods thread down only the *positive* branch
-                    // decisions. A binary branch's second sibling is the negation of
-                    // its first (x=v then x!=v, or x<=v then x>v): descending into it
-                    // is a refutation flip --- a negative decision --- so it is
-                    // dropped, because the first sibling's own recorded nogood
-                    // re-derives it on the next pass. Every other descended sibling
-                    // (a first sibling, or any d-way value) is a free positive
-                    // decision and extends the prefix.
-                    optional<IntegerVariableCondition> first_sibling;
-                    unsigned long long sibling_index = 0;
-                    for (; branch_iter != branch_generator.end(); ++branch_iter) {
-                        auto guess = *branch_iter;
-                        // Only maintain the reduced prefix when we are actually
-                        // learning nogoods: otherwise reduced_prefix stays empty and
-                        // the copy is free, so ordinary search pays nothing.
-                        auto child_prefix = reduced_prefix;
-                        if (learned_nogoods) {
-                            bool negative_flip = sibling_index == 1 && first_sibling && guess == ! *first_sibling;
-                            if (! negative_flip)
-                                child_prefix.push_back(guess);
-                            if (sibling_index == 0)
-                                first_sibling = guess;
-                            ++sibling_index;
-                        }
-
-                        auto child_result = recurse(guess, child_prefix);
-                        if (child_result == SearchResult::Stop)
-                            return SearchResult::Stop;
-                        if (child_result == SearchResult::RestartCutoffHit) {
-                            result = SearchResult::RestartCutoffHit;
-                            break;
-                        }
-                        // Complete: this sibling's subtree was refuted under the
-                        // current path, so record it for restart-nogood learning.
-                        refuted_siblings.push_back(guess);
-                    }
-                }
-            }
-            else {
-                // A dead end: either the objective bound or a propagator wiped out
-                // a domain. That is one conflict spent against the restart budget.
-                ++restart.conflicts_since_restart;
+    auto propagate_search_node(Problem & problem, Propagators & propagators, State & state, const optional<Literal> & this_branch_guess,
+        const optional<Integer> & objective_value, ProofLogger * logger, atomic<bool> * optional_abort_flag) -> bool
+    {
+        bool objective_failure = false;
+        Literals guesses;
+        if (this_branch_guess)
+            guesses.push_back(*this_branch_guess);
+        if (auto objective = problem.optional_objective(); objective && objective_value) {
+            auto objective_bound = objective->direction == ObjectiveDirection::Minimise ? objective->variable < *objective_value
+                                                                                        : objective->variable >= *objective_value + 1_i;
+            switch (state.infer(objective_bound)) {
+            case Inference::Contradiction: objective_failure = true; break;
+            case Inference::NoChange: break;
+            // The branch-and-bound bound tightened the objective variable, so seed the queue with
+            // its propagators too. Without this only this_branch_guess seeds the queue, and a
+            // propagator that would react to the new objective bound is not re-run here (issue #418).
+            case Inference::BoundsChanged:
+            case Inference::InteriorValuesChanged:
+            case Inference::Instantiated: guesses.push_back(objective_bound); break;
             }
         }
 
+        return ! objective_failure && propagators.propagate(guesses, state, logger, optional_abort_flag);
+    }
+
+    auto finish_search_node(unsigned long long depth, const SearchFrame & frame, SearchResult result, Problem & problem, State & state,
+        ProofLogger * logger, NogoodStore * learned_nogoods, const vector<IntegerVariableCondition> & reduced_prefix) -> void
+    {
         // Whether the clause refuting this subtree has to go into VeriPB's core
         // set. It does exactly when the level we are about to forget can hold a
         // core constraint of its own, and there are only two things that put one
@@ -236,11 +122,11 @@ namespace
         // level it was found at, and the backtrack clause of a child that
         // needed to be in core for the same reason. Both happen if and only if a
         // solution was found somewhere under here, which is what
-        // this_subtree_contains_solution says. An optimisation problem logs
+        // frame.contains_solution says. An optimisation problem logs
         // `soli` rather than `solx` and deletes its superseded bounds by hand,
         // so nothing core ever lands at a search level and no clause here needs
         // promoting.
-        auto backtrack_clause_set = (this_subtree_contains_solution && ! problem.optional_objective()) ? ClauseSet::Core : ClauseSet::Derived;
+        auto backtrack_clause_set = (frame.contains_solution && ! problem.optional_objective()) ? ClauseSet::Core : ClauseSet::Derived;
 
         // Restart-nogood learning: each sibling refuted at this frame before the
         // cutoff yields a reduced nld-nogood --- the positive decisions on the path
@@ -250,8 +136,8 @@ namespace
         // (which force exactly those dropped negatives) are still live below Top, so
         // RUP re-derives them. We derive it at Top so it survives the forget below
         // and the whole restart, and feed it to the store for the next pass.
-        if (learned_nogoods && result == SearchResult::RestartCutoffHit && ! refuted_siblings.empty()) {
-            for (const auto & sibling : refuted_siblings) {
+        if (learned_nogoods && result == SearchResult::RestartCutoffHit && ! frame.refuted_siblings.empty()) {
+            for (const auto & sibling : frame.refuted_siblings) {
                 // The proof line goes out for every refuted sibling, whatever
                 // shape its decision has. On this path the frame is about to
                 // throw away the level below it without deriving a backtrack
@@ -271,13 +157,8 @@ namespace
                     logger->emit_learned_nogood(decisions, backtrack_clause_set);
                 }
 
-                // The store holds plain conditions, so a sibling that is not one
-                // (a proof-scaffolding literal) is not something it can record.
-                auto sibling_cond = std::get_if<IntegerVariableCondition>(&sibling);
-                if (! sibling_cond)
-                    continue;
                 Nogood nogood = reduced_prefix;
-                nogood.push_back(*sibling_cond);
+                nogood.push_back(sibling);
                 learned_nogoods->add(move(nogood));
             }
         }
@@ -305,8 +186,137 @@ namespace
                 logger->forget_proof_level(depth + 1);
             }
         }
+    }
 
-        return result;
+    auto solve_with_state(Stats & stats, Problem & problem, Propagators & propagators, State & state, SolveCallbacks & callbacks,
+        const BranchCallback & branch_callback, ProofLogger * const logger, bool & this_subtree_contains_solution, Integer & number_of_solutions,
+        optional<Integer> & objective_value, RestartState & restart, NogoodStore * const learned_nogoods, atomic<bool> * optional_abort_flag)
+        -> SearchResult
+    {
+        // Branchers are coroutines and retain their CurrentState reference until
+        // destroyed. One live view suffices for the whole pass: it always reads
+        // state, including after backtracking. Keep it outside the movable frames
+        // and alive until every generator has been destroyed.
+        auto current_state = state.current();
+        vector<SearchFrame> stack;
+        vector<IntegerVariableCondition> reduced_prefix;
+        stack.push_back(SearchFrame{.epoch = nullopt, .prefix_size = 0, .contains_solution = this_subtree_contains_solution});
+
+        // No result yet means this node has branches to explore. Otherwise it is
+        // ready to finish, either normally or as part of a stop/restart unwind.
+        auto visit = [&](const optional<Literal> & guess) -> optional<SearchResult> {
+            auto depth = stack.size() - 1;
+            auto & frame = stack.back();
+            stats.max_depth = max<unsigned long long>(stats.max_depth, depth);
+            ++stats.recursions;
+            if (logger)
+                logger->enter_proof_level(depth + 1);
+
+            if (restart.conflicts_since_restart >= restart.cutoff)
+                return SearchResult::RestartCutoffHit;
+
+            if (! propagate_search_node(problem, propagators, state, guess, objective_value, logger, optional_abort_flag)) {
+                ++restart.conflicts_since_restart;
+                return SearchResult::Complete;
+            }
+
+            if (optional_abort_flag && optional_abort_flag->load())
+                return SearchResult::Stop;
+
+            // The root fixpoint holds under no decision. Its assumptions live at
+            // proof level 1, alongside the lines that justify them.
+            if (logger && depth == 0)
+                logger->assume_current_bounds(state);
+
+            frame.branches.emplace(branch_callback(current_state, propagators));
+            if (frame.branches->iter != frame.branches->generator.end()) {
+                if (callbacks.trace && ! callbacks.trace(state.current()))
+                    return SearchResult::Stop;
+                return nullopt;
+            }
+
+            if (logger) {
+                vector<pair<IntegerVariableID, Integer>> vars_and_values;
+                for (const auto & v : problem.all_normal_variables())
+                    vars_and_values.emplace_back(v, state(v));
+                logger->solution(vars_and_values,
+                    problem.optional_objective().transform([&](const Objective & objective) { return pair{objective, state(objective.variable)}; }));
+            }
+
+            if (auto objective = problem.optional_objective())
+                objective_value = state(objective->variable);
+
+            ++stats.solutions;
+            ++number_of_solutions;
+            frame.contains_solution = true;
+            if (callbacks.solution && ! callbacks.solution(state.current()))
+                return SearchResult::Stop;
+
+            // solx excludes this solution, so a fully explored subtree containing
+            // solutions can still be refuted and learned on a restart. The
+            // learned nogood prevents counting those solutions again next pass.
+            return SearchResult::Complete;
+        };
+
+        auto result = visit(nullopt);
+        while (true) {
+            if (! result && optional_abort_flag && optional_abort_flag->load())
+                result = SearchResult::Stop;
+
+            auto & frame = stack.back();
+            if (! result) {
+                auto guess = *frame.branches->iter;
+                auto prefix_size = reduced_prefix.size();
+                if (learned_nogoods) {
+                    // A binary branch's second sibling negates its first. Drop
+                    // that refutation flip: the first sibling's recorded nogood
+                    // re-derives it next pass. Every other decision is positive.
+                    bool negative_flip = frame.refuted_siblings.size() == 1 && guess == ! frame.refuted_siblings.front();
+                    if (! negative_flip)
+                        reduced_prefix.push_back(guess);
+                }
+
+                auto epoch = state.new_epoch();
+                state.guess(guess);
+                stack.push_back(SearchFrame{.epoch = epoch, .prefix_size = prefix_size});
+                result = visit(guess);
+            }
+            else {
+                // As with a recursive return, destroy the brancher before logging
+                // this node's completion, then restore the parent's state. Stop
+                // abandons the proof; a restart must balance every proof level.
+                frame.branches.reset();
+                if (*result != SearchResult::Stop)
+                    finish_search_node(stack.size() - 1, frame, *result, problem, state, logger, learned_nogoods, reduced_prefix);
+
+                auto contains_solution = frame.contains_solution;
+                auto epoch = frame.epoch;
+                reduced_prefix.erase(reduced_prefix.begin() + frame.prefix_size, reduced_prefix.end());
+                stack.pop_back();
+                if (stack.empty()) {
+                    this_subtree_contains_solution = contains_solution;
+                    return *result;
+                }
+
+                auto & parent = stack.back();
+                if (contains_solution)
+                    parent.contains_solution = true;
+                else
+                    ++stats.failures;
+                state.backtrack(*epoch);
+
+                if (*result == SearchResult::Complete) {
+                    // Only a completely explored sibling is available for
+                    // restart-nogood learning. Resume its generator only after
+                    // backtracking, so it sees the parent's domains again.
+                    if (learned_nogoods)
+                        parent.refuted_siblings.push_back(*parent.branches->iter);
+                    ++parent.branches->iter;
+                    if (parent.branches->iter != parent.branches->generator.end())
+                        result = nullopt;
+                }
+            }
+        }
     }
 }
 
@@ -449,9 +459,9 @@ auto gcs::solve_with(
         SearchResult search_result;
         do {
             restart.conflicts_since_restart = 0;
-            search_result = solve_with_state(0, stats, problem, propagators, state, nullopt, callbacks, branch_callback,
-                optional_proof ? optional_proof->logger() : nullptr, child_contains_solution, number_of_solutions, objective_value, restart,
-                nogood_store.get(), vector<IntegerVariableCondition>{}, optional_abort_flag);
+            search_result =
+                solve_with_state(stats, problem, propagators, state, callbacks, branch_callback, optional_proof ? optional_proof->logger() : nullptr,
+                    child_contains_solution, number_of_solutions, objective_value, restart, nogood_store.get(), optional_abort_flag);
 
             if (search_result == SearchResult::RestartCutoffHit) {
                 ++stats.restarts;
