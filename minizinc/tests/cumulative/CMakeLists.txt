@@ -28,7 +28,7 @@ gcs_fzn_json_test(minizinc-cumulativeopt-fzn opt_fzn.fzn)
 # glasgow_cumulative_opt out of it. --reference-std adds the standard
 # library's decomposition, since native Gecode has its own cumulative.
 gcs_minizinc_test(minizinc-cumulative-shapes shapes.mzn true true
-    OPTIONS --fzn-count 6 "glasgow_cumulative\"" --reference-std)
+    OPTIONS --fzn-count 5 "glasgow_cumulative\"" --reference-std)
 
 # The same for optional tasks, whose redefinition splits each start with
 # occurs/deopt and guards a start fixed absent. Chuffed and Gecode under -G std
@@ -36,3 +36,12 @@ gcs_minizinc_test(minizinc-cumulative-shapes shapes.mzn true true
 # durations, heights and capacity are fixed, as for the other opt lanes above.
 gcs_minizinc_test(minizinc-cumulative-opt-shapes opt_shapes.mzn true true
     OPTIONS --fzn-count 3 glasgow_cumulative_opt --reference-solver chuffed --reference-std)
+
+# Capacities whose domains reach below zero, as a variable, as an expression
+# whose introduced variable MiniZinc leaves declared below zero, and under
+# optional tasks; and a direct call with no tasks, which leaves its capacity
+# alone. The standard library constrains a capacity to be non-negative whenever
+# there is a task, and Cumulative refuses one that can be negative, so the
+# redefinitions hand it one declared from 0.
+gcs_minizinc_test(minizinc-cumulative-negcapacity negative_capacity.mzn true true
+    OPTIONS --fzn-count 2 "glasgow_cumulative\"" --fzn-count 1 glasgow_cumulative_opt --reference-std)

@@ -35,10 +35,6 @@ constraint cumulative([u, 1, u], [1, 1, 1], [1, 1, 1], 2);
 % A duration that can be zero, and a capacity that is an expression.
 constraint cumulative([u, p + 1], [dz, 2], [2, 1], c + 2);
 
-% No tasks at all. The wrapper drops an empty cumulative before any solver
-% sees it, so only a direct call reaches the builtin with empty arrays.
-constraint fzn_cumulative([], [], [], c);
-
 % A reified call, which has to reach the standard library's decomposition.
 var bool: rb;
 constraint rb <-> cumulative([u, q + 2], [1, 1], [2, 1], c + 2);

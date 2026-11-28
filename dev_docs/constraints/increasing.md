@@ -7,7 +7,8 @@
 > costs the width of its domain). Filed from review of #1178: #1186 (the
 > standard library's reified forms are wrong over an empty array). **Fixed
 > since the audit**: #1146 (MiniZinc's int `decreasing` never reached the
-> family), by #1178; see [Re-audit, 2026-10-08](#re-audit-2026-10-08).
+> family), by #1178; #1186, for this solver, by our own reified
+> decompositions (#1006); see [Re-audit, 2026-10-08](#re-audit-2026-10-08).
 > Already open and touching this family: #833 (the large-domain policy, which
 > the impossible repeated pair below falls outside), #868 (cross-solver
 > comparisons; this document gives a whole-solve comparison by hand, not
@@ -92,7 +93,7 @@ four user-facing classes are thin constructors fixing the two flags.
 | `StrictlyIncreasing` | ✓ `fzn_strictly_increasing_int` | ✓ `ordered` with `lt` | ?[^gcspy] | ✓ `strictly_increasing` | |
 | `Decreasing` | ✓ as `Increasing` over the reversed array: int and enum through `redefinitions.mzn`[^mznrev], bool through the stdlib's own overload | ✓ `ordered` with `ge` | ?[^gcspy] | ✓ `decreasing` | |
 | `StrictlyDecreasing` | ✓ as `StrictlyIncreasing` over the reversed array, through `redefinitions.mzn`[^mznrev] | ✓ `ordered` with `gt` | ?[^gcspy] | ✓ `strictly_decreasing` | |
-| any reified form | `decompose`: the stdlib's `fzn_*_reif` | n/a | — | — | no class exists |
+| any reified form | `decompose`: the stdlib's `fzn_*_reif`, or for int and bool `increasing` and int `strictly_increasing` our copies of them that decide an empty array (#1186) | n/a | — | — | no class exists |
 | `ordered` with `lengths` | n/a | `decompose`: one two-term linear inequality per pair[^xlen] | — | — | not this family |
 
 [^gcspy]: `gcspy` binds none of the four, so CPMpy can reach this family only
@@ -148,8 +149,11 @@ the standard library's decomposition into reified comparisons, before
 flattening, so a flattened model cannot show whether one was written. A
 reified int `decreasing` takes the same path since #1178, over the reversed
 array, where before it took the `var opt` decomposition. Those stdlib
-decompositions are wrong over an empty array (#1186, upstream's): only
-`redefinitions.mzn`'s length guard keeps an empty int `decreasing` right.
+decompositions are wrong over an empty array (#1186, upstream's), so since
+#1006 `minizinc/mznlib/fzn_increasing_int_reif.mzn`,
+`fzn_strictly_increasing_int_reif.mzn` and `fzn_increasing_bool_reif.mzn`
+replace them with copies that decide an empty array first.
+`redefinitions.mzn`'s length guard on int `decreasing` predates them.
 There is no case for a class of its own yet.
 
 ### Relation to other families
@@ -659,9 +663,14 @@ with proofs on or off.
   it: `Increasing{x, y, x}` forces `x = y` but does not remove the values of
   one that the other lacks. Through an opposite-sign view (`x` and `c − x`) it
   is weaker still, and can miss that the chain is unsatisfiable.
-- **A reified `increasing` or `decreasing` from MiniZinc** is decomposed into
-  reified comparisons by the standard library, and over an empty array that
-  decomposition is wrong (#1186, upstream's): `r <-> increasing(e)` is
+- **A reified `increasing` or `decreasing` from MiniZinc over an empty
+  array was wrong** until #1006, which replaced the three reified
+  decompositions below with copies that decide an empty array first; every
+  model in #1186 now gets the right answer, and the lanes
+  `minizinc-increasing-reif-empty`, `-increasing-empty-not` and
+  `-decreasing-bool-empty-not` pin them. What follows is the history. The
+  standard library decomposes them into reified comparisons, and over an
+  empty array that decomposition is wrong (#1186, upstream's): `r <-> increasing(e)` is
   unsatisfiable on every solver #1186 tried, and on this solver
   `r <-> decreasing(e)` over a bool array is too. The worst case is a wrong
   solution count that proofs do not catch: `not decreasing(e)` over an empty

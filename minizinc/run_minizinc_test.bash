@@ -51,6 +51,13 @@
 # known to be, a leading `--skip-default-reference` drops the comparison against
 # them; it needs `--reference-std`, so that some reference is always left.
 #
+# A leading `--expected` adds the solutions in <model> with .expected for .mzn,
+# in the canonical order below (every ENUMSOL line sorted, or the last OPTSOL
+# line, plus any =====UNSATISFIABLE=====), as one more reference. It is for a
+# shape where every solver's reading is wrong or refused on some MiniZinc
+# version, so that only a checked-in answer can pin it; with it,
+# `--skip-default-reference` no longer needs `--reference-std`.
+#
 # A leading `--unsatisfiable` says the model has no solutions: every run must
 # report UNSATISFIABLE, where otherwise the Glasgow run must find at least one.
 # The default is the guard against a lane degenerating quietly, since a typo
@@ -60,7 +67,7 @@
 #
 # Usage: run_minizinc_test.bash [--fzn-pattern <regex>]... [--fzn-count <n> <regex>]...
 #                               [--reference-solver <name>]... [--reference-std]
-#                               [--skip-default-reference] [--unsatisfiable]
+#                               [--skip-default-reference] [--expected] [--unsatisfiable]
 #                               <fzn-glasgow> <model>
 #                               <testname> <enumeration> <doproofs>
 #                              [<solverflags> [<requiredpattern>...]]
@@ -73,6 +80,7 @@ fzn_count_expected=()
 reference_solvers=()
 reference_std=false
 default_reference=true
+expected=false
 unsatisfiable=false
 while [[ ${1:-} == --* ]] ; do
     case $1 in
@@ -81,13 +89,14 @@ while [[ ${1:-} == --* ]] ; do
         --reference-solver) reference_solvers+=("$2") ; shift 2 ;;
         --reference-std) reference_std=true ; shift ;;
         --skip-default-reference) default_reference=false ; shift ;;
+        --expected) expected=true ; shift ;;
         --unsatisfiable) unsatisfiable=true ; shift ;;
         *) echo "unknown option $1" 1>&2 ; exit 1 ;;
     esac
 done
 
-if [[ "$default_reference" == "false" && "$reference_std" == "false" ]] ; then
-    echo "--skip-default-reference needs --reference-std, or nothing is left to compare against" 1>&2
+if [[ "$default_reference" == "false" && "$reference_std" == "false" && "$expected" == "false" ]] ; then
+    echo "--skip-default-reference needs --reference-std or --expected, or nothing is left to compare against" 1>&2
     exit 1
 fi
 
@@ -172,6 +181,13 @@ else
     grep -q '^OPTSOL:' < "$testname.glasgow.out" || exit 5
 fi
 solutions_of "$testname.glasgow.out" > "$testname.glasgow.sols"
+
+if [[ "$expected" == "true" ]] ; then
+    if ! diff -u "$testname.glasgow.sols" "${model%.mzn}.expected" ; then
+        echo "found different solutions from ${model%.mzn}.expected"
+        exit 16
+    fi
+fi
 
 if [[ "$default_reference" == "true" ]] ; then
     # an empty default-solver solution set shows up as a difference here

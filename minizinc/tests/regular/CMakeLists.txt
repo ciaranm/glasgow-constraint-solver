@@ -15,10 +15,11 @@ gcs_minizinc_test(minizinc-regularstartemptynot start_empty_not.mzn true true
     OPTIONS --unsatisfiable --fzn-pattern glasgow_regular --reference-std)
 
 # A reified regular with a start state other than 1, as MiniZinc 2.10's
-# fzn_regular_reif flattens it: a plain glasgow_regular over two extra states,
-# with q0 passed through. 2.9 refuses a reified regular for every solver, so
-# this is hand-written JSON (taken from 2.10.1's output) rather than a model
-# whose flattening would depend on the version.
+# fzn_regular_reif flattened it before fzn_regular_reif.mzn replaced it: a
+# plain glasgow_regular over two extra states, with q0 passed through. It is
+# hand-written JSON (taken from 2.10.1's output), so it still pins that
+# dispatch whatever the redefinitions do; minizinc-regular-reif covers the
+# reified forms from a model.
 gcs_fzn_json_test(minizinc-regularreifstart-fzn reif_start.fzn)
 
 # More shapes (#1006): variables whose domains reach past the alphabet on both
@@ -32,3 +33,20 @@ gcs_minizinc_test(minizinc-regular-shapes shapes.mzn true true
 # No final states, so nothing is accepted.
 gcs_minizinc_test(minizinc-regular-nofinal no_final.mzn true true
     OPTIONS --unsatisfiable --fzn-pattern glasgow_regular --reference-std)
+
+# Reified, half-reified and negated calls, over values outside the alphabet
+# (including the ones the augmented automaton uses as markers), a constant
+# outside it, a fail state, a start state other than 1, an index set from 0,
+# and empty sequences. fzn_regular_reif.mzn hands each to glasgow_regular, which
+# --fzn-count checks. MiniZinc 2.9 refuses a reified regular for every other
+# solver, and from 2.10 the standard library's construction makes a value
+# outside the alphabet impossible rather than the control false for any solver
+# with its own regular, so native Gecode finds this model unsatisfiable. Hence
+# reif.expected, which is the solution set of -G std on 2.10 and 2.11.
+gcs_minizinc_test(minizinc-regular-reif reif.mzn true true
+    OPTIONS --fzn-count 5 glasgow_regular --skip-default-reference --expected)
+
+# The same over an enum whose transition table covers only part of it, which is
+# how an ordinary model meets a value outside the alphabet.
+gcs_minizinc_test(minizinc-regular-reif-enum reif_enum.mzn true true
+    OPTIONS --fzn-count 1 glasgow_regular --skip-default-reference --expected)

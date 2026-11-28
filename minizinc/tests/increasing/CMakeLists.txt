@@ -49,9 +49,25 @@ gcs_minizinc_test(minizinc-increasing-shapes increasing_shapes.mzn true true
         --fzn-count 3 glasgow_strictly_increasing_int --reference-std)
 
 # Reified, half-reified and negated increasing and strictly_increasing, which
-# have no builtin and reach the stdlib's reified decompositions; the lane checks
-# that they flatten and agree. The empty array that decreasing_trivial.mzn
-# covers for decreasing is left out: redefinitions.mzn does not guard
-# increasing, and the stdlib's reified decomposition makes `r <-> increasing([])`
-# unsatisfiable for every solver.
+# have no builtin and reach the reified decompositions; the lane checks that
+# they flatten and agree.
 gcs_minizinc_test(minizinc-increasing-reif increasing_reif.mzn true true OPTIONS --reference-std)
+
+# The same over empty arrays (#1186). The standard library's reified decompositions
+# take the minimum of the empty index set, which makes `r <-> increasing([])`
+# unsatisfiable for every solver on every version, so fzn_*increasing_*_reif.mzn
+# decide an empty array first, and the reified lane is checked against
+# increasing_reif_empty.expected. A negated empty array at the top level is
+# unsatisfiable whichever way it is read; MiniZinc finds it inconsistent while
+# flattening, so there is no proof to check.
+gcs_minizinc_test(minizinc-increasing-reif-empty increasing_reif_empty.mzn true true
+    OPTIONS --skip-default-reference --expected)
+
+gcs_minizinc_test(minizinc-increasing-empty-not increasing_empty_not.mzn true false
+    OPTIONS --unsatisfiable --reference-std)
+
+# A negated empty Boolean decreasing, which reaches the same reified
+# decomposition through the standard library's Boolean overload, and which
+# native Gecode finds satisfiable (#1186).
+gcs_minizinc_test(minizinc-decreasing-bool-empty-not decreasing_bool_empty_not.mzn true false
+    OPTIONS --unsatisfiable --reference-std --skip-default-reference)

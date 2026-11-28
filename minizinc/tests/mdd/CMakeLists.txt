@@ -14,3 +14,9 @@ gcs_minizinc_test(minizinc-mdd-shapes shapes.mzn true true
 # counted.
 gcs_minizinc_test(minizinc-mdd-reif reif.mzn true true
     OPTIONS --fzn-count 1 glasgow_mdd --reference-std)
+
+# An MDD over no variables accepts nothing, and fzn_mdd.mzn decides that rather
+# than hand MDD a diagram with no layer for its root. MiniZinc finds the model
+# inconsistent while flattening, so there is no proof to check.
+gcs_minizinc_test(minizinc-mdd-empty empty.mzn true false
+    OPTIONS --unsatisfiable --reference-std)

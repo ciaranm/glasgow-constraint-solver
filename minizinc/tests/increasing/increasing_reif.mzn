@@ -1,12 +1,9 @@
 include "globals.mzn";
 
 % Reified, half-reified and negated increasing and strictly_increasing, over
-% arrays indexed from 0 and 3, a Boolean array, and a single element. None has
-% a builtin, so they reach the stdlib's reified decompositions, but the
-% redefinitions must not stop them flattening. An empty array is left out: the
-% stdlib's reified increasing takes the minimum of its index set, so
-% `r <-> increasing([])` is unsatisfiable for every solver (redefinitions.mzn
-% guards decreasing against that, but not increasing).
+% arrays indexed from 0 and 3, a Boolean array, and a single element. None has a
+% builtin, so they reach the reified decompositions, but the redefinitions must
+% not stop them flattening. Empty arrays are in increasing_reif_empty.mzn.
 array[0..1] of var 1..2: y;
 array[1..2] of var bool: bb;
 array[1..1] of var 1..3: o;

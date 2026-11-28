@@ -43,3 +43,19 @@ gcs_minizinc_test(minizinc-table-empty empty.mzn true true
 
 gcs_minizinc_test(minizinc-table-emptybool empty_bool.mzn true true
     OPTIONS --unsatisfiable --fzn-pattern glasgow_table_bool --reference-std)
+
+# Tables over no variables (#1006). The flattened table has lost its row count
+# by then, so the redefinitions decide these: true with a row, false without.
+# The standard library's decomposition makes every such table false, as does
+# native Gecode from MiniZinc 2.10, so the tables with rows are checked against
+# empty_scope.expected. Native Gecode on 2.9.7 is wrong about the ones without
+# rows, so those lanes use -G std alone. MiniZinc finds them inconsistent while
+# flattening, so the solver never runs and there is no proof to check.
+gcs_minizinc_test(minizinc-table-emptyscope empty_scope.mzn true true
+    OPTIONS --fzn-count 1 glasgow_table_int --skip-default-reference --expected)
+
+gcs_minizinc_test(minizinc-table-emptyscope-norows empty_scope_norows.mzn true false
+    OPTIONS --unsatisfiable --reference-std --skip-default-reference)
+
+gcs_minizinc_test(minizinc-table-emptyscope-norowsbool empty_scope_norows_bool.mzn true false
+    OPTIONS --unsatisfiable --reference-std --skip-default-reference)

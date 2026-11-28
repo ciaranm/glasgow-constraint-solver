@@ -353,8 +353,15 @@ More leading flags, all taken *before* the positional arguments:
   *Which reference to trust* below.
 - `--skip-default-reference` drops the comparison against the default
   solver's own globals, for a shape they are known to get wrong. It
-  needs `--reference-std`, so that some reference is always left, and
-  the lane's comment should say what goes wrong.
+  needs `--reference-std` or `--expected`, so that some reference is
+  always left, and the lane's comment should say what goes wrong.
+- `--expected` diffs against `<model>.expected` beside the model: the
+  solutions in the harness's canonical order (the `ENUMSOL` lines
+  sorted, or the last `OPTSOL` line, plus `=====UNSATISFIABLE=====` if
+  reported). It is for a shape that every solver's reading gets wrong,
+  or refuses on some MiniZinc version, so that only a checked-in answer
+  can pin it. Take the file from a reference that is right on some
+  version where one is, and say which in the lane's comment.
 - `--unsatisfiable` says the model has no solutions, so every run must
   report `=====UNSATISFIABLE=====`. Without it the Glasgow run must find
   at least one solution, which is the guard against a lane quietly
@@ -417,10 +424,20 @@ MiniZinc 2.9.7:
 | `circuit`, `diffn`, `bin_packing` or `bin_packing_capa` over no items | `UNSATISFIABLE` or an error (wrong) | right |
 | `global_cardinality_low_up(_closed)` with a negative lower bound | too few solutions, or `UNSATISFIABLE` (wrong) | right |
 | `all_different` over `var bool`, MiniZinc 2.10 and later | `Type error: integer literal expected` | right |
+| `table` over no variables, with rows | right on 2.9.7, `UNSATISFIABLE` (wrong) from 2.10 | `UNSATISFIABLE` (wrong) |
+| `table` over no variables, without rows | two solutions (wrong) on 2.9.7, right from 2.10 | right |
+| reified, half-reified or negated `regular` | refused on 2.9.7; from 2.10 a value outside `1..S` is forbidden rather than making the control false (wrong) | refused on 2.9.7, right from 2.10 |
+| reified or half-reified `increasing` or `strictly_increasing` over an empty array, or a negated Boolean `decreasing` over one | `UNSATISFIABLE`, or satisfiable where it should not be (wrong) | `UNSATISFIABLE` (wrong) for the reified forms |
 
-The last three rows came from the #1006 lanes, which skip the default
+The last seven rows came from the #1006 lanes, which skip the default
 solver for them, and hold on 2.9.7, 2.10.1 and 2.11.0 unless the row says
-otherwise.
+otherwise. Where `-G std` is wrong too, the lane checks against an
+`--expected` file instead: the reified `regular` lanes' files are
+`-G std`'s answers on 2.10 and 2.11, and the others' are written by hand
+from what the model means. The standard library's reified `regular` and
+`increasing` are fixed for us by this directory's own
+`fzn_regular_reif.mzn` and `fzn_*increasing_*_reif.mzn`; both are bugs in MiniZinc's standard
+library (#1186 for `increasing`).
 
 The empty cases come from Gecode's `fzn_inverse` taking `min` of an
 empty index set. `-G std` hands Gecode the standard library's
