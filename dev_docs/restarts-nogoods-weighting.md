@@ -15,7 +15,7 @@ the restart cutoff is "infinite", no weighting observer is attached, and no
 Code map (cited throughout):
 
 - `gcs/restarts.{hh,cc}` — `RestartSchedule` (the cutoff sequence).
-- `gcs/solve.cc` — the restart driver loop and `solve_with_state` recursion,
+- `gcs/solve.cc` — the restart driver loop and `solve_with_state` traversal,
   including reduced-nld extraction.
 - `gcs/solve.hh` — `SolveCallbacks::restarts`.
 - `gcs/variable_weighting.{hh,cc}` — `WeightingState`, `VariableWeighting` and
@@ -27,7 +27,7 @@ Code map (cited throughout):
 
 ## The restart loop
 
-A single recursive depth-first search, `solve_with_state` in `solve.cc`, serves
+A single iterative depth-first search, `solve_with_state` in `solve.cc`, serves
 all three modes (decision, enumeration, optimisation) with and without restarts
 — there is no duplicated search loop. The mechanism is a three-valued return:
 
@@ -42,17 +42,32 @@ root, but we are *not* done". It replaces the old `bool` (`Complete`=true,
 `Stop`=false) and mirrors the Glasgow Subgraph Solver's searcher.
 
 A `RestartState` (conflicts seen this pass, the cutoff, an enabled flag) is
-threaded through the recursion. The cutoff is checked at node entry; the conflict
+shared by the search frames. The cutoff is checked at node entry; the conflict
 counter is incremented on every dead end (a propagator wipeout *or* an objective
 bound failure). When the budget is spent the node returns `RestartCutoffHit`,
 which propagates up frame by frame to the root.
+
+The frames live in a local vector, so search depth does not consume the C++ call
+stack (#1085). Each holds its branch generator and iterator, the epoch and
+prefix length to restore on return, whether its subtree contains a solution,
+and the siblings available for nogood learning. `visit` propagates a new node
+and handles its callbacks; the loop either descends or finishes a frame and
+resumes its parent. `finish_search_node` handles proof levels and nogood
+learning before the epoch is undone. An early stop still backtracks every
+epoch, but abandons the proof without logging completions.
+
+Brancher coroutines all borrow one `CurrentState` view local to the pass. It
+reads the live `State`, including after backtracking, and outlives every
+generator. Keeping it outside the frame vector avoids invalidating coroutine
+references when the vector grows. All traversal storage belongs to this solve;
+there is no static or thread-local search state.
 
 The driver in `solve_with` is then just:
 
 ```cpp
 do {
     restart.conflicts_since_restart = 0;
-    search_result = solve_with_state(0, ..., restart, nogood_store.get(), {}, ...);
+    search_result = solve_with_state(..., restart, nogood_store.get(), ...);
     if (search_result == SearchResult::RestartCutoffHit) {
         ++stats.restarts;
         for (auto & observer : propagators.conflict_observers())
@@ -181,7 +196,7 @@ literals carries straight over to arbitrary `=`/`≠`/`≥`/`<`/`∈`/`∉` lite
   the growable, **engine-owned** backing store. When restarts are enabled,
   `solve_with` installs one empty `Nogoods` over the store
   (`innards::nogoods_over_learned_store`) before the model is
-  finalised, holds the store, and threads a `NogoodStore*` into the recursion.
+  finalised, holds the store, and passes a `NogoodStore*` to the traversal.
   It is not user-posted, and is in `innards` so that it cannot be (#1393): a
   nogood added anywhere but a restart boundary, after its derivation, is
   either never armed or enforced without a proof. For parallel each thread
@@ -223,13 +238,15 @@ first (`x==v` then `x!=v`, or `x<=v` then `x>v`), so descending into it is a
 *refutation flip*, a negative decision; it is **dropped**, because the first
 sibling's own recorded nogood re-derives it on the next pass.
 
-This is threaded as a `reduced_prefix` (a `vector<IntegerVariableCondition>` of
-the kept positive decisions) passed down the recursion. A descended sibling is a
+This is maintained as one `reduced_prefix` (a `vector<IntegerVariableCondition>`
+of the kept positive decisions) local to the traversal. A child remembers its
+parent's prefix length, and popping it restores that length, avoiding a copy of
+the whole prefix at each depth. A descended sibling is a
 droppable negative iff it is the second sibling and equals the negation of the
 first:
 
 ```cpp
-bool negative_flip = sibling_index == 1 && first_sibling && guess == ! *first_sibling;
+bool negative_flip = frame.refuted_siblings.size() == 1 && guess == ! frame.refuted_siblings.front();
 ```
 
 This is robust across literal kinds: `!(x<=v)` is `{GreaterEqual, v+1}` = `x>v`,
@@ -251,9 +268,8 @@ Deeper nogoods drop more negatives, so the shrink grows with restart depth.
 *accept* interval decision is one `x ∈ [a, b]` literal and a *reject* one is
 `x ∉ [a, b]`, so either goes into a clause as it is, and a learned `x ∉ I`
 reaches the proof like any other literal. `value_order::reject_random_interval`
-branches that way (`solve_test.cc` covers it). The extraction's guard against a
-sibling that is not a plain condition now skips only proof-scaffolding literals
-(`solve.cc:266-270`).
+branches that way (`solve_test.cc` covers it). Branch callbacks yield
+`IntegerVariableCondition`s, so all recorded siblings can be stored as nogoods.
 
 ## The proof lifecycle
 
