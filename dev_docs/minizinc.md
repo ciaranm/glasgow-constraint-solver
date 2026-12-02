@@ -198,8 +198,10 @@ four-argument `subgraph` hold with no nodes, so theirs is
 on a direct `fzn_` call it leaves out the edges, whose endpoints are not nodes,
 as the standard library's own `fzn_dag` and `fzn_subgraph` read them.
 The rooted ones --- `reachable`, `tree`, `path` and their directed forms ---
-need a selected root, so they are false with no nodes: a `then true` copied into
-them turns the empty graph into a wrong solution (#1305).
+need a selected root, so they are false with no nodes, and both spellings of
+each say `then false` (#1305): the builtins refuse an empty node set, and a
+`then true` copied from `dag` would turn the empty graph into a wrong
+solution.
 
 ### Never shift a `var` array inside a comprehension
 
@@ -226,6 +228,34 @@ back, and the constraint now gets views on every MiniZinc model, so it needs
 
 Shifting *parameters* in a comprehension costs nothing; this is only about arrays
 of `var`.
+
+### Declare a domain a propagator checks; do not constrain it
+
+Several propagators refuse, in `prepare()`, a variable whose declared domain
+reaches somewhere the constraint's meaning rules out: `Cumulative` a capacity
+below 0, `Knapsack` an item or total below 0, `BinPacking` an item outside the
+bins or a load below 0. The standard library's decompositions *constrain*
+those values away instead, so a model that declares them wider is legal, and
+the redefinition has to narrow the domain before the builtin sees it.
+
+A bare `b >= 0` is not enough. When the argument is an expression such as
+`c - 1`, MiniZinc applies the bound to `c` and leaves the variable it
+introduces for `c - 1` declared below 0; and when the variable has no upper
+bound at all, FlatZinc has no half-open domain to write, so the bound comes
+out as a separate `int_le` and the variable is declared unbounded. Declare a
+copy with the domain instead, `let { var 0..u: y = b } in y`. For a plain
+variable MiniZinc aliases `y` to it, which only tightens its domain and keeps
+its holes (so this is not the comprehension shift above); for an expression,
+the introduced variable gets the declared domain. Give `u` a finite value
+whenever one is exact --- a knapsack total or a bin load is at most the sum of
+what can go into it --- since `0..infinity` is the half-open case again.
+`fzn_cumulative.mzn`, `fzn_cumulative_opt.mzn`, `fzn_knapsack.mzn`,
+`fzn_bin_packing_capa.mzn` and `fzn_bin_packing_load.mzn` do this (#1337,
+#1347).
+
+A mutation that passes the original argument rather than the copy survives,
+because the alias has already narrowed the original; break the declared
+domain to test this.
 
 ### A reified call has to reach a reified decomposition
 
@@ -428,16 +458,17 @@ MiniZinc 2.9.7:
 | `table` over no variables, without rows | two solutions (wrong) on 2.9.7, right from 2.10 | right |
 | reified, half-reified or negated `regular` | refused on 2.9.7; from 2.10 a value outside `1..S` is forbidden rather than making the control false (wrong) | refused on 2.9.7, right from 2.10 |
 | reified or half-reified `increasing` or `strictly_increasing` over an empty array, or a negated Boolean `decreasing` over one | `UNSATISFIABLE`, or satisfiable where it should not be (wrong) | `UNSATISFIABLE` (wrong) for the reified forms |
+| reified or negated `sort` over arrays with different index sets, or over empty arrays | fails to flatten | fails to flatten |
 
-The last seven rows came from the #1006 lanes, which skip the default
+The last eight rows came from the #1006 lanes, which skip the default
 solver for them, and hold on 2.9.7, 2.10.1 and 2.11.0 unless the row says
 otherwise. Where `-G std` is wrong too, the lane checks against an
 `--expected` file instead: the reified `regular` lanes' files are
 `-G std`'s answers on 2.10 and 2.11, and the others' are written by hand
 from what the model means. The standard library's reified `regular` and
-`increasing` are fixed for us by this directory's own
-`fzn_regular_reif.mzn` and `fzn_*increasing_*_reif.mzn`; both are bugs in MiniZinc's standard
-library (#1186 for `increasing`).
+`increasing`, and its reified `sort`, are fixed for us by this directory's own
+`fzn_regular_reif.mzn`, `fzn_*increasing_*_reif.mzn` and `fzn_sort_reif.mzn`;
+all three are bugs in MiniZinc's standard library (#1186 for `increasing`).
 
 The empty cases come from Gecode's `fzn_inverse` taking `min` of an
 empty index set. `-G std` hands Gecode the standard library's

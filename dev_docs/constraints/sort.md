@@ -70,7 +70,7 @@ Four things to know before touching it.
 |---|---|---|---|---|---|
 | `Sort` | ✓ `fzn_sort` | n/a[^xsort] | ?[^gcspy] | ✓ `sort` | |
 | `ArgSort` | ✓ `fzn_arg_sort_int`, with `offset` read off `x`'s index set[^mznarg] | n/a[^xsort] | ?[^gcspy] | ✓ `arg_sort`, with the offset as a trailing atom | |
-| reified `sort` | ✓ in part: MiniZinc's function form still posts a native `glasgow_sort` inside the reified decomposition | n/a | — | — | no lane covers it |
+| reified `sort` | ✓ in part: `fzn_sort_reif.mzn` posts a native `glasgow_sort` through the function form, plus reified equalities with `y` | n/a | — | — | `sort/reif.mzn`, `reif_index.mzn` |
 | reified `arg_sort` | `decompose`: the stdlib's `fzn_arg_sort_int_reif`, fully | n/a | — | — | |
 | `arg_sort` over floats | `unsupported` | n/a | — | — | no float variables |
 
@@ -89,7 +89,13 @@ Four things to know before touching it.
     stdlib's reified decomposition explicitly, since a reified call cannot
     flatten a builtin body.
 
-`sort` is positional, and so is `Sort`: no index set matters there.
+`sort` is positional, and so is `Sort`: no index set matters there. The
+standard library's reified `sort` forgot that: it compares `sort(x)`, indexed
+like `x`, with `y` directly, so arrays with different index sets fail to
+flatten ("Index set mismatch") for every solver, as does a pair of empty
+arrays (the function form takes the bounds of an empty `x`). Since #1006
+`fzn_sort_reif.mzn` is ours: it compares `array1d`s and decides empty arrays
+as true.
 
 ### Options
 
@@ -106,9 +112,13 @@ its own proof variable. **Not separately exercised:** neither test has a
 
 No reified class. From MiniZinc, a reified `arg_sort` decomposes fully in the
 standard library, while a reified `sort` decomposes into a native `Sort` on a
-fresh array (the function form) plus reified equalities with `y`. No lane
-covers the latter, and nothing in the corpus posts either constraint at all
-(see [Benchmarks](#benchmarks-and-examples)).
+fresh array (the function form) plus reified equalities with `y`, in
+`fzn_sort_reif.mzn` since #1006 (see [Concrete constraints and frontend
+coverage](#concrete-constraints-and-frontend-coverage) for why it is ours).
+`sort/reif.mzn` covers it, and `reif_index.mzn`
+the shapes the standard library's version refuses, against a checked-in
+answer. Nothing in the corpus posts either constraint at all (see
+[Benchmarks](#benchmarks-and-examples)).
 
 ### Relation to other families
 
@@ -668,7 +678,8 @@ as rule 5, mirrored.
   deliberately, since `x` and `p` are not `bounds(Z)`.
 - **`scp_chain_{sort,arg_sort}_{sat,unsat}`:** see [Cake
   conformity](#cake-conformity).
-- **MiniZinc:** `sort/basic.mzn`, `arg_sort/basic.mzn`, `arg_sort/offset.mzn`,
+- **MiniZinc:** `sort/basic.mzn`, `sort/shapes.mzn`, `sort/reif.mzn`,
+  `sort/reif_index.mzn`, `arg_sort/basic.mzn`, `arg_sort/offset.mzn`,
   `arg_sort/reif.mzn`, `arg_sort/shapes.mzn`.
 - **Audit lane:** the `Sort` and `ArgSort` rows.
 
@@ -708,7 +719,6 @@ while the proofs were written; neither is in the tree.
   `holes_seed.cc`), and at 12 of 21 under in-order smallest-first branching,
   which makes none itself (`tmp/fd-codex-1005/ordering/probes/holes2.cc`).
   `arg_sort_test` checks enumeration and proofs there, not consistency.
-- **A reified `sort`,** which MiniZinc still sends to the native builtin.
 - **`n` beyond five,** so neither the `Θ(n³)` root nor the `O(n³)` per-call
   searches show up as cost.
 - **A tie over a wide domain,** which is what reaches the `ArgSort` walk.

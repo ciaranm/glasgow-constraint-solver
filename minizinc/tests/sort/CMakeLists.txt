@@ -13,3 +13,9 @@ gcs_minizinc_test(minizinc-sort-shapes shapes.mzn true true
 # builtin and the count says so.
 gcs_minizinc_test(minizinc-sort-reif reif.mzn true true
     OPTIONS --fzn-count 3 glasgow_sort --reference-std)
+
+# Reified sort over arrays with different index sets, and over empty arrays,
+# which the standard library's decomposition fails to flatten for every
+# solver, so the lane checks against a checked-in answer.
+gcs_minizinc_test(minizinc-sort-reif-index reif_index.mzn true true
+    OPTIONS --fzn-count 1 glasgow_sort --skip-default-reference --expected)

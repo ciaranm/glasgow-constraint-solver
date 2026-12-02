@@ -6,7 +6,9 @@
 > enters the root), #1315 (neither spelling notices a selected cycle until the
 > count runs out), #1305 (a zero-node `tree`, `dtree`, `dsteiner` or
 > `d_weighted_spanning_tree` is a solver error through MiniZinc, where the
-> standard library says unsatisfiable; shared with `reachable` and `path`); see
+> standard library says unsatisfiable; shared with `reachable` and `path`; its
+> MiniZinc side fixed by the mznlib guards of #1006, while `prepare()` still
+> throws for the C++ API and `.scp`); see
 > [Next steps](#next-steps). Already open and
 > touching this family: #1210 (`AssertionLevel::Links` rejects the first
 > solution line), #868 (no identical-search-tree comparison against another
@@ -56,7 +58,8 @@ What to know before touching it:
   reader and Gecode's standard-library decomposition gave the same 10,405
   solutions; 200 `steiner`, `dsteiner` and spanning-tree optimisations agreed on
   every optimum. The one disagreement is the empty graph (#1305), where
-  `tree`, `dtree`, `dsteiner` and `d_weighted_spanning_tree` are a solver error.
+  `tree`, `dtree`, `dsteiner` and `d_weighted_spanning_tree` were a solver
+  error until #1006.
 
 ## What it is
 
@@ -89,13 +92,15 @@ except the empty graph. Degenerate shapes:
   node"). The constraint is false there (the root has to be a selected node),
   and the standard library says so: `tree(0, 0, …)`, `dtree(0, 0, …)`,
   `dsteiner(0, 0, …)` and `d_weighted_spanning_tree(0, 0, …)` are unsatisfiable
-  through Gecode and an `=====ERROR=====` through Glasgow, on both MiniZinc
-  versions (#1305). The directed wrappers take the root as an argument, so
+  through Gecode, and were an `=====ERROR=====` through Glasgow, on both MiniZinc
+  versions (#1305), until #1006 had the int and enum overrides say `false` for
+  an empty node set. The directed wrappers take the root as an argument, so
   nothing empties a root domain before the class is posted; `steiner(0, 0, …)`
   and `weighted_spanning_tree(0, 0, …)` are unsatisfiable through Glasgow too,
   because their own `var 1..N` root is empty. The five-argument
-  `tree([], [], r, [], [])` comes out unsatisfiable through Glasgow too, but
-  only because `min(index_set(ns))` is undefined in the override.
+  `tree([], [], r, [], [])` came out unsatisfiable through Glasgow too, but
+  only because `min(index_set(ns))` was undefined in the override; since
+  #1006 it is unsatisfiable by that guard.
 - **A root value that is not a node:** simply false. The reachability child
   clamps the root to `0 .. n − 1` with `define_bound`, so a constant root of 5
   on three nodes is a verified UNSAT at the root.
@@ -461,7 +466,7 @@ versions.
 by the clamp, at the root, with a verified proof.
 
 **Degenerate shapes.** See [Semantics](#semantics): the empty node array is a
-throw (and a MiniZinc `=====ERROR=====`, #1305); one node, self loops, parallel
+throw (and was a MiniZinc `=====ERROR=====` until #1006, #1305); one node, self loops, parallel
 and antiparallel edges, a constant root, constant nodes and edges and a node
 variable aliased with an edge variable all enumerate and verify. The strength
 sweep's aliasing runs (self loops, parallel edges, one aliased node pair and
@@ -770,7 +775,9 @@ only tightness evidence for the in-degree rule.
 - **A wide or holey root** beyond `path3_wide_root`'s `−1..4`.
 - **`dsteiner`, `weighted_spanning_tree`, `d_weighted_spanning_tree`** and the
   seven-argument `dtree` have no MiniZinc lane; only `steiner` and the
-  five-argument `tree` and `dtree` do. Nor does the empty graph (#1305).
+  five-argument `tree` and `dtree` do. The empty graph has lanes since #1006
+  (#1305): `tree/empty_int.mzn`, and `dtree_empty_int.mzn` through `dsteiner`,
+  beside the five-argument spelling's `empty.mzn` and `dtree_empty.mzn`.
 - **Real instances.** None exists to port; see the next section.
 
 ### Benchmarks and examples
@@ -931,9 +938,10 @@ solution, and every one carries its reason.
   [`connectivity-proofs.md`](../connectivity-proofs.md).
 - **`DTree`'s forcing costs a search per candidate root per node and arc** on
   every call, and there is no switch to turn it off from a tree (#1316).
-- **An empty graph is an error through MiniZinc** (`tree(0, 0, …)`,
-  `dtree(0, 0, …)`, `dsteiner(0, 0, …)`, `d_weighted_spanning_tree(0, 0, …)`),
-  where the standard library reports unsatisfiable (#1305).
+- **An empty graph is an error through the C++ API and `.scp`** (#1305). It
+  was through MiniZinc too (`tree(0, 0, …)`, `dtree(0, 0, …)`,
+  `dsteiner(0, 0, …)`, `d_weighted_spanning_tree(0, 0, …)`), where the
+  standard library reports unsatisfiable, until #1006.
 - **No `cake_pb_cp` coverage**: the encoding is checked only against itself.
 
 ### Next steps
@@ -973,7 +981,9 @@ solution, and every one carries its reason.
    (#1303), which are satisfiable and were flattened to a wrong
    UNSAT, and whose fix (#1363) is an mznlib guard that holds. Copying that
    `then true` guard into this family's rooted `_enum` overrides would turn
-   their accidental but right UNSAT into a wrong SAT.
+   their accidental but right UNSAT into a wrong SAT. **The MiniZinc half is
+   done** by #1006: `then false` guards in the int and enum overrides of all
+   three families; `prepare()` remains.
 4. **Correct passages outside this document** (trivial, comment and
    design-note text only). `minizinc/mznlib/fzn_tree_enum.mzn:8–12` and
    `connectivity-proofs.md:376–380` ("One reachability encoding, not two") both

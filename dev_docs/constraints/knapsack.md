@@ -4,9 +4,10 @@
 > production, opt-in (`proof_strategy::Upfront`) ·
 > **Audited** 2026-10-10 at `86caad24` ·
 > **Open issues** filed by this audit: #1337 (negative item values and
-> totals, which MiniZinc allows, give an error from MiniZinc, and negative
-> items, which XCSP3 allows, an abort from XCSP3; a negative weight or profit
-> was an abort too until #1447 made it `s UNSUPPORTED`), #1340
+> totals, which MiniZinc allows, gave an error from MiniZinc until #1006
+> declared them from 0 in `fzn_knapsack.mzn`, and negative items, which XCSP3
+> allows, an abort from XCSP3; a negative weight or profit was an abort too
+> until #1447 made it `s UNSUPPORTED`), #1340
 > (the interior-value pass walks every value of each total and scans every
 > terminal state for it: quadratic in a wide item), #1334 (`PerCall` dropped
 > coefficients past the end of the item list without a word; fixed by
@@ -80,7 +81,8 @@ Four things to know before touching it.
   negative item or total lower bound from `prepare()`. MiniZinc's own definition requires non-negative weights and
   profits (its wrapper asserts it, so every solver errors on them) but
   *constrains* items and totals to be non-negative, so a model with `var -1..2`
-  items or a total declared `var -3..20` errors where Gecode solves it; XCSP3
+  items or a total declared `var -3..20` errored where Gecode solves it, until
+  #1006 had `fzn_knapsack.mzn` declare each of them from 0; XCSP3
   has no sign restriction on items, weights or profits. A negative weight or
   profit is refused while the model is built, which the XCSP3 binary reports as
   `s UNSUPPORTED` (exit 1, since #1447); a negative item value throws from
@@ -157,11 +159,18 @@ profit})`.
     equal index sets and non-negative weights and profits, and maps the arrays
     through `index2int`, so no index set reaches the solver. Its own
     `fzn_knapsack`, which the redefinition replaces, also posts `x[i] ≥ 0`,
-    `W ≥ 0` and `P ≥ 0` as constraints; the redefinition drops them, and
-    `Knapsack` throws on a negative lower bound instead (#1337). A fixed `W`
-    or `P` arrives as an integer literal, which `arg_as_var` makes a constant,
-    which #1229 crashed with proofs on at `AssertionLevel::Off` until it was
-    fixed. `knapsack/basic.mzn` is the one test.
+    `W ≥ 0` and `P ≥ 0` as constraints, and `Knapsack` throws on a negative
+    lower bound instead, so the redefinition hands over each item and total
+    declared from 0, through a `let` alias, which for a plain variable only
+    tightens its domain (#1337, since #1006; before, it dropped the three
+    constraints and errored). A bare `x[i] ≥ 0` would not do: MiniZinc leaves
+    the variable it introduces for an expression such as `c - 1` declared
+    below 0, and a `var int` total gets the bound as a separate constraint,
+    since FlatZinc has no half-open domain. So each total is declared up to
+    the most its items can sum to, which is exact. A fixed `W` or `P` arrives
+    as an integer literal, which `arg_as_var` makes a constant, which #1229
+    crashed with proofs on at `AssertionLevel::Off` until it was fixed. Tests:
+    `knapsack/basic.mzn`, `shapes.mzn`, and `nonnegative.mzn` for #1337.
 [^xcsp]: `buildConstraintKnapsack` (`xcsp_glasgow_constraint_solver.cc:840–865`)
     creates an auxiliary total per condition, posts the two-row `Knapsack`, and
     posts each `<condition>` on its auxiliary (`le`, `lt`, `eq`, `ge`, `gt`,
@@ -624,7 +633,9 @@ an item or total at 0, `n = 0`). Negatives are refused: a negative coefficient
 by the constructor (since #1447), and a negative item or total lower bound by
 `prepare()`, each throwing `InvalidProblemDefinitionException`. The DP's over-cap prune relies on every
 contribution being non-negative, so the refusal is what keeps it sound; the
-front ends' problem is that they pass such shapes through (#1337).
+front ends' problem is that they pass such shapes through (#1337). MiniZinc's
+no longer does, since #1006 (see the footnote to the table above); XCSP3's
+still does.
 
 **Degenerate shapes.**
 
@@ -1099,7 +1110,9 @@ assertions are 62 to 72% of all the proof's assertions under either strategy
 - **`scp_chain_knapsack_sat`, `_unsat`:** see [Cake
   conformity](#cake-conformity).
 - **MiniZinc:** `knapsack/basic.mzn` (four 0/1 items, maximise profit), with a
-  proof.
+  proof; `shapes.mzn` (#1006's shape lanes); and `nonnegative.mzn` (items and
+  totals declared below 0, expression items and totals, and `var int`
+  totals; #1337), each enumerating with proofs.
 - **XCSP3:** none.
 - **Audit lane:** the one `KnownTrip` row.
 
@@ -1341,11 +1354,10 @@ not produced in practice, a filed issue rather than a gap in a derivation
 
 ### Known limitations
 
-- **A model with negative item values or totals does not run from MiniZinc**,
-  which errors where its own definition would have constrained them to be
-  non-negative (negative weights and profits are refused by MiniZinc's wrapper
-  for every solver). **XCSP3 aborts** on a negative item value, and reports a
-  negative weight or profit as `s UNSUPPORTED` (since #1447). #1337.
+- **XCSP3 aborts** on a negative item value, and reports a negative weight or
+  profit as `s UNSUPPORTED` (since #1447). #1337. A model with negative item
+  values or totals did not run from MiniZinc either, until #1006 (negative
+  weights and profits are refused by MiniZinc's wrapper for every solver).
 - **Large partial-sum ranges make every call slow**, and a two-row knapsack
   whose second row has a large range (a profit) can stall the root: the
   `multi-knapsack` models spend their whole time limit in it. #1341.
@@ -1362,9 +1374,9 @@ not produced in practice, a filed issue rather than a gap in a derivation
 1. **Done** (#1229): a view total's bound literal through
    `PolBuilder::add_for_literal`, nothing for a constant, and view and
    constant totals tested with proofs under both strategies.
-2. **Front-end semantics for negative values** (#1337): have Glasgow's
-   `fzn_knapsack` post `x[i] ≥ 0`, `W ≥ 0` and `P ≥ 0` (or clamp) as the
-   standard definition does; in XCSP3, decompose shapes with negative item
+2. **Front-end semantics for negative values** (#1337): **MiniZinc done** by
+   #1006, whose `fzn_knapsack` declares items and totals from 0, as the
+   standard definition constrains them; in XCSP3, decompose shapes with negative item
    values, weights or profits to linear equalities, and catch `InvalidProblemDefinitionException`
    around the solve so a refusal of a negative item value is `UNSUPPORTED`
    rather than an abort (a negative weight or profit already is, since #1447,

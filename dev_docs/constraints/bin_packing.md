@@ -10,8 +10,9 @@
 > satisfiable instances and lost solutions; fixed by #1360) ·
 > **Open issues** filed by this audit: #1347 (item
 > domains outside the bins and negative load lower bounds, which MiniZinc's
-> definition constrains away, error from MiniZinc, `var opt` models over
-> 1-based bins among them;
+> definition constrains away, errored from MiniZinc, `var opt` models over
+> 1-based bins among them, until #1006 declared items over the bins and
+> loads from 0 in the redefinitions;
 > XCSP3 aborts on negative sizes, limits and loads and on out-of-range item
 > domains), #1346 (Stage 3 never commits an item to a bin its load forces it
 > into, so it is not the per-bin GAC its header claims), #1349 (in the
@@ -106,14 +107,14 @@ Five things to know before touching it.
   range literal per gap, so a large size makes `Upfront`'s proof wide too.
   The declared width of a load costs nothing under either, because
   Stage 2 cuts the load to the reachable range first.
-- **Front ends refuse shapes their definitions constrain away.** An item
-  domain reaching outside the bins, or a load with a negative lower bound,
-  throws `InvalidProblemDefinitionException` from `prepare()`. MiniZinc's own
-  decompositions constrain both (and `var opt` models over 1-based bins arrive
-  this way),
-  so Glasgow errors where Gecode and Chuffed solve; XCSP3 aborts on negative
-  sizes, limits and loads, where ACE answers (#1347, the same shape as
-  `Knapsack`'s #1337).
+- **XCSP3 refuses shapes its definition allows.** An item domain reaching
+  outside the bins, or a load with a negative lower bound, throws
+  `InvalidProblemDefinitionException` from `prepare()`, and XCSP3 aborts on
+  negative sizes, limits and loads, where ACE answers (#1347, the same shape
+  as `Knapsack`'s #1337). MiniZinc's own decompositions constrain both away
+  (and `var opt` models over 1-based bins arrive this way), so Glasgow errored
+  where Gecode and Chuffed solve, until #1006 had the redefinitions declare
+  each item over the bins and each load from 0.
 
 ## What it is
 
@@ -165,7 +166,7 @@ initial lower bound is negative, or a capacity is negative.
 |---|---|---|---|---|---|
 | `BinPacking`, variable loads | ✓ `fzn_bin_packing_load`[^mznload] | ✓ `<loads>` of variables or constants; `<condition>`[^xcond] | `decompose`[^cpmpy] | ✓ `binpacking … loads` | |
 | `BinPacking`, constant capacities | ✓ `fzn_bin_packing_capa`, `fzn_bin_packing`[^mzncapa] | ✓ `<limits>` of constants[^xlim] | `decompose`[^cpmpy] | ✓ `binpacking … capacities` | |
-| any form, `var opt` items | `decompose`, then refused[^opt] | n/a | — | — | |
+| any form, `var opt` items | `decompose`, then the non-optional forms above[^opt] | n/a | — | — | |
 | reified forms | `decompose`[^reif] | n/a | — | — | |
 | `<limits>` of variables, `<conditions>` | n/a | `unsupported`[^xuns] | — | — | |
 
@@ -175,21 +176,26 @@ initial lower bound is negative, or a capacity is negative.
     over the views `bin[i] − offset` (`zero_based`, `fzn_glasgow.cc:321–328`),
     so the item domains keep their holes (#803, #817). The standard
     definition also posts `min(index_set(load)) <= bin[i] <= max(...)` and
-    `sum(load) = sum(w)`; the redefinition drops both. An item whose domain
-    reaches outside the load array's index set, or a load declared with a negative lower bound, then
-    throws from `prepare()` and the run ends in `=====ERROR=====` where Gecode
-    and Chuffed solve (#1347). Tests: `bin_packing/load.mzn` (the only one
-    of the load form).
+    `sum(load) = sum(w)`; the redefinition drops the second. An item whose
+    domain reached outside the load array's index set, or a load declared with
+    a negative lower bound, threw from `prepare()` and the run ended in
+    `=====ERROR=====` where Gecode and Chuffed solve (#1347), until #1006 had
+    the redefinition hand over each item declared over the bins and each load
+    declared over `0..sum(w)`, through `let` aliases, which for a plain
+    variable only tighten its domain and keep its holes (`minizinc.md`,
+    "Declare a domain a propagator checks"). Tests: `bin_packing/load.mzn`,
+    and `domains.mzn` and `opt.mzn` for #1347.
 [^mzncapa]: `fzn_bin_packing_capa.mzn:23–27` passes `min(index_set(c))` as the
     offset, and `fzn_bin_packing.mzn:11–19` builds a capacity array over
     `lb_array(bin)..ub_array(bin)` with that lower bound as the offset;
     `fzn_glasgow.cc:928–935` posts the capacity form. As for the load form,
-    the standard definition's range constraint on `bin[i]` is dropped, so an
-    item whose domain reaches outside the capacity array's index set errors
-    (#1347); `fzn_bin_packing`
+    the standard definition's range constraint on `bin[i]` was dropped, so an
+    item whose domain reached outside the capacity array's index set errored
+    (#1347), until #1006 declared each item over the bins as the load form
+    does; `fzn_bin_packing`
     cannot meet that, since its bins are the items' own range. Tests:
     `bin_packing/basic.mzn`, `bin_packing/offset.mzn` (non-1-based capacities
-    and the single-capacity form).
+    and the single-capacity form), `domains.mzn` and `opt.mzn`.
 [^xcond]: `buildConstraintBinPacking` (`xcsp_glasgow_constraint_solver.cc:687–743`)
     takes the bins to be the values the items' domains contain, `v_min..v_max`
     offset to start at 0, so negative item values are accepted. It posts the
@@ -224,11 +230,13 @@ initial lower bound is negative, or a capacity is negative.
     standard `fzn_bin_packing*_opt` decompositions add a dummy bin one past
     the last and call the non-optional predicate over `[b default dummy_bin |
     b in bin]`. MiniZinc represents an absent value by 0, so those variables
-    are declared from 0 up to the dummy bin, and `prepare()` refuses the model
-    whenever 0 lies outside the bins: every 1-based `var opt` model, under all
+    are declared from 0 up to the dummy bin, and `prepare()` refused the model
+    whenever 0 lay outside the bins: every 1-based `var opt` model, under all
     three predicates, on 2.9.7 and 2.10.1 (#1347). Bins indexed from 0, or
-    ending at −1, are not affected (the fact-check's 0-based and negative
-    models give 17 solutions, as Gecode and Chuffed do).
+    ending at −1, were not affected (the fact-check's 0-based and negative
+    models give 17 solutions, as Gecode and Chuffed do). Since #1006 the
+    redefinitions declare each item over the bins, so these run too
+    (`bin_packing/opt.mzn`, one shape per predicate).
 [^reif]: Glasgow's `mznlib` has no `_reif` predicate, so the standard library's
     reified decomposition is used; it agrees with Gecode by hand.
 
@@ -678,7 +686,8 @@ refused in `prepare()`; the diagram's monotone partial sums and Stage 2's
 floor and ceiling rely on non-negative sizes, so that refusal is load-bearing,
 and the load and capacity refusals are a choice (a negative capacity or
 constant load is simply unsatisfiable, and a load's negative values are
-unreachable). The front ends pass such shapes through (#1347).
+unreachable). XCSP3 passes such shapes through (#1347); MiniZinc did until
+#1006, whose redefinitions declare items over the bins and loads from 0.
 
 **Degenerate shapes.**
 
@@ -1609,7 +1618,8 @@ scratch `tmp/fd-bp/bin_packing/`):
   repeated variables**, outside the audit's sweeps.
 - **Negative values from any front end but XCSP3's condition form, item
   domains reaching outside the bins, and `var opt` models**: none tested,
-  which is how #1347 stayed hidden. XCSP3's condition form was untested too
+  which is how #1347 stayed hidden. MiniZinc's have lanes since #1006
+  (`bin_packing/domains.mzn`, `opt.mzn`); XCSP3's still have none. XCSP3's condition form was untested too
   until #1360, which is how #1345 stayed hidden; its four
   `bin_packing_condition_*` cases now cover a shifted range, a gap, a
   variable operand and a negative item value.
@@ -1880,11 +1890,11 @@ since the mistranslation is in the `.scp` it starts from.
   rejects 0 (see the `xcond` footnote in [Concrete constraints and frontend
   coverage](#concrete-constraints-and-frontend-coverage); #1360, which fixed
   #1345's wrong answers).
-- **MiniZinc errors on `var opt` items over 1-based bins, on item domains
-  reaching outside the bins and
-  on loads declared with negative lower bounds; XCSP3 aborts on negative
-  sizes, on negative constant limits and loads, on variable loads whose lower
-  bound is negative, and on item domains outside the bins** (#1347).
+- **XCSP3 aborts on negative sizes, on negative constant limits and loads, on
+  variable loads whose lower bound is negative, and on item domains outside
+  the bins** (#1347). MiniZinc errored on `var opt` items over 1-based bins,
+  on item domains reaching outside the bins and on loads declared with
+  negative lower bounds, until #1006.
 - **An item is never committed to a bin by Stage 3**, only by Stage 2's bounds
   test, so `consistency::GAC` propagates less than per-bin GAC in the load
   form (#1346).
@@ -1972,10 +1982,11 @@ independent check `CHECK.txt`).
    goes only on loads of values some item can take, the wrong answers and the
    negative-value `UNSUPPORTED` are gone, and four condition-form tests,
    one with `ge`, were added.
-2. **Front ends** (#1347): post the standard range constraint on `bin[i]`
-   (and `load[b] >= 0`) in Glasgow's MiniZinc redefinitions, which also
-   rescues the refused `var opt` models (a fact-check's scratch copy of the
-   library solves them all, matching Gecode and Chuffed); catch `InvalidProblemDefinitionException`
+2. **Front ends** (#1347): **MiniZinc done** by #1006, whose redefinitions
+   declare each item over the bins and each load from 0 (a bare range
+   constraint would not do, since MiniZinc leaves an expression's introduced
+   variable declared wider), which also rescues the refused `var opt` models;
+   catch `InvalidProblemDefinitionException`
    around `solve_with` in the XCSP3 binary (shared with #1337), answer a
    negative constant limit or load as unsatisfiable, and clamp a variable
    load's negative values, which no solution takes. Small.

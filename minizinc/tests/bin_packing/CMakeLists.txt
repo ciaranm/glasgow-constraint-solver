@@ -43,3 +43,16 @@ gcs_minizinc_test(minizinc-binpacking-no-bins-load no_bins_load.mzn true false
 # has to refute it with a proof.
 gcs_minizinc_test(minizinc-binpacking-no-fit no_fit.mzn true true
     OPTIONS --unsatisfiable --fzn-count 1 glasgow_bin_packing_capa --reference-std)
+
+# Items declared outside the bins and loads declared below zero, which the
+# standard library constrains away and BinPacking refuses (#1347), so the
+# redefinitions declare each item over the bins and each load from 0;
+# opt.mzn is the optional forms, whose standard decompositions declare every
+# item from 0.
+gcs_minizinc_test(minizinc-binpacking-domains domains.mzn true true
+    OPTIONS --fzn-count 1 glasgow_bin_packing_capa --fzn-count 2 glasgow_bin_packing_load
+    --reference-std)
+
+gcs_minizinc_test(minizinc-binpacking-opt opt.mzn true true
+    OPTIONS --fzn-count 2 glasgow_bin_packing_capa --fzn-count 1 glasgow_bin_packing_load
+    --reference-std)

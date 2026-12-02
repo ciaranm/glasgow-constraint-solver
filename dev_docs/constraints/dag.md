@@ -456,9 +456,10 @@ starts of −2, 0, 1 and 3.
   `subgraph.md` owns it. The rooted families have
   a **different** empty-node defect with the opposite answer. There the right
   answer is unsatisfiable, since a root must be selected. Their integer
-  spellings give `=====ERROR=====`, because `Reachable`, `Tree` and `Path`
-  throw from `prepare`, and their `_enum` overrides give the right
-  unsatisfiable answer by the same accident as here (#1305): `reachable.md`,
+  spellings gave `=====ERROR=====`, because `Reachable`, `Tree` and `Path`
+  throw from `prepare`, and their `_enum` overrides gave the right
+  unsatisfiable answer by the same accident as here (#1305), until #1006
+  guarded both spellings with `then false`: `reachable.md`,
   `tree.md` and `path.md` own that. **The fix here must not be copied
   there:** a `then true` guard in the rooted `_enum` overrides would turn
   their accidentally right UNSAT into a wrong SAT.

@@ -23,9 +23,19 @@ gcs_minizinc_test(minizinc-path-dpath-shapes dpath_shapes.mzn true true
     OPTIONS --fzn-count 4 glasgow_dpath --reference-std
         --fzn-pattern "glasgow_dpath\".*\"(X_INTRODUCED_[0-9]+_)\", \"\\1\"")
 
-# No nodes, through the enum spelling: unsatisfiable, and the flattener says so
-# before any solver runs, so there is no proof to check. These are the guard
-# against a `then true` copied into the rooted redefinitions (#1305).
+# No nodes: unsatisfiable, and the redefinitions say so, so the flattener
+# reports it before any solver runs and there is no proof to check. One shape
+# to a model, since an unsatisfiable model hides every guard but the first. The
+# enum spelling took the min of the empty index set before it had a guard, and
+# the N-and-E spelling handed the builtin an empty node set, which it refuses
+# (#1305); a `then true` copied from dag or subgraph would be a wrong answer.
 gcs_minizinc_test(minizinc-path-empty empty.mzn true false OPTIONS --unsatisfiable)
 
 gcs_minizinc_test(minizinc-path-dpath-empty dpath_empty.mzn true false OPTIONS --unsatisfiable)
+
+gcs_minizinc_test(minizinc-path-empty-int empty_int.mzn true false
+    OPTIONS --unsatisfiable --reference-std)
+
+# Through bounded_dpath, which the standard library builds on dpath.
+gcs_minizinc_test(minizinc-path-dpath-empty-int dpath_empty_int.mzn true false
+    OPTIONS --unsatisfiable --reference-std)

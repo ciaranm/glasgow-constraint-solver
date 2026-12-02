@@ -25,9 +25,12 @@ gcs_minizinc_test(minizinc-reachable-connected-shapes connected_shapes.mzn true 
 gcs_minizinc_test(minizinc-reachable-dreachable-shapes dreachable_shapes.mzn true true
     OPTIONS --fzn-count 3 glasgow_dreachable --reference-std)
 
-# No nodes, through the enum spelling: unsatisfiable, and the flattener says so
-# before any solver runs, so there is no proof to check. These are the guard
-# against a `then true` copied into the rooted redefinitions (#1305).
+# No nodes: unsatisfiable, and the redefinitions say so, so the flattener
+# reports it before any solver runs and there is no proof to check. One shape
+# to a model, since an unsatisfiable model hides every guard but the first. The
+# enum spelling took the min of the empty index set before it had a guard, and
+# the N-and-E spelling handed the builtin an empty node set, which it refuses
+# (#1305); a `then true` copied from dag or subgraph would be a wrong answer.
 gcs_minizinc_test(minizinc-reachable-empty empty.mzn true false OPTIONS --unsatisfiable)
 
 gcs_minizinc_test(minizinc-reachable-dreachable-empty dreachable_empty.mzn true false OPTIONS --unsatisfiable)
@@ -35,3 +38,9 @@ gcs_minizinc_test(minizinc-reachable-dreachable-empty dreachable_empty.mzn true 
 # A fixed root that is not a node, which reaches Reachable as -1.
 gcs_minizinc_test(minizinc-reachable-root-outside root_outside.mzn true true
     OPTIONS --unsatisfiable --fzn-count 1 glasgow_reachable)
+
+gcs_minizinc_test(minizinc-reachable-empty-int empty_int.mzn true false
+    OPTIONS --unsatisfiable --reference-std)
+
+gcs_minizinc_test(minizinc-reachable-dreachable-empty-int dreachable_empty_int.mzn true false
+    OPTIONS --unsatisfiable --reference-std)

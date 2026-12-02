@@ -22,9 +22,19 @@ gcs_minizinc_test(minizinc-tree-dtree-shapes dtree_shapes.mzn true true
     OPTIONS --fzn-count 3 glasgow_dtree --reference-std
         --fzn-pattern "glasgow_dtree\".*\"(X_INTRODUCED_[0-9]+_)\", \"\\1\"")
 
-# No nodes, through the enum spelling: unsatisfiable, and the flattener says so
-# before any solver runs, so there is no proof to check. These are the guard
-# against a `then true` copied into the rooted redefinitions (#1305).
+# No nodes: unsatisfiable, and the redefinitions say so, so the flattener
+# reports it before any solver runs and there is no proof to check. One shape
+# to a model, since an unsatisfiable model hides every guard but the first. The
+# enum spelling took the min of the empty index set before it had a guard, and
+# the N-and-E spelling handed the builtin an empty node set, which it refuses
+# (#1305); a `then true` copied from dag or subgraph would be a wrong answer.
 gcs_minizinc_test(minizinc-tree-empty empty.mzn true false OPTIONS --unsatisfiable)
 
 gcs_minizinc_test(minizinc-tree-dtree-empty dtree_empty.mzn true false OPTIONS --unsatisfiable)
+
+gcs_minizinc_test(minizinc-tree-empty-int empty_int.mzn true false
+    OPTIONS --unsatisfiable --reference-std)
+
+# Through dsteiner, which the standard library builds on dtree.
+gcs_minizinc_test(minizinc-tree-dtree-empty-int dtree_empty_int.mzn true false
+    OPTIONS --unsatisfiable --reference-std)
