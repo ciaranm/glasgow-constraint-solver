@@ -1282,16 +1282,21 @@ auto ProofLogger::start_proof(const ProofModel & model) -> void
 
 auto ProofLogger::record_proof_line(ProofLineNumber line, ProofLevel level) -> ProofLineNumber
 {
+    // A line derived inside a subproof is gone once its `qed;` is checked, so
+    // it is not ours to delete later. A level's lines are deleted by `del range`
+    // where they are contiguous, which skips ids that are already gone, so this
+    // was harmless while every subproof body was several lines long; a body of
+    // one line (a `cases` step, say) gets a `del id` of its own, which VeriPB
+    // rejects for an id it has already deleted.
+    if (_imp->subproof_depth > 0)
+        return line;
+
     switch (level) {
     case ProofLevel::Top: _imp->proof_lines_by_level.at(0).insert_at_end(line.number); break;
     case ProofLevel::TopAndCore:
         _imp->proof_lines_by_level.at(0).insert_at_end(line.number);
-        // Into VeriPB's core set as well: see ProofLevel::TopAndCore. Not from
-        // inside a subproof, where the constraint does not survive the `qed;`
-        // and `core id` would be addressing something the outer database has
-        // never seen.
-        if (0 == _imp->subproof_depth)
-            move_to_core(line);
+        // Into VeriPB's core set as well: see ProofLevel::TopAndCore.
+        move_to_core(line);
         break;
     case ProofLevel::Current: _imp->proof_lines_by_level.at(_imp->active_proof_level).insert_at_end(line.number); break;
     case ProofLevel::Temporary: _imp->proof_lines_by_level.at(_imp->active_proof_level + 1).insert_at_end(line.number); break;
