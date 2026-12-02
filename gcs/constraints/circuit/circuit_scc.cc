@@ -440,9 +440,13 @@ namespace
                             add_sat(p_line, my_pair.second);
                         }
                         p_line.emit(logger, ProofLevel::Top);
-                        logger.emit_rup_proof_line(WPBSum{} + 1_i * ! (ctx.pos_var_data.at(i).var == Integer{k}) >= 1_i, ProofLevel::Top);
                     }
-                    logger.emit_rup_proof_line(WPBSum{} >= 1_i, ProofLevel::Top);
+                    // Then by cases on p[i]'s value: each value k meets its
+                    // pigeonhole line above, and p[i] takes some value.
+                    vector<ProofLiteralOrFlag> p_i_values;
+                    for (long k = 0; cmp_less(k, ctx.succ.size()); k++)
+                        p_i_values.emplace_back(ProofLiteral{ctx.pos_var_data.at(i).var == Integer{k}});
+                    logger.emit_cases_proof_line_under_reason({}, WPBSum{} >= 1_i, p_i_values, ProofLevel::Top);
                 };
                 subproofs.value().emplace(forwards_reif_line, subproof);
 
