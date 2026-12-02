@@ -182,6 +182,23 @@ namespace
         }
     }
 
+    // A state with no live way in is dead, by cases on the previous layer's
+    // live states: whichever of them holds has no transition into this one
+    // under any value the call's domains allow, or the transition's value is
+    // gone, so unit propagation refutes it; and some state of that layer holds.
+    // (This was a RUP per previous state and value, then per previous state,
+    // then the unit, the split written out by hand.)
+    auto log_dead_state(ProofLogger * const logger, const set<long> & previous_live, const vector<ProofFlag> & previous_layer, const ProofFlag & dead,
+        CallReason & reason) -> void
+    {
+        if (logger && logger->get_assertion_level() == AssertionLevel::Off) {
+            vector<ProofLiteralOrFlag> previous;
+            for (const auto & q : previous_live)
+                previous.emplace_back(previous_layer[q]);
+            logger->emit_cases_proof_line_under_reason(reason.get(), WPBSum{} + 1_i * ! dead >= 1_i, previous, ProofLevel::Current);
+        }
+    }
+
     auto initialise_graph(RegularGraph & graph, const vector<IntegerVariableID> & vars, const long num_states,
         const vector<unordered_map<Integer, set<long>>> & transitions, const vector<long> & final_states,
         const vector<vector<ProofFlag>> & state_at_pos_flags, const State & state, CallReason & reason, ProofLogger * const logger)
@@ -209,19 +226,7 @@ namespace
                 for (long next_q = 0; next_q < num_states; ++next_q) {
                     if (graph.nodes[i + 1].contains(next_q))
                         continue;
-                    // Want to eliminate this node i.e. prove !state[i+1][next_q]
-                    for (const auto & q : graph.nodes[i]) {
-                        // So first eliminate each previous state/variable combo
-                        for (auto val : state.each_value_mutable(vars[i]))
-                            log_additional_inference(
-                                logger, {vars[i] != val}, {! state_at_pos_flags[i][q], ! state_at_pos_flags[i + 1][next_q]}, state, reason);
-
-                        // Then eliminate each previous state
-                        log_additional_inference(logger, {}, {! state_at_pos_flags[i][q], ! state_at_pos_flags[i + 1][next_q]}, state, reason);
-                    }
-
-                    // Finally, can eliminate what we want
-                    log_additional_inference(logger, {}, {! state_at_pos_flags[i + 1][next_q]}, state, reason);
+                    log_dead_state(logger, graph.nodes[i], state_at_pos_flags[i], state_at_pos_flags[i + 1][next_q], reason);
                 }
             }
         }
@@ -318,20 +323,7 @@ namespace
         graph.in_deg[i][k]--;
         if (graph.in_deg[i][k] == 0 && cmp_less(i, graph.in_deg.size() - 1)) {
             if (logger && logger->get_assertion_level() == AssertionLevel::Off) {
-                // Again, want to eliminate this node i.e. prove !state[i][k]
-                for (const auto & q : graph.nodes[i - 1]) {
-                    // So first eliminate each previous state/variable combo
-                    for (auto val : state.each_value_mutable(vars[i])) {
-                        log_additional_inference(
-                            logger, {vars[i] != val}, {! state_at_pos_flags[i - 1][q], ! state_at_pos_flags[i][k]}, state, reason);
-                    }
-
-                    // Then eliminate each previous state
-                    log_additional_inference(logger, {}, {! state_at_pos_flags[i - 1][q], ! state_at_pos_flags[i][k]}, state, reason);
-                }
-
-                // Finally, can eliminate what we want
-                log_additional_inference(logger, {}, {! state_at_pos_flags[i][k]}, state, reason);
+                log_dead_state(logger, graph.nodes[i - 1], state_at_pos_flags[i - 1], state_at_pos_flags[i][k], reason);
             }
             for (const auto & edge : graph.out_edges[i][k]) {
                 auto l = edge.first;

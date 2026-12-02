@@ -1089,22 +1089,24 @@ row and the exactly-one.
     (`regular.cc:239-246`, `7abd37d5`).
   - *`PerCall`:* `RUP sequence`, the thesis's procedures. For a state
     unreachable at the first pass, per-predecessor lines
-    `x_i ≠ v ∨ ¬s[i][q] ∨ ¬s[i+1][q']` for each value, then
-    `¬s[i][q] ∨ ¬s[i+1][q']`, then `¬s[i+1][q']` (`regular_legacy.cc:143-161`);
+    one `cases` line, `¬s[i+1][q']` by cases on the previous layer's live
+    states (`log_dead_state`; before PR #421, `x_i ≠ v ∨ ¬s[i][q] ∨
+    ¬s[i+1][q']` for each value, then `¬s[i][q] ∨ ¬s[i+1][q']` per state,
+    then the unit);
     in the first call's backward pass, `x_i ≠ v ∨ ¬s[i][q]` per edge with no
     live target and `¬s[i][q]` per state left unsupported (`:191-195`,
     `:203-204`); per node killed by its out-degree, one `x_{i−1} ≠ v ∨
     ¬s[i−1][l]` per incoming edge whose source keeps no other edge on that
     value (JSP 5.3, "dec outdeg inner", `:235-240`), then `¬s[i][k]` ("dec
-    outdeg", `:245-246`); per node killed by its in-degree the three-step
-    pattern again (JSP 5.4, `regular_legacy.cc:250-270`). All under the
+    outdeg", `:245-246`); per node killed by its in-degree the same one
+    `cases` line (JSP 5.4; before PR #421 the three-step pattern again). All under the
     short-reason flag `f`, at `Current`; then the closing RUP (JP 5.1). The
     edge removals the main loop makes for a value that has left a domain write
-    nothing, as the thesis says: they are not "explicit". In the in-degree pattern the
-    per-value lines name `x_i`, the variable *after* the dead node at layer
-    `i`, where the forward rows into it read `x_{i−1}`; they verify because
-    each pair line is RUP from the predecessor's own lines regardless, so the
-    per-value lines carry nothing. Argued, not measured.
+    nothing, as the thesis says: they are not "explicit". (In the old in-degree
+    pattern the per-value lines named `x_i`, the variable *after* the dead
+    node, where the forward rows into it read `x_{i−1}`; they verified because
+    each pair line was RUP from the predecessor's own lines regardless. That is
+    why a `cases` line over the predecessor states needs no value split.)
   - *`Bacchus`:* `not logged`, by design (`NoJustificationNeeded`): Bacchus
     (CP 2007) shows unit propagation on his encoding achieves GAC, so the
     next backtrack line's RUP re-derives every pruning. **Until #1366 this
@@ -1155,8 +1157,10 @@ row and the exactly-one.
 - **Proof size** — per pruned value one line of `O(n + holes)` literals. The
   lemmas: under `Upfront` at most one dead-state line per `(layer, state)` per
   search path (the cache), each `O(n + holes)` literals; under `PerCall`
-  `O(S · |D_i|)` lines per node found unreachable or killed by its
-  in-degree, and one per incoming edge of a node killed by its out-degree, each
+  one `cases` line per node found unreachable or killed by its in-degree
+  (`O(S · |D_i|)` lines before PR #421, which made `PerCall` proofs 3 to 6
+  times larger on nonogram), and one per incoming edge of a node killed by
+  its out-degree, each
   of one to three literals plus `f` (on `nono 25 1 50`: 26,379 lines with two
   terms, 118,223 with three and 194,542 with four, `f` included), and two
   `red` lines per call for `f`, at `Current` since #1465. Measured shares are under [Proof
