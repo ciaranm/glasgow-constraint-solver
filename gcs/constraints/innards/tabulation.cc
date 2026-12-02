@@ -109,6 +109,13 @@ auto gcs::innards::build_table_in_proof(const vector<IntegerVariableID> & vars, 
         return leaves;
     };
 
+    // Whether any branch has enumerated the determined variable's level rather
+    // than skipping it (an Iff's negated side does). Until one has, the
+    // determined variable stays out of the `cases` lists: unit propagation
+    // pins it in every branch, and listing it would name an equality atom for
+    // every value of its domain, two definition lines each, for nothing.
+    bool determined_enumerated = false;
+
     WPBSum trail;
     auto record = [&](ProofLogger * const logger, size_t n_assigned) {
         vector<IntegerOrWildcard> tuple(vars.size(), Wildcard{});
@@ -155,6 +162,8 @@ auto gcs::innards::build_table_in_proof(const vector<IntegerVariableID> & vars, 
             }
         }
         else {
+            if (determined_last && depth == vars.size() - 1)
+                determined_enumerated = true;
             for (auto val : state.each_value_mutable(vars[order[depth]])) {
                 assignment[order[depth]] = val;
                 auto child_branch = branch;
@@ -190,9 +199,12 @@ auto gcs::innards::build_table_in_proof(const vector<IntegerVariableID> & vars, 
                 for (size_t idx = 0; idx < depth; ++idx)
                     backtrack += 1_i * (vars[order[idx]] != assignment[order[idx]]);
                 vector<ProofLiteralOrFlag> remaining_values;
-                for (size_t idx = depth; idx < order.size(); ++idx)
+                for (size_t idx = depth; idx < order.size(); ++idx) {
+                    if (determined_last && idx == order.size() - 1 && ! determined_enumerated)
+                        continue;
                     for (auto val : state.each_value_mutable(vars[order[idx]]))
                         remaining_values.emplace_back(ProofLiteral{vars[order[idx]] == val});
+                }
                 logger->emit_cases_proof_line_under_reason({}, move(backtrack) >= 1_i, remaining_values, ProofLevel::Current);
             }
             else if (subtree_leaves > max_cases_leaves) {
