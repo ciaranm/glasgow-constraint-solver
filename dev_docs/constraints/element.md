@@ -829,6 +829,13 @@ the constraint family**, and on this family's own benchmark the
   is a single `indexₖ ≠ v`. **No published procedure covers the interval
   form**; it is argued from scratch under *Why it is true* and in
   `no_overlap_walk.hh`.
+
+  With more than one index, the walk lemmas for every tuple of the other
+  indices are followed by one `cases` line over those indices' equality atoms:
+  each tuple's branch closes against its entry's lemmas. (Before PR #421 this
+  was JP 3.9's collapse, one RUP per prefix of the other indices.) With one
+  index there is nothing to split and the conclusion is RUP. Emptying the case
+  list fails 2 of the 30 Element lanes.
 - **Reason** — `generic_reason` over `result`, the other index variables and
   (when the array has non-constants) every entry the search explored. Guarded on
   `want_reasons()`; the vector is a per-value allocation with no small-buffer
@@ -845,7 +852,8 @@ the constraint family**, and on this family's own benchmark the
   rebuild it. It must locate the cells' equality rows positionally, because this
   family labels none of them ([Labels](#labels)).
 - **Proof size** — per index tuple, a few lines per **run** of the two domains
-  rather than per value, plus one per collapsed dimension. Independent of either
+  rather than per value, plus one `cases` line with more than one index (one
+  RUP per prefix of the other indices before PR #421). Independent of either
   domain's width, which is the property the rewrite exists for.
 
   *Measured by the proof-scaling survey, which is one command away.* **Flat at

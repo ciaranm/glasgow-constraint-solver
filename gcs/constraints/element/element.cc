@@ -535,14 +535,29 @@ auto NDimensionalElement<EntryType_, dimensions_>::install_propagators_impl(Prop
                                                 auto save_sum_so_far = sum_so_far;
                                                 sum_so_far += 1_i * (index_vars.at(d) != x);
                                                 do_it_with(x);
-                                                logger->emit_rup_proof_line_under_reason(
-                                                    reason, sum_so_far + 1_i * (index_vars.at(fixed_dim) != test_val) >= 1_i, ProofLevel::Temporary);
                                                 sum_so_far = save_sum_so_far;
                                             });
                                         }
                                     };
 
                                     show_no_support(show_no_support, 0);
+
+                                    // Then by cases on the other indices' values: each
+                                    // tuple of them picks an entry whose walk lemmas
+                                    // above close its branch. (This was one RUP per
+                                    // prefix of the other indices, resolving them a
+                                    // dimension at a time.) With one index there is
+                                    // nothing to split, and the conclusion is RUP.
+                                    if constexpr (dimensions_ > 1) {
+                                        std::vector<ProofLiteralOrFlag> other_indices;
+                                        for (unsigned d = 0; d < dimensions_; ++d)
+                                            if (d != fixed_dim)
+                                                std::ranges::copy(
+                                                    case_variables_over_values(index_vars.at(d), state.each_value_immutable(index_vars.at(d))),
+                                                    std::back_inserter(other_indices));
+                                        logger->emit_cases_proof_line_under_reason(reason,
+                                            WPBSum{} + 1_i * (index_vars.at(fixed_dim) != test_val) >= 1_i, other_indices, ProofLevel::Temporary);
+                                    }
                                 },
                                 ThenRUP::Yes, hints::Element{owner}},
                             want_reason ? generic_reason(explored_vars) : Reason{});
