@@ -381,7 +381,7 @@ auto main(int argc, char * argv[]) -> int
     expect_rejected(strip, Setup{.which = Which::Cumulative, .cumulative_mutation = inferred_cumulative_mutation::ClaimTighterCapacity{}},
         "inferred cumulative tighter capacity", GCS_VERIPB_REJECTS_HINT);
     expect_rejected(bars, Setup{.which = Which::Strengthening, .strengthening_mutation = cumulative_strengthening_mutation::ClaimOneBetter{}},
-        "strengthening one better", GCS_VERIPB_REJECTS_RUP);
+        "strengthening one better", GCS_VERIPB_REJECTS_CASES);
 
     return EXIT_SUCCESS;
 }

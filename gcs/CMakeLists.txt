@@ -549,8 +549,14 @@ if(GCS_BUILD_TESTS)
     # this is the negative test over the path #780's step 6 moved.
     foreach(fixture cloutier_ex2 dp_path compulsory)
         foreach(mutation claim_one_better strengthen_one_fewer capacity)
+            # Claiming one better fails at the `cases` line that concludes it.
+            if(mutation STREQUAL claim_one_better)
+                set(reason ${GCS_VERIPB_REJECTS_CASES})
+            else()
+                set(reason ${GCS_VERIPB_REJECTS_RUP})
+            endif()
             add_cumulative_test(cumulative_kaoc_mutation_${fixture}_${mutation}
-                ${GCS_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/../run_test_and_expect_verify_failure.bash --expect "${GCS_VERIPB_REJECTS_RUP}"
+                ${GCS_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/../run_test_and_expect_verify_failure.bash --expect "${reason}"
                     --basename cumulative_kaoc_mutation_${fixture}_${mutation} $<TARGET_FILE:cumulative_kaoc_test>
                     --mutate=${mutation} --fixture=${fixture})
         endforeach()
@@ -629,11 +635,11 @@ if(GCS_BUILD_TESTS)
     # finishes as `cases` lines, the wrong case is rejected at the finish
     # itself, so the lane runs under the shipped encoding as well.
     add_test(NAME cumulative_overload_mutation_recover_wrong
-        COMMAND ${GCS_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/../run_test_and_expect_verify_failure.bash
+        COMMAND ${GCS_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/../run_test_and_expect_verify_failure.bash --expect "${GCS_VERIPB_REJECTS_CASES}"
             --basename cumulative_overload_mutation_recover_wrong $<TARGET_FILE:cumulative_overload_test> --mutate=recover_wrong_checkpoint)
     add_cumulative_arm(cumulative_overload_mutation_recover_wrong checkpoint_recovering
         ${CMAKE_CURRENT_BINARY_DIR}/cumulative_recovering
-        ${GCS_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/../run_test_and_expect_verify_failure.bash --expect "${GCS_VERIPB_REJECTS_HINT}"
+        ${GCS_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/../run_test_and_expect_verify_failure.bash --expect "${GCS_VERIPB_REJECTS_CASES}"
             --basename cumulative_overload_mutation_recover_wrong $<TARGET_FILE:cumulative_overload_test>
             --mutate=recover_wrong_checkpoint)
     # #1254: the chain step's own ingredients. Without the previous row the
@@ -645,7 +651,7 @@ if(GCS_BUILD_TESTS)
     # its weakened pins closing against the very rows being recovered.
     foreach(mutation chain_drop_previous chain_started_by)
         add_test(NAME cumulative_overload_mutation_${mutation}
-            COMMAND ${GCS_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/../run_test_and_expect_verify_failure.bash --expect "${GCS_VERIPB_REJECTS_RUP}"
+            COMMAND ${GCS_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/../run_test_and_expect_verify_failure.bash --expect "${GCS_VERIPB_REJECTS_CASES}"
                 --basename cumulative_overload_mutation_${mutation} $<TARGET_FILE:cumulative_overload_test> --mutate=${mutation})
     endforeach()
 
@@ -888,19 +894,20 @@ if(GCS_BUILD_TESTS)
     # its rules on, over both dense families in turn.
     add_test(NAME disjunctive_2d_projection_search
         COMMAND ${GCS_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/../run_test_only.bash $<TARGET_FILE:disjunctive_2d_relaxation_test> --projection --search 16)
-    set(disjunctive_2d_pbc_mutations skip_refutation skip_presence_guard skip_resource_floor
+    # These four fail at a comparator's gap, one `cases` line over its selector
+    # and the pair's separation flags, which the corruption leaves a leaf short.
+    set(disjunctive_2d_cases_mutations skip_refutation skip_presence_guard skip_resource_floor
         resource_skip_floor_escape_pins)
     foreach(mutation emit_nothing skip_refutation skip_escape_pins overload_emit_nothing overload_skip_energy overload_skip_row
             edge_finding_one_too_far edge_finding_drop_pushed ttef_one_too_far ttef_drop_pushed projection_row_too_strong projection_skip_bridge
             projection_skip_refutations skip_presence_guard skip_presence_conjunct skip_size_floor
             projection_skip_size_floor skip_floor_escape_pins skip_resource_floor overload_skip_resource_floor
             projection_skip_resource_floor resource_skip_floor_escape_pins)
-        # Most of these break a RUP step. Skipping a step a `pbc` subproof ends
-        # on leaves the line its `qed` names short of a contradiction instead,
-        # and an over-strong projection row fails its implication check against
-        # the hinted row.
-        if(mutation IN_LIST disjunctive_2d_pbc_mutations)
-            set(reason ${GCS_VERIPB_REJECTS_PBC})
+        # Most of these break a RUP step. The four above break a `cases` line
+        # instead, and an over-strong projection row fails its implication check
+        # against the hinted row.
+        if(mutation IN_LIST disjunctive_2d_cases_mutations)
+            set(reason ${GCS_VERIPB_REJECTS_CASES})
         elseif(mutation STREQUAL projection_row_too_strong)
             set(reason ${GCS_VERIPB_REJECTS_HINT})
         else()

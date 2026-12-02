@@ -1440,7 +1440,7 @@ auto main(int argc, char * argv[]) -> int
     // the derived constraint was told it had, and only the `ia` step pinning
     // each row's content notices that.
     for (const auto & [what, inst, mutation, reason] : {std::tuple<string, Instance, CumulativeStrengtheningMutation, std::string_view>{"one better",
-                                                            pack, cumulative_strengthening_mutation::ClaimOneBetter{}, GCS_VERIPB_REJECTS_RUP},
+                                                            pack, cumulative_strengthening_mutation::ClaimOneBetter{}, GCS_VERIPB_REJECTS_CASES},
              std::tuple<string, Instance, CumulativeStrengtheningMutation, std::string_view>{
                  "bogus divisor", pack, cumulative_strengthening_mutation::BogusDivisor{}, GCS_VERIPB_REJECTS_HINT},
              // The pairwise conflict test is the only thing standing between the
