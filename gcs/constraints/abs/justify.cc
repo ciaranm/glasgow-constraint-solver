@@ -31,15 +31,6 @@ namespace
 
     // PB resolution: sum the operand proof lines (or literal axioms) and
     // saturate, eliminating any literals whose coefficients cancel.
-    auto emit_resolution(ProofLogger & logger, const PolItem & a, const PolItem & b) -> void
-    {
-        auto & tracker = logger.names_and_ids_tracker();
-        PolBuilder builder;
-        add_item(builder, a, tracker);
-        add_item(builder, b, tracker);
-        builder.saturate().emit(logger, ProofLevel::Temporary);
-    }
-
     auto emit_resolution(ProofLogger & logger, const PolItem & a, const PolItem & b, const PolItem & c) -> void
     {
         auto & tracker = logger.names_and_ids_tracker();
@@ -52,60 +43,50 @@ namespace
 }
 
 auto gcs::innards::justify_abs_hole_range(ProofLogger & logger, const ReasonLiterals & reason, const IntegerVariableID & v1,
-    const IntegerVariableID & v2, Integer lo, Integer hi, ProofLine abs_nonneg_le, ProofLine abs_nonneg_ge, ProofLine abs_neg_le,
-    ProofLine abs_neg_ge) -> void
+    const IntegerVariableID & v2, Integer lo, Integer hi, ProofLine, ProofLine, ProofLine abs_neg_le, ProofLine) -> void
 {
     auto & ids = logger.names_and_ids_tracker();
 
-    // Each resolution is the model half plus the defining item of the two atoms
-    // whose arithmetic it uses; the halves' bit coefficients are the operands'
-    // own, so v1's and v2's terms cancel and saturation leaves a clause.
-    //
-    // v1 >= 0 branch, where abs_nonneg_le is v2 <= v1 and abs_nonneg_ge is
-    // v2 >= v1. v2 >= lo carries to v1 >= lo, and v2 <= hi to v1 <= hi.
-    emit_resolution(logger, abs_nonneg_le, ids.need_pol_item_defining_literal(v2 >= lo), ids.need_pol_item_defining_literal(v1 < lo));
-    emit_resolution(logger, abs_nonneg_ge, ids.need_pol_item_defining_literal(v2 < hi + 1_i), ids.need_pol_item_defining_literal(v1 >= hi + 1_i));
-
-    // v1 < 0 branch, where abs_neg_le is v2 <= -v1 and abs_neg_ge is v2 >= -v1,
-    // so the range is mirrored: v2 >= lo carries to v1 <= -lo, and v2 <= hi to
-    // v1 >= -hi.
+    // The one crossing unit propagation cannot make: in the v1 < 0 branch,
+    // abs_neg_le is v2 <= -v1, a sum row, and v2 >= lo carrying to v1 <= -lo
+    // is B = -1 (Theorem 2.9 does not apply). So that resolution stays as a
+    // lemma: the model half plus the defining items of the two atoms.
     emit_resolution(logger, abs_neg_le, ids.need_pol_item_defining_literal(v2 >= lo), ids.need_pol_item_defining_literal(v1 >= -lo + 1_i));
-    emit_resolution(logger, abs_neg_ge, ids.need_pol_item_defining_literal(v2 < hi + 1_i), ids.need_pol_item_defining_literal(v1 < -hi));
 
-    // Then by cases on v1's sign: with that branch's pair in the database, v2
-    // inside [lo, hi] falsifies every literal of the branch's reason literal.
-    // Spelled with the two order atoms rather than the range literal, so no
-    // range flag has to be defined for this line.
-    const ProofLiteralOrFlag v1_sign[] = {ProofLiteral{Literal{v1 >= 0_i}}};
-    logger.emit_cases_proof_line_under_reason(reason, WPBSum{} + 1_i * (v2 < lo) + 1_i * (v2 >= hi + 1_i) >= 1_i, v1_sign, ProofLevel::Temporary);
+    // Then by cases on v1's sign and, for v1 >= 0, on which side of [lo, hi]
+    // it lies. With v1 >= 0 the halves are v2 <= v1 and v2 >= v1, difference
+    // rows: v1 below lo crosses the first against v2 >= lo, and v1 above hi
+    // (what the reason's first range literal leaves) crosses the second against
+    // v2 <= hi, both B = 0. With v1 < 0 the lemma gives v1 <= -lo, the reason's
+    // second range literal then leaves v1 < -hi, and v2 >= -v1 read as
+    // v2 - ~v1 >= 1 crosses that against v2 <= hi (B = 1). Spelled with the
+    // two order atoms rather than the range literal, so no range flag has to
+    // be defined for this line.
+    const ProofLiteralOrFlag splits[] = {ProofLiteral{Literal{v1 >= 0_i}}, ProofLiteral{Literal{v1 >= lo}}};
+    logger.emit_cases_proof_line_under_reason(reason, WPBSum{} + 1_i * (v2 < lo) + 1_i * (v2 >= hi + 1_i) >= 1_i, splits, ProofLevel::Temporary);
 }
 
-auto gcs::innards::justify_abs_preimage_range(ProofLogger & logger, const IntegerVariableID & v1, const IntegerVariableID & v2, Integer lo,
-    Integer hi, ProofLine abs_nonneg_le, ProofLine abs_nonneg_ge, ProofLine abs_neg_le, ProofLine abs_neg_ge) -> void
+auto gcs::innards::justify_abs_preimage_range(ProofLogger & logger, const ReasonLiterals & reason, const IntegerVariableID & v1,
+    const IntegerVariableID & v2, Integer lo, Integer hi, ProofLine, ProofLine, ProofLine abs_neg_le, ProofLine) -> void
 {
     auto & ids = logger.names_and_ids_tracker();
 
-    if (lo >= 0_i) {
-        // v1 inside [lo, hi] with lo >= 0 forces the sign, and that is the first
-        // resolution: v1 >= lo and v1 <= -1 are contradictory arithmetic, so
-        // saturation leaves `v1 < lo \/ v1 >= 0`.
-        emit_resolution(logger, ids.need_pol_item_defining_literal(v1 >= lo), ids.need_pol_item_defining_literal(v1 < 0_i));
-
-        // Then the two bounds the nonneg row licenses, in the other direction to
-        // the image case: v1 >= lo carries to v2 >= lo, v1 <= hi to v2 <= hi.
-        emit_resolution(logger, abs_nonneg_ge, ids.need_pol_item_defining_literal(v1 >= lo), ids.need_pol_item_defining_literal(v2 < lo));
-        emit_resolution(logger, abs_nonneg_le, ids.need_pol_item_defining_literal(v1 < hi + 1_i), ids.need_pol_item_defining_literal(v2 >= hi + 1_i));
-    }
-    else {
-        // hi < 0, so v1 <= hi forces the sign the other way, and the mirror runs
-        // through the neg row: v1 >= lo gives v2 <= -lo, v1 <= hi gives
-        // v2 >= -hi.
-        emit_resolution(logger, ids.need_pol_item_defining_literal(v1 < hi + 1_i), ids.need_pol_item_defining_literal(v1 >= 0_i));
+    // The negated conclusion puts v1 in [lo, hi], which lies on one side of
+    // zero, so one of its two atoms fixes v1's sign bit and enables one pair of
+    // halves. The reason, v2 outside abs([lo, hi]), is a disjunction of two
+    // order atoms on v2, so this is by cases on the lower one.
+    Integer image_lo = lo;
+    if (hi < 0_i) {
+        // v1 < 0: v1 >= lo carrying to v2 <= -lo crosses v2 <= -v1, a sum row,
+        // with B = -1, so that resolution stays as a lemma. The other side,
+        // v1 <= hi to v2 >= -hi, is v2 >= -v1 read as v2 - ~v1 >= 1 (B = 1).
         emit_resolution(logger, abs_neg_le, ids.need_pol_item_defining_literal(v1 >= lo), ids.need_pol_item_defining_literal(v2 >= -lo + 1_i));
-        emit_resolution(logger, abs_neg_ge, ids.need_pol_item_defining_literal(v1 < hi + 1_i), ids.need_pol_item_defining_literal(v2 < -hi));
+        image_lo = -hi;
     }
-
-    // rest follows by RUP
+    // (v1 >= 0: the halves v2 <= v1 and v2 >= v1 are difference rows, and
+    // both sides are B = 0 crossings, so no lemma is needed.)
+    const ProofLiteralOrFlag v2_side[] = {ProofLiteral{Literal{v2 >= image_lo}}};
+    logger.emit_cases_proof_line_under_reason(reason, WPBSum{} + 1_i * not_in_range(v1, lo, hi) >= 1_i, v2_side, ProofLevel::Temporary);
 }
 
 auto gcs::innards::justify_abs_v2_le_big_m(ProofLogger & logger, IntegerVariableID v1, IntegerVariableID v2, Integer v1_lb, Integer v1_ub,

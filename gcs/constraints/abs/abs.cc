@@ -355,9 +355,9 @@ auto Abs::install_propagators(Propagators & propagators) -> void
 
                             inference.infer_not_in_range(logger, v1, piece_lo, piece_hi,
                                 JustifyExplicitly{[logger, v1, v2, piece_lo = piece_lo, piece_hi = piece_hi, abs_nonneg_le, abs_nonneg_ge, abs_neg_le,
-                                                      abs_neg_ge](const ReasonLiterals &) {
-                                                      justify_abs_preimage_range(*logger, v1, v2, piece_lo, piece_hi, *abs_nonneg_le, *abs_nonneg_ge,
-                                                          *abs_neg_le, *abs_neg_ge);
+                                                      abs_neg_ge](const ReasonLiterals & r) {
+                                                      justify_abs_preimage_range(*logger, r, v1, v2, piece_lo, piece_hi, *abs_nonneg_le,
+                                                          *abs_nonneg_ge, *abs_neg_le, *abs_neg_ge);
                                                   },
                                     ThenRUP::Yes, hints::Abs{originator}},
                                 ExplicitReason{ReasonLiterals{not_in_range(v2, image_lo, image_hi)}});

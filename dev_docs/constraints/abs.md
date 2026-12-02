@@ -579,20 +579,24 @@ it as the reason to sabotage whole justifications rather than lines.
   above zero maps to itself, one below zero to its mirror, one straddling zero
   to `[0, max(−a, b)]`. Then one `each_interval_minus`. In **intervals**.
 - **Why it is true** — `v2 = w` needs `w` or `−w` in `v1`.
-- **Proof technique** — `pol` and `RUP sequence`, ours. Four `pol`s, one per
-  model row, each the row plus two atom definitions: on the non-negative branch
-  `v2 ≥ lo` carries to `v1 ≥ lo` and `v2 ≤ hi` to `v1 ≤ hi`, and on the negative
-  branch to `v1 ≤ −lo` and `v1 ≥ −hi`. Then two RUP lemmas under the reason,
-  one per sign, each leaving only the sign atom. The two signs are a literal and
-  its negation, so the conclusion is RUP. The lemmas are spelled with two order
-  atoms rather than the range literal, so no range flag is needed.
+- **Proof technique** — `pol` and `cases`, ours. One `pol`, the negative
+  branch's `v2 ≤ −v1` row plus two atom definitions (`v2 ≥ lo` carries to
+  `v1 ≤ −lo`): that crossing is a sum row, `B = −1`, which unit propagation
+  does not make. Then one `cases` line on `[v1 ≥ 0]` and `[v1 ≥ lo]`, spelled
+  with two order atoms rather than the range literal, so no range flag is
+  needed. On the non-negative branch both crossings are difference rows with
+  `B = 0`; on the negative one, `v2 ≥ −v1` read as `v2 − ~v1 ≥ 1` is `B = 1`.
+  Emptying the case list fails every abs_test run. (Before PR #421, four
+  `pol`s, one per model row, then two RUP lemmas, one per sign; then a `cases`
+  line on the sign in place of the lemmas.)
 - **Reason** — `{v1 ∉ [lo, hi], v1 ∉ [−hi, −lo]}`: two range literals. Minimal.
 - **Assertion** — `v2 ∉ [lo, hi] ∨ ¬reason`.
 - **Hint** — `hints::Abs`.
 - **Offline reconstructibility** — `hinted`: the run is the assertion's, the
   rows are this constraint's.
-- **Proof size** — four `pol`s, two lemmas and a RUP per run, **independent of
-  its width**: measured identical at run widths 9, 999 and 999,999.
+- **Proof size** — one `pol` and one `cases` line, then the conclusion, per
+  run, **independent of its width** (four `pol`s, two lemmas and a RUP before
+  PR #421, measured identical at run widths 9, 999 and 999,999).
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.` by a lane; see the catalogue preamble for #875's
   check.
@@ -648,11 +652,14 @@ it as the reason to sabotage whole justifications rather than lines.
   itself, merged. In **intervals**.
 - **Why it is true** — `v1 = u` needs `|u|` in `v2`.
 - **Proof technique** — two forms.
-  - **Variable `v2`**: `pol`, then `RUP`, ours. The run lies on one side of
-    zero, so the conclusion's own negation decides `v1`'s sign, and only the
-    active row is needed. Three `pol`s: the sign (`v1 ≥ lo` against `v1 < 0`,
-    or the mirror), and the two bounds the row licenses on `v2`. None is stated
-    under the reason: all three are consequences of the model alone. Then RUP.
+  - **Variable `v2`**: `cases`, ours. The run lies on one side of zero, so
+    the conclusion's own negation decides `v1`'s sign, and only the active
+    rows are needed; the split is on which side of the image `v2` lies, one
+    `cases` line on its lower atom. For a non-negative run both crossings are
+    `B = 0` and there is no lemma; for a negative one the `v2 ≤ −v1` crossing
+    is `B = −1` and stays a `pol`. Then RUP. Emptying the case list fails 36
+    of 38 abs_test runs. (Before PR #421, three `pol`s: the sign and the two
+    bounds the row licenses.)
   - **Constant `v2 = c`**: `RUP`, ours, licensed by **Theorem 2.7 via Lemma
     3.2** (#1080). With `c` folded in, each half is a bound on `v1` alone:
     `v1 ≥ c` under `v1 ≥ 0`, and `v1 ≤ −c` under `v1 < 0`. The negated
@@ -675,9 +682,8 @@ it as the reason to sabotage whole justifications rather than lines.
 - **Offline reconstructibility** — `hinted` for the `pol` form: the hint's
   constraint id finds the rows. `offline` for the constant form: it is one RUP
   against the database, so there is nothing to choose, as for rule 9.
-- **Proof size** — independent of width in both forms. The `pol` form is three
-  `pol`s and a RUP per piece, cheaper than rule 6 because there is no sign case
-  to close. The constant form is one RUP per piece, plus the atom definitions it
+- **Proof size** — independent of width in both forms. The variable form is a
+  `cases` line (and, below zero, one `pol`) and a RUP per piece. The constant form is one RUP per piece, plus the atom definitions it
   needs.
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.` by a lane; see the catalogue preamble.
