@@ -1136,14 +1136,42 @@ auto ProofLogger::emit_cases_proof_line_under_reason(const ReasonLiterals & reas
 {
     log_stacktrace();
 
+    // The reason is written much as emit_under_reason writes an unhinted
+    // RUP's: as its abbreviation flag, at the guard's own temporary level, if
+    // an earlier line has already defined it, and otherwise with the assumed
+    // (root-fixed) literals left out. Both are sound for the same reason as
+    // there: every branch of a `cases` step is checked by unit propagation (or
+    // by an implication that propagation would also find), which sees an
+    // abbreviation's definition and an assumed literal's unit for itself. A
+    // `cases` line does not define the abbreviation itself, though: it is
+    // usually the guard's only line, and then the definition costs more than
+    // it saves (ArrayMinMax's union rule on talent, 1% larger and 3% slower to
+    // check when it did).
+    const ReasonLiterals * use_reason = &reason;
+    bool abbreviated = false;
+    if (! _imp->abbreviated_reasons.empty() && ProofLevel::Temporary == level && 0 == _imp->keep_assumed_reason_literals) {
+        auto & innermost = _imp->abbreviated_reasons.back();
+        if (innermost.decided && innermost.level == temporary_proof_level() &&
+            (innermost.reason == &reason || std::ranges::equal(*innermost.reason, reason))) {
+            if (! innermost.as_flag.empty()) {
+                abbreviated = true;
+                use_reason = &innermost.as_flag;
+            }
+        }
+    }
+
+    optional<AssumedReasonLiteralFilter> filter;
+    if (! abbreviated && ! reason.empty() && ! _imp->assumption_frames.empty() && 0 == _imp->keep_assumed_reason_literals)
+        filter.emplace(*this, _imp->assumption_frames.back(), false);
+
     LineBufferLease lease{_imp->line_buffers, _imp->line_buffer_depth};
     auto & rule_line = lease.buffer();
 
     rule_line += "cases ";
 
     // EnsureNames::Yes: see emit() above.
-    if (! reason.empty())
-        emit_reified_inequality_to(names_and_ids_tracker(), ineq, reason, rule_line, EnsureNames::Yes);
+    if (! use_reason->empty())
+        emit_reified_inequality_to(names_and_ids_tracker(), ineq, *use_reason, rule_line, EnsureNames::Yes, filter ? &*filter : nullptr);
     else
         emit_inequality_to(names_and_ids_tracker(), ineq, rule_line, EnsureNames::Yes);
 
