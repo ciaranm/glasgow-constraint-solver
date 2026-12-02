@@ -223,16 +223,10 @@ auto ComparatorNetwork::add_optional_task(const ProofLiteralOrFlag & active, con
 
     // Parking: `position + K * duration >= window_hi`, K the window's width,
     // by the same cases. Active, the position is at least `window_lo` and the
-    // duration is at least one, which is the lower bound just derived. Inactive
-    // is the one propagation reaches: the negation of `position + (K *
-    // duration + span) * active >= window_hi` cannot afford `active`, and with
-    // `active` false the muxes put the position at `window_hi`. (Not the
-    // parking row itself by propagation: that needs `K * duration >=
-    // window_hi`, which fails as soon as the window starts above zero.)
-    WPBSum inactive_park;
-    add_terms(inactive_park, position, 1_i);
-    add_term_to(inactive_park, k * duration + _span, active);
-    _logger.emit_rup_proof_line(move(inactive_park) >= _window_hi, _level);
+    // duration is at least one, which is the lower bound just derived.
+    // Inactive, the muxes put the position at `window_hi` and the duration is
+    // zero, by propagation. (The old two-halves split needed that inactive half
+    // stated as a line of its own; a `cases` branch needs no such line.)
     WPBSum park;
     add_terms(park, position, 1_i);
     add_terms(park, d, k);
