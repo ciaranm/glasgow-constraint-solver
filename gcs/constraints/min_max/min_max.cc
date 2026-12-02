@@ -189,44 +189,35 @@ auto ArrayMinMax::install_propagators(Propagators & propagators) -> void
                         reason.emplace_back(not_in_range(var, lo, hi));
 
                     inference.infer_not_in_range(logger, result, lo, hi,
-                        JustifyExplicitly{
-                            WithAbbreviatedReason{[logger, result, min, lo = lo, hi = hi, &vars, &selectors](const ReasonLiterals & reason) {
-                                // The range conclusion cannot be RUPped on its own, and
-                                // not for the reason the per-value form gets away with.
-                                // Negating the conclusion is fine: two opposing bounds on
-                                // result do contradict through the bit rows. It is the
-                                // *reason* that blocks it -- "var not in [lo, hi]" is the
-                                // disjunction ~ge(lo) \/ ge(hi+1), and RUP cannot case
-                                // split. (The per-value form never meets this, because
-                                // result = val pins every bit of result and so pins var's
-                                // too, deciding both halves at once.)
-                                //
-                                // So each half is restated as a clause the checker can
-                                // unit propagate. One of the two crosses the half-reified
-                                // row and carries the selector with it; the other crosses
-                                // the unconditional row and does not. For max the model is
-                                // result >= var_i always and result <= var_i under f_i, so
-                                // it is the lower lemma that needs f_i; for min it is the
-                                // upper one. With both in the database the conclusion is
-                                // plain propagation: under the reason and result in
-                                // [lo, hi], each pair of lemmas propagates ~f_i, and al1
-                                // then fails. The `cases` line below states that split
-                                // over the selectors explicitly, but RUP alone would
-                                // also accept the conclusion here.
-                                for (const auto & [idx, var] : enumerate(vars)) {
-                                    auto lower = WPBSum{} + 1_i * (result < lo) + 1_i * (var >= lo);
-                                    auto upper = WPBSum{} + 1_i * (var < hi + 1_i) + 1_i * (result >= hi + 1_i);
-                                    if (min)
-                                        upper += 1_i * ! selectors.at(idx);
-                                    else
-                                        lower += 1_i * ! selectors.at(idx);
-
-                                    logger->emit_rup_proof_line_under_reason(reason, move(lower) >= 1_i, ProofLevel::Temporary);
-                                    logger->emit_rup_proof_line_under_reason(reason, move(upper) >= 1_i, ProofLevel::Temporary);
-                                }
-                                logger->emit_cases_proof_line_under_reason(
-                                    reason, WPBSum{} + 1_i * not_in_range(result, lo, hi) >= 1_i, selectors, ProofLevel::Temporary);
-                            }},
+                        JustifyExplicitly{WithAbbreviatedReason{[logger, result, lo = lo, hi = hi, &vars, &selectors](const ReasonLiterals & reason) {
+                                              // The range conclusion cannot be RUPped on its own, and
+                                              // not for the reason the per-value form gets away with.
+                                              // Negating the conclusion is fine: two opposing bounds on
+                                              // result do contradict through the bit rows. It is the
+                                              // *reason* that blocks it -- "var not in [lo, hi]" is the
+                                              // disjunction ~ge(lo) \/ ge(hi+1), and RUP cannot case
+                                              // split. (The per-value form never meets this, because
+                                              // result = val pins every bit of result and so pins var's
+                                              // too, deciding both halves at once.)
+                                              //
+                                              // So it is by cases on each var's side of the range and on
+                                              // the selectors. For max the model is result >= var_i
+                                              // always and result <= var_i under f_i: var_i above the
+                                              // range crosses the first against result <= hi, and under
+                                              // f_i, var_i below it crosses the second against result >=
+                                              // lo. Each of those closes on its own, so the checker
+                                              // settles every var's side and every selector, and al1
+                                              // then fails. Min is the mirror image. The atoms come first,
+                                              // since the selectors' branches close only once they are
+                                              // settled.
+                                              vector<ProofLiteralOrFlag> splits;
+                                              for (const auto & var : vars)
+                                                  splits.emplace_back(ProofLiteral{var >= lo});
+                                              for (const auto & selector : selectors)
+                                                  splits.emplace_back(selector);
+                                              logger->emit_cases_proof_line_under_reason(
+                                                  reason, WPBSum{} + 1_i * not_in_range(result, lo, hi) >= 1_i, splits, ProofLevel::Temporary);
+                                          }},
                             ThenRUP::Yes, hints::MinMax{owner}},
                         ExplicitReason{reason});
                 }
