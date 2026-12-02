@@ -349,11 +349,11 @@ pols. At the audit `Inverse` called it too; #1089 made `Inverse`'s at-most-ones
 lazy, and it no longer does. `all_different`, `disjunctive`, `min_distance`,
 `regular`, `sort`, `subcircuit` and the `inferred_disjunctive` presolver fold
 their at-most-ones with a different helper, `recover_am1_from_pairs`
-(`innards/proofs/am1_from_pairs.hh`). Both callers
-pass it negated atoms `x ≠ v`, GCC since #1187. `recover_am1`'s
-complementary-pair derivation exists because of this family (#557), and both
-of its callers can reach it: GCC with several values of one variable, and
-`Among` with one variable's `x ≠ v` over the values of interest.
+(`innards/proofs/am1_from_pairs.hh`), over members with no shared variable.
+Both callers pass `recover_am1` one variable's negated atoms `x ≠ v`, GCC since
+#1187, and it is one `cases` line over them, which needs no pairwise lines
+because the variable's encoding does the work. Its complementary-pair
+derivation (#557), which both callers could reach, is gone with the fold.
 `NamesAndIDsTracker::need_constraint_saying_variable_takes_at_least_one_value_over_cover`
 is used by `Among` and both GCC arms, as well as by `all_different`,
 `bin_packing` and `min_distance`. `global_cardinality/justify.{hh,cc}` is shared
@@ -526,8 +526,7 @@ never saw #1026.
 - **`Among`**: when a proof is being logged at `AssertionLevel::Off` and
   `|S| > 1`, a root initialiser derives, **for every variable**, an at-most-one
   over its `X_i=v` atoms for `v ∈ S`. It uses `recover_am1` at
-  `ProofLevel::Top`, built from `C(|S|, 2)` pairwise RUPs at `Temporary`,
-  **each preceded by a proof comment** (`among am1 recover follows`). The lines
+  `ProofLevel::Top`, one `cases` line over the variable's `X_i=v` atoms. The lines
   are identified by number only, in a `map<IntegerVariableID, ProofLine>` the
   propagator holds; nothing names or labels them. They are never deleted.
   Rules 10 and 12 add them into their `pol`s. At any other assertion level
@@ -537,11 +536,12 @@ never saw #1026.
 - **`GlobalCardinality`**: the OPB rows, plus the names-and-IDs tracker's
   at-least-ones "over a cover", which are cached and emitted at `Top` the first
   time any family asks for them (see `all_different.md`'s preamble). Every Hall
-  and flow justification builds its at-most-ones afresh, at `Temporary`, from
-  pairwise RUPs over negated atoms (`recover_am1`), one per potential variable
-  that is not a constant (#1187); nothing is cached across firings. That is the
-  per-value pairwise cost #944 describes, and it is most of the `GAC` arm's
-  proof ([Proof performance](#proof-performance)).
+  and flow justification builds its at-most-ones afresh, at `Temporary`, over
+  negated atoms (`recover_am1`, one `cases` line each), one per potential
+  variable that is not a constant (#1187); nothing is cached across firings.
+  Until `recover_am1` became a `cases` line, each was `C(|H|, 2)` pairwise RUPs
+  and a fold, the per-value pairwise cost #944 describes, and most of the `GAC`
+  arm's proof ([Proof performance](#proof-performance)).
 - **Proof-only vectors**: `Count::_flags`, `Among::_sum_line` and
   `GlobalCardinality::_count_lines` are filled by `define_proof_model`, which
   does not run with proofs off. They are read only inside justifications, which
@@ -604,8 +604,10 @@ never saw #1026.
   shares it across calls.
 - **`Among`**: sorts and de-duplicates `S` in the constructor, and builds its
   interval set once at install. The root initialiser is described under
-  [Proof-time state](#proof-time-state). It costs `n · C(|S|, 2)` pairwise lines
-  plus as many comments, whether or not rules 10 or 12 ever fire. **Measured**,
+  [Proof-time state](#proof-time-state). It costs `n` `cases` lines (it was
+  `n · C(|S|, 2)` pairwise lines plus as many comments, before `recover_am1`
+  became a `cases` line), whether or not rules 10 or 12 ever fire. The figures
+  below are from before that change. **Measured**,
   with three variables over `[0, W]`, `S = [1, W − 1]` and the count pinned at 3,
   to the first solution (4 search nodes):
 
@@ -787,7 +789,9 @@ correctly. The counts are the interesting half:
 - **Negative values and zero.** Nothing in the family special-cases either.
   `GlobalCardinality`'s covers spanning zero broke the demand pol once (#557),
   through a `{0, 1}` variable's bit-aliased atoms. `recover_am1`'s
-  complementary-pair derivation fixed that, and both GCC tests carry rows for it.
+  complementary-pair derivation fixed that; as a `cases` line it needs no
+  special case, since the pair names one case variable and the target's normal
+  form is exact. Both GCC tests carry rows for it.
   `nvalue_neg_sat` covers negative labels in the chain.
 - **Degenerate shapes.**
   - Empty arrays: all four handle them. #254's rows test them for `Count`,
@@ -905,9 +909,9 @@ picks by a variable's kind either.
 - **`NValue`**: two bare RUPs; the width cost is in the encoding.
 - **GCC**: the at-least-ones name the Hall values a variable still has (#939's
   per-firing cover). The at-most-ones are `recover_am1` over the Hall set per
-  potential variable that is not a constant (#1187), `C(|H|, 2)` pairwise
-  lines each: in cover values, never
-  domain width, but quadratic, and rebuilt every firing (#944). Rules 25 and 30
+  potential variable that is not a constant (#1187), one `cases` line each
+  (`C(|H|, 2)` pairwise lines and a fold before that, quadratic in cover
+  values, #944), rebuilt every firing. Rules 25 and 30
   write one justification per removed value, because the pruning is per value.
 
 **4. Where the family stands in the audit lane** (`gcs/large_domain_audit_test.cc`
@@ -1600,12 +1604,12 @@ rule's **Strength** is what that rule contributes.
 - **Proof technique** — `RUP sequence` and `pol`, ours, JP 3.16's dual. Per
   potential variable that is not a constant, an at-most-one over the run's
   values as negated atoms `X ≠ v` (#1187), **recovered afresh by `recover_am1`
-  at `Temporary`**: generically `C(b − a + 1, 2)` pairwise RUP lemmas, which
-  `recover_am1` folds with one `pol`; `2(b − a − 1)` pair lemmas for the
-  complementary-pair block scheme (#557). `recover_am1`'s bare `0 ≥ 1` short
-  cut, for two or more `FalseLiteral` atoms, cannot arise here since #1187: an
-  atom `X ≠ v` is false only for a constant `X = v`, and constants get no
-  at-most-one (see Gaps, #1046). Then the summing `pol` over those, the
+  at `Temporary`**: one `cases` line over the atoms, where `X = v` makes every
+  other `X = w` false through the encoding. (Before, `C(b − a + 1, 2)` pairwise
+  RUP lemmas folded by one `pol`, or `2(b − a − 1)` pair lemmas for the
+  complementary-pair block scheme, #557.) Two or more `FalseLiteral` atoms
+  cannot arise here since #1187: an atom `X ≠ v` is false only for a constant
+  `X = v`, and constants get no at-most-one (see Gaps, #1046). Then the summing `pol` over those, the
   `<v>_ge` rows resolved against `C_v ≥ lb_v` for `v ≠ j`, and `<j>_ge`, and the
   closing RUP.
 - **Reason** — an `ExplicitReason` built before the push when a proof is
@@ -1615,8 +1619,9 @@ rule's **Strength** is what that rule contributes.
 - **Assertion** — `C_j ≤ upper ∨ ¬reason`.
 - **Hint** — `hints::GlobalCardinality`.
 - **Offline reconstructibility** — `hinted`.
-- **Proof size** — `potential · C(|H|, 2)` pairwise lines plus a fold each, then
-  a `pol` and a RUP. In **cover values**, quadratic, never width (#944).
+- **Proof size** — `potential` `cases` lines, then a `pol` and a RUP. (Before
+  the `cases` line, `potential · C(|H|, 2)` pairwise lines plus a fold each,
+  quadratic in cover values, #944.)
 - **Gaps** — `None.` Until #1187 a constant among the potential variables got
   an at-most-one over positive atoms, and `recover_am1` could write a bare
   `0 ≥ 1` that VeriPB rejected (#1046). Rules 24 and 25 built the same
@@ -1718,17 +1723,16 @@ rule's **Strength** is what that rule contributes.
 - **Proof technique** — `RUP sequence` and `pol`, ours, the dual of rule 23. It
   uses the `<v>_ge` rows resolved against `C_v ≥ lb_v`, and per potential
   variable an at-most-one over the run's values, **plus `w` for the variable
-  being pruned**, recovered afresh as in rule 21: pairwise RUP lemmas, a fold
-  `pol`, then the summing `pol` and the closing RUP.
+  being pruned**, recovered afresh as in rule 21 (one `cases` line each), then
+  the summing `pol` and the closing RUP.
 - **Reason** — the demand reason, an `ExplicitReason` built again before each
   removal's push when a proof is being written (#1196; until then lazy,
   materialised after each push).
 - **Assertion** — `X_i ≠ w ∨ ¬reason`.
 - **Hint** — `hints::GlobalCardinality`.
 - **Offline reconstructibility** — `hinted`.
-- **Proof size** — per removed **value**: `potential · C(|H|, 2)` pairwise lines,
-  folds, a `pol` and a RUP. Per value of a domain, so unbounded in width, and
-  quadratic in the run.
+- **Proof size** — per removed **value**: `potential` `cases` lines, a `pol` and
+  a RUP. Per value of a domain, so unbounded in width.
 - **Gaps** — `None.` Until #1187, #1046 as in rule 21; until #1196, #1191 as
   in rule 20.
 - **Tightness** — `Not shown.`
@@ -1787,15 +1791,14 @@ rule's **Strength** is what that rule contributes.
   cut values' `<v>_ge` rows and count lower bounds, and an at-most-one over the
   cut values per non-constant supplier, recovered afresh by `recover_am1` as in
   rule 21
-  (pairwise RUP lemmas and a fold `pol`; a supplier with one atom gets a single
-  vacuous RUP line instead). Then the summing `pol` and the closing RUP.
+  (one `cases` line; a supplier with one atom gets a single vacuous RUP line
+  instead). Then the summing `pol` and the closing RUP.
 - **Reason** — `gcc_demand_reason`: `X ≠ v` for every cut value on every
   variable that cannot meet the cut, and the cut values' count lower bounds.
 - **Assertion** — `¬reason`.
 - **Hint** — `hints::GlobalCardinality`.
 - **Offline reconstructibility** — `hinted`.
-- **Proof size** — `suppliers · C(|cut|, 2)` pairwise lines, folds, a `pol` and
-  a RUP.
+- **Proof size** — `suppliers` `cases` lines, a `pol` and a RUP.
 - **Gaps** — `None.` Until #1187 `emit_gcc_demand_pol` built the same
   positive-atom at-most-ones as rule 21, so a constant supplier could make the
   proof write a bare `0 ≥ 1` (#1046). #1046's sweep saw rejections only at
@@ -1855,9 +1858,9 @@ rule's **Strength** is what that rule contributes.
 - **Assertion** — `X_i ≠ V_j ∨ ¬reason`.
 - **Hint** — `hints::GlobalCardinality`.
 - **Offline reconstructibility** — `hinted`.
-- **Proof size** — per pruning, `potential · C(|cut|, 2)` pairwise lines plus
-  folds, a `pol` and a RUP. **This is the rule that makes the flow arm's proofs
-  large.** On `frequency_square 12 --all` all 4,916 of the arm's prunings are
+- **Proof size** — per pruning, `potential` `cases` lines, a `pol` and a RUP
+  (`potential · C(|cut|, 2)` pairwise lines plus folds before the `cases`
+  line). **This is the rule that makes the flow arm's proofs large.** On `frequency_square 12 --all` all 4,916 of the arm's prunings are
   this rule. The bounds arm makes the same prunings with rules 18 and 19, at one
   RUP each.
 - **Gaps** — `None.` Until #1187, #1046 as in rule 27; until #1196, #1191 as

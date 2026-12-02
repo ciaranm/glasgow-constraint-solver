@@ -312,9 +312,10 @@ auto main(int argc, char * argv[]) -> int
         // that contains both 0 and 1 plus another value, ordered so the
         // complementary pair (var != 0 = b0, var != 1 = ~b0) is NOT first in the
         // per-variable at-most-one. Among tolerates the loose pre-#557 line, so
-        // this does not fail without the fix, but it exercises the fixed
-        // recover_am1 block scheme on the Top-level (cached-initialiser) path that
-        // the GlobalCardinality demand aggregate shares at Temporary level.
+        // this does not fail without the fix, but it exercises recover_am1 over
+        // such a pair (once its block scheme, now a `cases` line) on the Top-level
+        // (cached-initialiser) path that the GlobalCardinality demand aggregate
+        // shares at Temporary level.
         {pair{0, 3}, vector{5, 0, 1}, {pair{0, 1}, pair{0, 5}, pair{0, 1}}}};
 
     mt19937 rand(*get_seed());

@@ -95,18 +95,15 @@ auto gcs::innards::emit_gcc_demand_pol(ProofLogger & logger, const State & state
         // constant's only edge carries flow, so nothing prunes it.
         if (holds_alternative<ConstantIntegerVariableID>(var))
             continue;
-        // recover_am1 takes its atoms negated: x != v, with pairwise lines
-        // (x != v) + (x != w) >= 1, and gives Sum_v (x != v) >= n - 1.
+        // recover_am1 takes its atoms negated, x != v, and gives
+        // Sum_v (x != v) >= n - 1.
         vector<IntegerVariableCondition> atoms;
         for (const auto & val : hall)
             atoms.push_back(var != val);
         if (pruned_var == optional<IntegerVariableID>{var} && pruned_value)
             atoms.push_back(var != *pruned_value);
         if (atoms.size() >= 2)
-            pb.add(recover_am1<IntegerVariableCondition>(
-                logger, ProofLevel::Temporary, atoms, [&](const IntegerVariableCondition & p, const IntegerVariableCondition & q) {
-                    return logger.emit(RUPProofRule{}, WPBSum{} + 1_i * p + 1_i * q >= 1_i, ProofLevel::Temporary);
-                }));
+            pb.add(recover_am1(logger, ProofLevel::Temporary, atoms));
         else if (atoms.size() == 1)
             // At-most-one over a single atom is the vacuous x <= 1; emit it so
             // the pol still gets the (1 - x) contribution for this variable.
