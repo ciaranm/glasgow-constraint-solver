@@ -1883,12 +1883,15 @@ Facts that hold across the family:
   under `Auto`, unbounded under `Tabulated` (#880).
 - **Why it is true** — the table is the relation restricted to the domains at
   the time the initialiser runs.
-- **Proof technique** — `redundance` and `RUP`: two `red` lines per accepted
-  tuple defining a selector value, and one backtrack RUP per node of the
-  enumeration tree. That RUP is valid because every rejected complete
-  assignment unit-propagates to a conflict against the structural encoding,
-  and a determined variable's level can be skipped because unit propagation
-  pins it (`tabulation.hh:45-67, 115-128`). For `Power`, that propagation runs
+- **Proof technique** — `redundance` and `cases`: two `red` lines per
+  accepted tuple defining a selector value, then one `cases` line over the
+  variables' value atoms per largest subtree of at most 8,192 leaves (the
+  whole tree, under `Auto`), with a backtrack RUP at any node above those.
+  That split is valid because every rejected complete assignment
+  unit-propagates to a conflict against the structural encoding, and a
+  determined variable's level can be skipped because unit propagation pins it
+  (`tabulation.hh`). Before PR #421 it was one backtrack RUP per node, each
+  carrying every selector recorded so far. For `Power`, that propagation runs
   through the whole chain of grids. Ours.
 - **Reason** — none: it runs at the root.
 - **Assertion** — none: the lines are a derivation, not an assertion.
@@ -1899,8 +1902,9 @@ Facts that hold across the family:
   relation, which the hint's `originator` identifies, over the root domains.
   The solver's enumeration order and selector numbering are not recorded, and
   a rebuild does not need them.
-- **Proof size** — one line per enumeration node and two per accepted tuple,
-  at the root: bounded by the budget under `Auto`.
+- **Proof size** — two lines per accepted tuple and one `cases` line, at the
+  root (before PR #421, a line per enumeration node, which on a tabulated
+  linear benchmark made proofs 25 to 50 times larger).
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.`
 
@@ -1911,7 +1915,8 @@ Facts that hold across the family:
 - **Strength** — `checker`.
 - **Algorithm** — as tabulate-relation.
 - **Why it is true** — the relation has no tuple over the current domains.
-- **Proof technique** — `RUP`, after tabulate-relation's backtrack lines.
+- **Proof technique** — tabulate-relation's `cases` line, whose target with
+  no tuple accepted is the empty clause.
 - **Reason** — empty.
 - **Assertion** — the empty clause.
 - **Hint** — the class's own hint (`hints::Plus`, `hints::Multiply`, …),
