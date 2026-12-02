@@ -940,8 +940,15 @@ if(GCS_BUILD_TESTS)
     add_test(NAME equals_mutation_control
         COMMAND ${GCS_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/../run_test_only.bash $<TARGET_FILE:equals_test> --mutate=control)
     foreach(mutation fixed_operand_reason bridge_lemmas no_overlap_stop no_overlap_lemmas no_overlap_selector)
+        # bridge_lemmas empties the hole pruning's `cases` list, so a leaf of it
+        # fails; the rest break a RUP step.
+        if(mutation STREQUAL bridge_lemmas)
+            set(reason ${GCS_VERIPB_REJECTS_CASES})
+        else()
+            set(reason ${GCS_VERIPB_REJECTS_RUP})
+        endif()
         add_test(NAME equals_mutation_${mutation}
-            COMMAND ${GCS_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/../run_test_and_expect_verify_failure.bash --expect "${GCS_VERIPB_REJECTS_RUP}"
+            COMMAND ${GCS_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/../run_test_and_expect_verify_failure.bash --expect "${reason}"
                 --basename equals_mutation_${mutation} $<TARGET_FILE:equals_test> --mutate=${mutation})
     endforeach()
     foreach(linmode incremental stateless)

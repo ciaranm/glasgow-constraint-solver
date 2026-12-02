@@ -4,6 +4,7 @@
 #include <gcs/innards/proofs/proof_logger.hh>
 
 #include <optional>
+#include <vector>
 
 namespace gcs::innards
 {
@@ -58,6 +59,23 @@ namespace gcs::innards
     // unconditional case gets outright.
     auto justify_not_in_range_across_equality(ProofLogger & logger, const ReasonLiterals & reason, const IntegerVariableID & pruned, Integer lo,
         Integer hi, IntegerVariableID other, Integer other_lo, Integer other_hi, const std::optional<ProofFlag> & under = std::nullopt) -> void;
+
+    // The same conclusion as one `cases` step, for an equality that holds
+    // outright (or, as for In and ArrayMinMax, once the caller's earlier steps
+    // have forced its selector): split on [other >= other_lo] and
+    // [other >= other_hi + 1]. Each of the lemmas above was there only to fix
+    // the polarity of one of these order atoms, because the reason's range
+    // literal is a disjunction of them and unit propagation cannot split on it.
+    // In each branch the negated conclusion puts pruned inside [lo, hi], and the
+    // branch's bound on other then opposes it across the difference row: the
+    // same Theorem 2.9 configuration the lemmas rest on, or, with other inside
+    // [other_lo, other_hi], the reason's range literal is falsified.
+    //
+    // Not for a guarded link (`under`): there the atoms matter only under the
+    // guard, and listed alongside the caller's own case variables they would
+    // be split on in every other branch too.
+    [[nodiscard]] auto case_variables_across_equality(const IntegerVariableID & other, Integer other_lo, Integer other_hi)
+        -> std::vector<ProofLiteralOrFlag>;
 }
 
 #endif

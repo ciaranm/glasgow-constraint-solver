@@ -347,6 +347,17 @@ namespace gcs::innards
             track_cases(logger, _state.infer_not_equal(var, value), var != value, why, snapshotted, fallback);
         }
 
+        template <IntegerVariableIDLike VarType_, typename Hint_, typename CaseVariable_>
+        auto infer_not_in_range(ProofLogger * const logger, const VarType_ & var, Integer lo, Integer hi,
+            const JustifyUsingCases<Hint_, CaseVariable_> & why, const Reason & reason,
+            const std::optional<AssertionAnnotation> & fallback = std::nullopt) -> void
+        {
+            if (lo > hi)
+                return;
+            auto snapshotted = snapshot_reason(logger, reason, _state);
+            track_cases(logger, _state.infer_not_in_range(var, lo, hi), not_in_range(var, lo, hi), why, snapshotted, fallback);
+        }
+
         template <typename Hint_, typename CaseVariable_>
         [[noreturn]] auto contradiction(ProofLogger * const logger, const JustifyUsingCases<Hint_, CaseVariable_> & why, const Reason & reason,
             const std::optional<AssertionAnnotation> & fallback = std::nullopt) -> void

@@ -464,17 +464,18 @@ auto In::install_propagators(Propagators & propagators) -> void
                 for (auto [run_lo, run_hi] : v_values.each_interval_minus(var_values)) {
                     if (run_lo < run_hi) {
                         // With the other selectors ruled out, V = var is forced,
-                        // and the two ge-layer lemmas carry the run's endpoints
-                        // across that equality -- the mirror of step 1, which
-                        // carries them the other way under a selector that is not
-                        // yet decided. The reason gains the run it is about;
+                        // and one `cases` step on var's two bound atoms carries
+                        // the run's endpoints across that equality -- the mirror of
+                        // step 1, which carries them the other way, as lemmas,
+                        // under a selector that is not yet decided. The reason gains the run it is about;
                         // with_extra copies its base, so each conclusion gets a
                         // fresh one rather than an accumulating literal.
                         inference.infer_not_in_range(logger, V, run_lo, run_hi,
                             JustifyExplicitly{//
                                 [&, lo = run_lo, hi = run_hi](const ReasonLiterals & reason) {
                                     rule_out_other_selectors(reason);
-                                    justify_not_in_range_across_equality(*logger, reason, V, lo, hi, var, lo, hi);
+                                    logger->emit_cases_proof_line_under_reason(reason, WPBSum{} + 1_i * ! in_range(V, lo, hi) >= 1_i,
+                                        case_variables_across_equality(var, lo, hi), ProofLevel::Temporary);
                                 },
                                 ThenRUP::Yes, hints::InNotInRange{{owner}}},
                             want_reason ? with_extra(reason, ReasonLiterals{not_in_range(var, run_lo, run_hi)}) : Reason{});

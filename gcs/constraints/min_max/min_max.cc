@@ -306,10 +306,10 @@ auto ArrayMinMax::install_propagators(Propagators & propagators) -> void
 
                 // Each contiguous removed interval is a single ~[support_1 in lo..hi]
                 // conclusion. With the other selectors ruled out, al1 forces support_1's
-                // selector true, so the model pins support_1 == result; two ge-layer bound
-                // lemmas then bridge result's absence from [lo, hi] across that equality,
-                // exactly as in equals.cc (the range literal asserts order atoms, never bits,
-                // so the conclusion is not RUP without them). A view operand is no different:
+                // selector true, so the model pins support_1 == result; one `cases` step on
+                // result's two bound atoms then bridges its absence from [lo, hi] across that
+                // equality, exactly as in equals.cc (the range literal asserts order atoms,
+                // never bits, so the conclusion is not RUP without the split). A view operand is no different:
                 // its range literals live on its own encoded variable, which is also what
                 // the model states the selector-pinned equality in.
                 for (auto [lo, hi] : support_1_set.each_interval_minus(result_set)) {
@@ -318,7 +318,8 @@ auto ArrayMinMax::install_propagators(Propagators & propagators) -> void
                     // fresh reason rather than an accumulating literal.
                     auto justify = [&, lo = lo, hi = hi](const ReasonLiterals & reason) {
                         rule_out_other_selectors(reason);
-                        justify_not_in_range_across_equality(*logger, reason, IntegerVariableID{*support_1}, lo, hi, result, lo, hi);
+                        logger->emit_cases_proof_line_under_reason(reason, WPBSum{} + 1_i * ! in_range(IntegerVariableID{*support_1}, lo, hi) >= 1_i,
+                            case_variables_across_equality(result, lo, hi), ProofLevel::Temporary);
                     };
                     inference.infer_not_in_range(logger, *support_1, lo, hi,
                         JustifyExplicitly{WithAbbreviatedReason{justify}, ThenRUP::Yes, hints::MinMax{owner}},

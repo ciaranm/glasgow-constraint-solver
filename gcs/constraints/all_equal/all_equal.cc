@@ -148,21 +148,20 @@ auto AllEqual::install_propagators(Propagators & propagators) -> void
                 // is exactly what it was.
                 //
                 // A range asserts order atoms and never bits, so it cannot cross
-                // the model's bit-sum equality on its own; the two ge-layer bound
-                // lemmas carry the bounds over to vars[j] first, and then the
-                // reason's range literal is a clause with every literal falsified.
-                // Same helper, and same argument, as equals.cc --- the model here is
+                // the model's bit-sum equality on its own, so the conclusion is one
+                // `cases` step on vars[j]'s two bound atoms: in each branch the
+                // bound crosses the equality against the negated conclusion, or
+                // the reason's range literal is a clause with every literal
+                // falsified. Same helper, and same argument, as equals.cc --- the model here is
                 // a chain of consecutive-pair equalities, so for non-adjacent i and
                 // j unit propagation walks the chain between them. Views are no
                 // different: a view's range literals live on its own encoded
                 // variable, which is the representation the chain equalities are
                 // stated in.
                 auto prune_range = [&](size_t i, size_t j, Integer l, Integer u) {
+                    auto cases = case_variables_across_equality(vars[j], l, u);
                     inference.infer_not_in_range(logger, vars[i], l, u,
-                        JustifyExplicitly{[logger, &vars, i, j, l, u](const ReasonLiterals & r) {
-                                              justify_not_in_range_across_equality(*logger, r, vars[i], l, u, vars[j], l, u);
-                                          },
-                            ThenRUP::Yes, hints::AllEqual{owner}},
+                        JustifyUsingCases{std::span<const ProofLiteralOrFlag>{cases}, hints::AllEqual{owner}},
                         ExplicitReason{ReasonLiterals{{not_in_range(vars[j], l, u)}}});
                 };
 
