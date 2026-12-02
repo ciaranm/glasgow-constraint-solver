@@ -125,10 +125,6 @@ namespace
                 logger, JustifyUsingCases{logger ? span<const ProofFlag>{*decision_at_flags} : span<const ProofFlag>{}, hints::Lex{owner}}, reason);
         }
 
-        auto emit_not_d = [&](const ReasonLiterals & r, size_t k) -> void {
-            logger->emit_rup_proof_line_under_reason(r, WPBSum{} + 1_i * ! decision_at_flags->at(k) >= 1_i, ProofLevel::Temporary);
-        };
-
         bool strict_forced = false;
 
         // Tighten at alpha (the >= part of the constraint): vars_1[alpha] must
@@ -136,17 +132,20 @@ namespace
         auto b1_alpha = state.bounds(vars_1[alpha]);
         auto b2_alpha = state.bounds(vars_2[alpha]);
 
+        // By cases on whether the prefix is still equal past alpha. If it is,
+        // vars_1[alpha] = vars_2[alpha], which crosses the reason's bounds
+        // against the negated conclusion. If not, the prefix chain clears every
+        // later prefix and decision flag, the earlier decisions are cleared by
+        // their positions' pinned values, and the at-least-one forces the
+        // decision at alpha, whose vars_1[alpha] > vars_2[alpha] crosses them
+        // too. Unit propagation can follow either branch, but not choose one,
+        // which is what the per-position lemmas used to do for it.
         auto tighten_proof = [&, alpha](const ReasonLiterals & r) -> void {
             if (! logger)
                 return;
-            for (size_t k = 0; k < alpha; ++k)
-                emit_not_d(r, k);
-            for (size_t k = alpha; k < n; ++k) {
-                logger->emit_rup_proof_line_under_reason(
-                    r, WPBSum{} + 1_i * (vars_1[alpha] >= b2_alpha.first) + 1_i * ! *prefix_equal_flags->at(k + 1) >= 1_i, ProofLevel::Temporary);
-                logger->emit_rup_proof_line_under_reason(
-                    r, WPBSum{} + 1_i * (vars_2[alpha] <= b1_alpha.second) + 1_i * ! *prefix_equal_flags->at(k + 1) >= 1_i, ProofLevel::Temporary);
-            }
+            const ProofLiteralOrFlag split[] = {*prefix_equal_flags->at(alpha + 1)};
+            logger->emit_cases_proof_line_under_reason(r, WPBSum{} + 1_i * (vars_1[alpha] >= b2_alpha.first) >= 1_i, split, ProofLevel::Temporary);
+            logger->emit_cases_proof_line_under_reason(r, WPBSum{} + 1_i * (vars_2[alpha] <= b1_alpha.second) >= 1_i, split, ProofLevel::Temporary);
         };
 
         inference.infer_all(logger, {vars_1[alpha] >= b2_alpha.first, vars_2[alpha] <= b1_alpha.second},
@@ -181,32 +180,33 @@ namespace
             if (must_force_strict) {
                 bool alpha_candidate = (nb1_alpha.second > nb2_alpha.first);
 
-                auto emit_not_prefix_equal_if_credited = [&](const ReasonLiterals & r) -> void {
+                // By cases on where the decision is: every decision flag, and,
+                // where the equal prefix would satisfy the constraint but is
+                // blocked, the prefix flag past the blocking position. A
+                // decision before alpha meets its position's pinned values,
+                // one after alpha meets bounds that admit no vars_1 > vars_2
+                // there, and an equal prefix past the block meets the block's
+                // disjoint bounds, so each of those flags closes on its own;
+                // with all of them false the at-least-one has only the decision
+                // at alpha left, if anything.
+                vector<ProofLiteralOrFlag> decisions;
+                if (logger) {
+                    for (const auto & d : *decision_at_flags)
+                        decisions.emplace_back(d);
                     if (equal_prefix_satisfies && prefix_blocked)
-                        logger->emit_rup_proof_line_under_reason(
-                            r, WPBSum{} + 1_i * ! *prefix_equal_flags->at(blocking_position + 1) >= 1_i, ProofLevel::Temporary);
-                };
-
-                if (! alpha_candidate) {
-                    auto contradiction_proof = [&, n](const ReasonLiterals & r) -> void {
-                        if (! logger)
-                            return;
-                        for (size_t k = 0; k < n; ++k)
-                            emit_not_d(r, k);
-                        emit_not_prefix_equal_if_credited(r);
-                    };
-                    inference.contradiction(logger, JustifyExplicitly{contradiction_proof, ThenRUP::Yes, hints::Lex{owner}}, reason);
+                        decisions.emplace_back(*prefix_equal_flags->at(blocking_position + 1));
                 }
 
-                auto force_strict_proof = [&, alpha, n](const ReasonLiterals & r) -> void {
+                if (! alpha_candidate)
+                    inference.contradiction(logger, JustifyUsingCases{span<const ProofLiteralOrFlag>{decisions}, hints::Lex{owner}}, reason);
+
+                auto force_strict_proof = [&](const ReasonLiterals & r) -> void {
                     if (! logger)
                         return;
-                    for (size_t k = 0; k < n; ++k) {
-                        if (k == alpha)
-                            continue;
-                        emit_not_d(r, k);
-                    }
-                    emit_not_prefix_equal_if_credited(r);
+                    logger->emit_cases_proof_line_under_reason(
+                        r, WPBSum{} + 1_i * (vars_1[alpha] > nb2_alpha.first) >= 1_i, decisions, ProofLevel::Temporary);
+                    logger->emit_cases_proof_line_under_reason(
+                        r, WPBSum{} + 1_i * (vars_2[alpha] < nb1_alpha.second) >= 1_i, decisions, ProofLevel::Temporary);
                 };
 
                 inference.infer_all(logger, {vars_1[alpha] > nb2_alpha.first, vars_2[alpha] < nb1_alpha.second},
