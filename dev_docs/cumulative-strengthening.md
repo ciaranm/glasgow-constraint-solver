@@ -262,28 +262,28 @@ set of weakenings does better: asking for the whole raise at once forces
 `(k − 1)·(T − R − 1) < 1`. That was a loop, and a budget on the lines it could
 spend, until #1242.
 
-A proof by contradiction does the whole raise in one rule step, whatever
-`kappa` is: `pbc` the goal `kappa·a_i + sum_k w_k·a_k <= kappa`, and in its
-subproof
+A proof by contradiction did the whole raise in one rule step, whatever
+`kappa` is: `pbc` the goal `kappa·a_i + sum_k w_k·a_k <= kappa`, adding the row
+to the negated goal and saturating to `a_i >= 1`, then `rup >= 1`. That
+derivation was the argument at the top of this section written out by hand, and
+the raise is now that argument stated directly, as one `cases` step on whether
+the task runs:
 
-1. add the row `sum_k w_k·a_k <= kappa` to the negated goal and saturate, which
-   leaves `a_i >= 1`;
-2. `rup >= 1`: `a_i = 1` sets every `a_k` to zero through the at-most-ones,
-   which are derived first, and the negated goal then reads
-   `kappa >= kappa + 1`.
+```
+    cases  kappa·a_i + sum_k w_k·a_k <= kappa  :  a_i ;
+```
 
-So a raise costs one line plus its at-most-ones, which are bounded by the
-tasks present, and there is nothing left to budget.
+- `a_i = 1` sets every `a_k` to zero through the at-most-ones, which are
+  derived first, and the goal reads `kappa <= kappa`.
+- `a_i = 0` leaves `sum_k w_k·a_k <= kappa`, which is the row being raised
+  into, so it is implied outright; where everything else fits alongside
+  (`T <= kappa`, or `T = 0` with nothing else at `t`) it holds with no row at
+  all, which is why steps 2 and 3 are derived lazily, only when `T > kappa`.
 
-Two ends of the raise need no subproof:
-
-- `T <= kappa` — everything else fits alongside — needs no division at all. The
-  at-most-ones summed *are* the row, at a right hand side of `T`, which one `ia`
-  step relaxes to `kappa`. So a time point like this pays for no subset sum
-  either, and step 3 is derived lazily for that reason.
-- `T = 0` — nothing else can run at `t` — has no row to raise into and no
-  at-most-one to do it with. The claim is only that a flag is at most one, and
-  it is RUP.
+So a raise costs one line plus its at-most-ones, which are bounded by the tasks
+present, and there is nothing left to budget. The three cases the code used to
+tell apart (`T = 0` by RUP, `T <= kappa` by summing the at-most-ones and an `ia`
+step, and the `pbc` above) are the same line.
 
 ### What the pin catches, and what nothing catches
 
