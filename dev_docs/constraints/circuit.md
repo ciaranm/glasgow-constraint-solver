@@ -263,7 +263,7 @@ clique rows under the same ID; `opb/circuit_5.opb` against `circuit_gac_5.opb`).
 | `with_prune_root` | on | yes |
 | `with_prune_skip` | on | yes |
 | `with_fix_req` | on | yes |
-| `with_prove_am1_by_contradiction` | on | yes: at-most-ones by proof by contradiction (`pbc`), else by a clique of pairs |
+| `with_prove_am1_by_contradiction` | on | yes: at-most-ones by one `cases` line over the atoms (a `pbc` before PR #421), else by a clique of pairs |
 | `with_short_reasons` | on | yes: one reified flag stands for the reason |
 
 Three more, `with_prune_within`, `with_prove_using_dominance` and
@@ -1125,8 +1125,8 @@ is the pigeonhole. Positions relative to `w ≠ 0` are the thesis's
 `dist(w, i)`, defined as flags `q[w][i]ge<k>` / `eq<k>` over precedence flags
 `d[w][i]`, each introduced by redundance with a subproof that two positions
 differ, which needs the `Θ(n³)` position all-different of
-[Proof-time state](#proof-time-state). At-most-ones are by proof by contradiction
-(`pbc`, the default) or a clique of pairs. Per firing: `O(n · Σ|dom|)` lines in the
+[Proof-time state](#proof-time-state). At-most-ones are by one `cases` line over
+the atoms (the default; a `pbc` before PR #421) or a clique of pairs. Per firing: `O(n · Σ|dom|)` lines in the
 worst case (a layer per reached node, a lemma per edge out of it), each
 carrying the reason or `sr`; on the 12-node enumeration, 857 firings wrote
 9,474 `Next implies` lemmas and 7,316 layer sums.
@@ -1143,7 +1143,8 @@ carrying the reason or `sr`; on the 12-node enumeration, 857 firings wrote
   one component; this one cannot reach the root.
 - **Proof technique** — `counting argument`, built as a `RUP sequence` of
   layer lemmas summed by `pol`, over flags introduced by `redundance`, with
-  each at-most-one by `proof by contradiction` (the default) or a `pol` over
+  each at-most-one by one `cases` line over its atoms (the default; it was a
+  `proof by contradiction` refuting each atom in turn) or a `pol` over
   pairs: JP 6.2, `ReachTooSmall` from the component's root. Thesis Chapter 6;
   McIlree, McCreesh and Nordström, CPAIOR 2024. The procedure's precondition
   is A1, a vertex whose reachable set in the reason's graph is smaller than

@@ -283,54 +283,48 @@ namespace
             throw UnexpectedException{"trying to prove an AM1 over zero values?"};
     }
 
+    // At most one of node's position atoms over values, by cases on them:
+    // where one holds, the position's encoding makes every other one false, and
+    // where none does there is nothing to show. (This was a proof by
+    // contradiction refuting each atom in turn, which is the same split
+    // written out.)
     auto prove_at_most_1_pos_using_contradiction(SCCProofContext & ctx, const long & node, const set<long> & values, bool using_shifted_pos)
         -> ProofLine
     {
         auto am1_sum = WPBSum{};
+        vector<ProofLiteralOrFlag> atoms;
         if (using_shifted_pos) {
             for (const auto & val : values) {
                 am1_sum += -1_i * ctx.root_flag_data.shifted_pos_eq[node][val].flag;
+                atoms.emplace_back(ctx.root_flag_data.shifted_pos_eq[node][val].flag);
             }
 
-            auto subproof = [&](ProofLogger & logger) {
-                auto geq_data = ctx.root_flag_data.shifted_pos_geq;
-                for (auto it = values.begin(); next(it) != values.end(); ++it) {
-                    long val = *it;
-                    auto next_val = *next(it);
-                    auto geq_this_val = geq_data.at(node).at(val);
-                    auto geq_this_val_plus_1 = geq_data.at(node).at(val + 1);
-                    auto geq_next_val = geq_data.at(node).at(next_val);
-                    auto geq_next_val_plus_1 = geq_data.at(node).at(next_val + 1);
-                    PolBuilder{}.add(geq_this_val.backwards_reif_line).add(geq_next_val.forwards_reif_line).emit(logger, ProofLevel::Temporary);
-                    PolBuilder{}
-                        .add(geq_this_val_plus_1.backwards_reif_line)
-                        .add(geq_next_val.forwards_reif_line)
-                        .emit(logger, ProofLevel::Temporary);
-                }
-                for (auto it = values.begin(); it != values.end(); ++it) {
-                    long val = *it;
-                    logger.emit_rup_proof_line(WPBSum{} + -1_i * ctx.root_flag_data.shifted_pos_eq[node][val].flag >= 0_i, ProofLevel::Temporary);
-                }
-                logger.emit_proof_line("rup >= 1;", ProofLevel::Temporary);
-            };
-
-            return ctx.logger.emit_pbc_proof_line(am1_sum >= -1_i, ProofLevel::Top, subproof);
+            // The shifted position's atoms are flags with no encoding of their
+            // own linking them, so first the monotonicity of its >= flags
+            // between consecutive values, which is what lets one atom holding
+            // clear the others.
+            auto geq_data = ctx.root_flag_data.shifted_pos_geq;
+            for (auto it = values.begin(); next(it) != values.end(); ++it) {
+                long val = *it;
+                auto next_val = *next(it);
+                auto geq_this_val = geq_data.at(node).at(val);
+                auto geq_this_val_plus_1 = geq_data.at(node).at(val + 1);
+                auto geq_next_val = geq_data.at(node).at(next_val);
+                PolBuilder{}.add(geq_this_val.backwards_reif_line).add(geq_next_val.forwards_reif_line).emit(ctx.logger, ProofLevel::Temporary);
+                PolBuilder{}
+                    .add(geq_this_val_plus_1.backwards_reif_line)
+                    .add(geq_next_val.forwards_reif_line)
+                    .emit(ctx.logger, ProofLevel::Temporary);
+            }
         }
         else {
             for (const auto & val : values) {
                 am1_sum += -1_i * (ctx.pos_var_data.at(node).var == Integer(val));
+                atoms.emplace_back(ProofLiteral{ctx.pos_var_data.at(node).var == Integer(val)});
             }
-
-            auto subproof = [&](ProofLogger & logger) {
-                for (auto it = values.begin(); it != values.end(); ++it) {
-                    long val = *it;
-                    logger.emit_rup_proof_line(WPBSum{} + -1_i * (ctx.pos_var_data.at(node).var == Integer(val)) >= 0_i, ProofLevel::Temporary);
-                }
-                logger.emit_proof_line("rup >= 1;", ProofLevel::Temporary);
-            };
-
-            return ctx.logger.emit_pbc_proof_line(am1_sum >= -1_i, ProofLevel::Top, subproof);
         }
+
+        return ctx.logger.emit_cases_proof_line_under_reason({}, am1_sum >= -1_i, atoms, ProofLevel::Top);
     }
 
     auto prove_at_most_1_pos(SCCProofContext & ctx, const long & node, const set<long> & values, bool using_shifted_pos) -> ProofLine
