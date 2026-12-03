@@ -121,9 +121,10 @@ auto ReifiedLinearInequality::prepare(Propagators &, State & initial_state, Proo
     // unconditional must-not-hold or a full Iff (a half-reified If/NotIf deactivates
     // rather than enforcing the negation). Within a subtree only one direction runs,
     // and each state backtracks on its own handle, so an under-folded state is still
-    // correct -- it just re-folds on its next run. Allocating one for a direction
-    // that can never run would not be free: State::new_epoch deep-copies every
-    // constraint-state slot at every search node.
+    // correct -- it just re-folds on its next run. A state for a direction that can
+    // never run would be dead; it used to cost on every node too, when State copied
+    // every constraint-state slot at every search node, but State now saves a slot
+    // only when it is reached.
     const auto threshold = _incremental_threshold.value_or(default_linear_incremental_threshold());
     const bool und = holds_alternative<evaluated_reif::Undecided>(_evaluated_cond);
     const bool may_must_hold = holds_alternative<evaluated_reif::MustHold>(_evaluated_cond) || und;

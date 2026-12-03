@@ -338,10 +338,11 @@ namespace gcs::innards
 
         /// Sentinel \c where for a trail entry that carries the old \c limit
         /// rather than a word. Restoring the limit through the trail rather than
-        /// through a second constraint state matters more than it looks: every
-        /// slot is deep-copied into every search node, so a table that never
-        /// ends up using the compact table would still pay for it at each node.
-        /// Two slots cost Dubois 14% and enum_shared 24% before this.
+        /// through a second constraint state was worth more than it looks when
+        /// State copied every slot into every search node: two slots cost Dubois
+        /// 14% and enum_shared 24% before this. State now saves a slot only when a
+        /// propagator first reaches it in a node, which a second slot read on every
+        /// call would still be.
         static constexpr std::uint32_t limit_marker = ~std::uint32_t{0};
 
         /// How much of \c trail belongs to the current epoch. A plain integer,
@@ -382,8 +383,8 @@ namespace gcs::innards
          * ExtensionalData, so there is no TableAlgorithm to honour -- but the
          * \c min_tuples test still has to be applied, and for the same reason
          * `Table::prepare` applies it: a table that fits in one word cannot pay
-         * for the bookkeeping, and every constraint state is deep-copied into
-         * every search node whether the propagator uses it or not.
+         * for the bookkeeping, and the propagator reaches its constraint state on
+         * every call, so State saves a copy of it at every node it propagates in.
          *
          * Both of those callers leave \c supports defaulted, which is a decision
          * and not an omission: each builds its tupleset inside the call and hands

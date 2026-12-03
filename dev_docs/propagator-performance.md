@@ -692,12 +692,14 @@ separate costs on different instances, not three explanations of one number.
   was moved out of line with `[[gnu::noinline]]`, it cost 7% on `Dubois` — an
   instance whose propagator does almost nothing per call, so its cost is
   dominated by how much of the function is resident.
-- **Constraint state is not free to declare.** Every slot added with
-  `State::add_constraint_state` is deep-copied into every search node, so two
-  extra integers per table cost `Dubois` 14% and `enum_shared` 24% before the
-  second one was folded into the undo trail and the first was made conditional on
-  the table being large enough to want it. A propagator that ends up not using
-  the state still pays for it at every node.
+- **Constraint state is not free to use.** A slot added with
+  `State::add_constraint_state` is copied onto the trail the first time it is
+  reached in each search node, so a slot a propagator reads on every call costs
+  a copy at every node that propagator runs in. When every slot was copied at
+  every node regardless, two extra integers per table cost `Dubois` 14% and
+  `enum_shared` 24% before the second one was folded into the undo trail and the
+  first was made conditional on the table being large enough to want it; a slot
+  that nothing reaches no longer costs anything per node.
 
 The general shape: a second algorithm is not free for the first one even when it
 is never executed, and the cost does not show up where you would look for it. Any
