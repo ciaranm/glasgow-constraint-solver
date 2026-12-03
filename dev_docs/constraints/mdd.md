@@ -52,7 +52,8 @@ Four things to know before touching it.
 - **It is 75 to 94 times Gecode's instructions at equal node and solution
   counts** (#1338). The graph is a nest of hash containers held as
   backtrackable state, and
-  `State::new_epoch` deep-copies every one of them at every search node. A
+  State deep-copies it at every search node the propagator runs in (every
+  node, before State trailed). A
   nonogram of 25 by 25 takes 9.1 s against Gecode's 0.067 s. This is the
   defect `regular.md` records for `Regular`, in a separate copy of the code.
 - **Everything is per value of the declared domain.** `prepare()` puts every
@@ -459,7 +460,8 @@ in the copy (#1338). A [Next steps](#next-steps) item.
 ### Mutable state and incrementality
 
 Two slots, both backtrackable through `add_constraint_state`, and so both
-**deep-copied at every search node** by `State::new_epoch`:
+**deep-copied at every search node the propagator runs in**, when State saves
+them onto its trail (at every search node, before State trailed):
 
 - **`MDDGraph`** (`mdd.cc:64–91`): per layer, `nodes_supporting` (value to the
   set of nodes with a live edge on it), per node `out_edges` and `in_edges`
@@ -626,7 +628,7 @@ offset is refused outside the same range (#1214).
    not vary holes, views, the number of layers or nodes, or reach anything past
    the root, so #1339's per-node cost is invisible to it. It very probably
    trips first in `prepare()`'s alphabet, which walks the declared domain
-   through the guarded `each_value` generator (`state.cc:701`) before anything
+   through the guarded `each_value` generator (`state.cc:784`) before anything
    propagates; that is from reading the code, since the audit build has the
    guard off. In `large-domains.md`'s proof survey, `MDD` is in the "both
    grow" row, 10x OPB and 10x steps for 10x the width.

@@ -1126,8 +1126,7 @@ namespace
         // unsatisfiable, relationally rather than as an error: define_proof_model()
         // writes the trivially false row and install_propagators() installs the
         // contradiction initialiser. Nothing is allocated for it -- the propagator
-        // never runs, so its auxiliary and magnitudes would be dead slots deep-copied
-        // at every search node.
+        // never runs, so its auxiliary and magnitudes would be dead.
         if ((! ay.var) && ay.offset == 0_i) {
             st.zero_divisor = true;
             return;

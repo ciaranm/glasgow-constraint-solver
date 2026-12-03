@@ -64,9 +64,9 @@ namespace gcs
         // The incremental propagator's backtrackable fold state, allocated in
         // prepare() and consumed by install_propagators(). Unset means this
         // constraint is not folding: either it is too narrow to pay for it, or the
-        // dispatcher can never reach a branch that would use it. Keeping that
-        // conditional matters -- every constraint-state slot is deep-copied at every
-        // search node, so one allocated for an unreachable branch is a real cost.
+        // dispatcher can never reach a branch that would use it. (Keeping that
+        // conditional was a real saving when every constraint-state slot was copied
+        // at every search node; State now saves a slot only when it is reached.)
         std::optional<innards::ConstraintStateHandle> _incremental_handle;
 
         virtual auto prepare(innards::Propagators &, innards::State &, innards::ProofModel * const) -> bool override;

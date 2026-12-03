@@ -61,7 +61,7 @@ helpers its stages run on, and the integer-range arc. What each changed here:
 
 | Issue | Fixed by | What changed in this document |
 |---|---|---|
-| #1063: the per-node state copy went back to the kernel on every backtrack | #1113: `State::backtrack` keeps popped epochs, and `new_epoch` copies into their storage | the three things to know, [CPU performance](#cpu-performance), [Next steps](#next-steps) 3. Copying every domain at every node is still there (#364, #773) |
+| #1063: the per-node state copy went back to the kernel on every backtrack | #1113: `State::backtrack` keeps popped epochs, and `new_epoch` copies into their storage | the three things to know, [CPU performance](#cpu-performance), [Next steps](#next-steps) 3. Copying every domain at every node was still there (#364, #773); State has since moved to trailing, which saves only what changes |
 | #1035, a linear issue | #1055: the linear `pol`s leave out bounds the bits imply and no longer divide; the sweep's reasons leave out bounds already at the top | [stage-bound](#rule-stage-bound), [stage-gate-refutation](#rule-stage-gate-refutation) |
 | #202 (`power2`), #1189, #1209 | #1214: inputs must lie in `±(2⁶⁰ − 1)`; a row the proof writer cannot size, and `power2` past `2⁶²`, throw `IntegerOverflow` | [Robustness and limits](#robustness-and-limits), [Tests](#tests), [Proof-logging gaps](#proof-logging-gaps), [Known limitations](#known-limitations), [Next steps](#next-steps) 7 |
 | #1117, #1168, #1188 (other families') | #1215: every constraint parameter is checked against the range at construction, including a `LinearEquality`'s right-hand side, which now refuses #1221's two-constant shape | [Robustness and limits](#robustness-and-limits), [Known limitations](#known-limitations) |

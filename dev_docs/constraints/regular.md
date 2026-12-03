@@ -95,7 +95,10 @@ Four things to know before touching it.
   (#1330).
 - **It is very slow per node, and the reason is the state restore, not the
   algorithm.** The layered graph is a nest of hash maps and sets held as
-  backtrackable constraint state, so it is deep-copied at every search node.
+  backtrackable constraint state, so it is deep-copied at every search node
+  that reaches it. (Since State began trailing, that is every node the
+  propagator runs in, rather than every node; on nonograms about 85–89% of
+  calls change the graph, so it is still most of them.)
   On random nonograms with the same node counts as Gecode it executes 49, 124
   and 264 times Gecode's instructions, and a profile puts about half of the
   samples in copying and freeing those graphs (#1338). The support
@@ -696,11 +699,13 @@ state's live targets, which makes a large deletion out of one state quadratic
 cascade is recursive, one stack frame per layer, so a long enough sequence
 exhausts the native stack (#1351; see [Robustness](#robustness-and-limits),
 and item 3). But its **restoration** is not
-incremental: `State::new_epoch` copies every
-constraint state whole at every search node and pops the copy on backtrack
-(`state.cc:798`, `:808`), so every node deep-copies every `Regular`'s graph,
-touched or not, at a cost proportional to the graph, in allocator calls,
-stale entries included. And each call **rescans** every layer's
+incremental: State saves a constraint state whole onto its trail the first
+time it is reached in a search node, so every node the propagator runs in
+deep-copies that `Regular`'s graph, at a cost proportional to the graph, in
+allocator calls, stale entries included. (Until State trailed, every node
+copied every `Regular`'s graph, touched or not. Trailing made the MiniZinc
+Challenge nonograms about 4.7 times faster per node, and the graph copy is
+still most of what remains.) And each call **rescans** every layer's
 supporting-value map to find values that have gone, which with the stale
 entries is `O(Σ_i |D_i⁰|)` for the **root** domains `D_i⁰`, then every value of
 every current domain to find values to prune (`O(Σ_i |D_i|)`), instead of the

@@ -608,7 +608,7 @@ single runs unless marked as medians.
 - **`carve` was the state layer, not `In`'s own code.** Profiled, 99% of it
   was `State::change_state_for_not_in_range`. `contains_any_of` and
   `erase_range` each scanned the domain's intervals from the front
-  (`state.cc:259–261`), once per gap, so `K` gaps cost Θ(K²). `In`'s own merge
+  (`state.cc:340–343`), once per gap, so `K` gaps cost Θ(K²). `In`'s own merge
   is linear.
   - Since #1160 both scans, and `erase`'s, start at a binary search on the
     intervals' upper ends once a set has eight or more intervals (a shorter
