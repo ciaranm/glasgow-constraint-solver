@@ -105,31 +105,31 @@ introducing one fresh in-proof flag `y_k` per step:
 - **`red` 2, witness `y -> 0`:** `a + l + a' - 2y >= 0`. The goal on the new
   constraint is `a + l + a' >= 0`, which normalises to degree 0 and
   auto-discharges. The one real goal is the *first* red's constraint under
-  `y = 0`, namely `-a - l - a' >= 0`, and it needs a five-line `pol` subproof
-  against the negation `N: 2y - a - l - a' >= 1`:
+  `y = 0`, namely `-a - l - a' >= 0`, and its subproof is one `cases` line
+  over `a` and `l`:
 
   ```
-  S1 = N + 2 * (literal axiom ~y)  ->  -a - l - a' >= -1
-  S2 = S1 + k_0_0  ->  -2a' >= -1  -> /2 ->  -a' >= 0
-  S3 = S1 + k_1_0  ->  -2a  >= -1  -> /2 ->  -a  >= 0
-  S4 = S1 + k_0_1  ->  -2l  >= -1  -> /2 ->  -l  >= 0
-  S5 = S2 + S3 + S4 + (negated goal, a + l + a' >= 1)  ->  0 >= 1
+  proofgoal -2
+      cases >= 1 : a l ;
+  qed;
   ```
 
-  The three divisions are where the parity argument lives: unit propagation
-  cannot do it, which is why this is not a RUP. **`S5` adds the negated goal**,
-  because a `proofgoal` block has to end in a contradiction rather than in a
-  derivation of the goal — deriving `-a - l - a' >= 0` and stopping there is
-  the shape VeriPB rejects, and it costs nothing to avoid, since the negated
-  goal is already in scope.
+  In scope are the negation of the constraint being added, `N: 2y - a - l - a'
+  >= 1`, and the negated goal, `a + l + a' >= 1`. Together they say exactly one
+  of `a`, `l`, `a'` holds, which is odd parity, and the step's clauses forbid
+  it. Unit propagation cannot make that split, which is why this is not a RUP,
+  but it refutes each case: fixing `a` and `l` lets the step clause named for
+  that case fix `a'`, and then `N` (with `y <= 1`) or the negated goal fails.
+  Listing `a'` as well is never needed. The `cases` line derives `0 >= 1`, so
+  the block ends in the contradiction a `proofgoal` must end on. This needs
+  VeriPB to allow `cases` inside a subproof, which `feature/cases-rule` does
+  from `fef3fd3d`.
 
-  Two line references inside that block, and both have to be **absolute**.
-  `ProofLogger::get_current_proof_line()` at the top of the subproof body is
-  the negated goal, and the negation of the constraint the `red` is adding sits
-  one before it. Capture both there: a relative `-1` still says `-1` five lines
-  later, by which point it means the line just emitted rather than the one
-  intended — which is what the first attempt at this did, and what VeriPB
-  reported as a `proofgoal` not ending in a contradiction.
+  It replaces a five-line `pol` derivation, which divided by two three times
+  to recover `-a >= 0`, `-l >= 0` and `-a' >= 0` from `N`, a literal axiom and
+  three of the step's clauses, and added the negated goal. That derivation
+  needed both the negated goal and the negated constraint by absolute line
+  number; the `cases` line cites neither.
 
 Only steps of the *other* order carry goals over the earlier steps' rows: a
 `y_{k'}` from step `k' < k` is not in step `k`'s witness domain, so those rows
@@ -140,8 +140,9 @@ time.
 
 The order of the two `red`s is not load-bearing for soundness, only for cost.
 Swapping them moves the work: `red(D2)` first is entirely goal-free, and
-`red(D1)` second then has to prove `a + l + a' >= 2`, which takes seven lines
-rather than five. Take the cheaper order.
+`red(D1)` second then has to prove `a + l + a' >= 2`, which took seven `pol`
+lines rather than five before the subproof became a `cases` line. Take the
+cheaper order.
 
 Rows of length 0 have no chain to telescope — `a_0` and `a_n` are the same flag
 — so `derive_parity_slack_rows` returns nothing for one, and `ParitySystem`
@@ -165,14 +166,15 @@ therefore part of `B`):
 
 which is (4.4a) and (4.4b) with `b = 1`. **Two `pol` lines per donor.**
 
-Cost: `2n` `red` lines and `5n` subproof lines per donor of length `n`, all at
-`Top`, plus two `pol`s. The `red`s and the per-step rows are scaffolding — only
+Cost: `2n` `red` lines per donor of length `n`, each second one with a
+one-line subproof that VeriPB drops at its `qed`, all at `Top`, plus two
+`pol`s. The `red`s and the per-step rows are scaffolding — only
 the two summed rows are ever cited again, and nothing downstream needs `y`'s
 definition — so they *should* be deleted immediately afterwards. `Top` is never
 forgotten, and every line left there taxes every later unhinted RUP (#666), so
 the deletion is not tidiness. **Steady-state `Top` footprint would then be two
 lines per donor — but the deletion is not implemented, so what the code
-actually leaves at `Top` today is the full `7n` lines per row.** See "Residue";
+actually leaves at `Top` today is the full `2n` `red` lines per row.** See "Residue";
 the rest of this section is why the deletion is sound when someone writes it,
 not a description of what runs.
 
@@ -519,7 +521,7 @@ recording, because neither is a defect:
 |---|---|
 | Drop the `/2` then `*2` in the §4.3 fold | rejected |
 | Flip which polarity of each support atom is pushed as an axiom | rejected |
-| Use two of the three step clauses in the `red` subproof | rejected |
+| Use two of the three step clauses in the `red` subproof (before it became a `cases` line) | rejected |
 | Close the `<=` telescoping with `~a_n` rather than `a_n` | rejected |
 | Infer the opposite literal from a unit row | rejected (wrong solutions) |
 | Telescope the `>=` direction with `a_0 >= 1` rather than `a_0 <= 1` | **accepted** |
@@ -580,7 +582,7 @@ line count are the numbers this design is making claims about.
   only needed until the two telescoping `pol`s have run, and "2. Deriving the
   slack row from the accumulator chain" sets out why deleting them afterwards
   is sound — but it is not implemented, so the current `Top` footprint is the
-  full `7n` lines per row rather than two. Do this before pointing it at
+  full `2n` `red` lines per row rather than two. Do this before pointing it at
   anything large: every line left at `Top` taxes every later unhinted RUP
   (#666).
 - Caching derived rows. Each inference re-emits its `pol` over donor rows even

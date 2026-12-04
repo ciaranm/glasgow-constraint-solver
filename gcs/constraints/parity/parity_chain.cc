@@ -152,8 +152,7 @@ namespace
         // Per step, a fresh y_k with a_{k-1} + l_k + a_k = 2 y_k, in two halves.
         // Neither half is RUP --- unit propagation cannot do parity --- so both are
         // redundance steps, and the order matters for cost: this way round the
-        // first is goal-free and the second needs a five-line subproof, whereas
-        // swapping them makes the first free and the second seven.
+        // first is goal-free and only the second needs a subproof.
         vector<ProofLine> d1_lines, d2_lines;
         for (const auto & [k, l] : enumerate(lits)) {
             const auto & a = chain.accumulators[k];
@@ -169,37 +168,17 @@ namespace
 
             // a + l + a' >= 2y. The goal on the constraint itself is trivial; the
             // one that is not is d1 under y = 0, namely a + l + a' <= 0, and that
-            // is where the parity argument lives. Inside the subproof the negation
-            // of the constraint being added sits one line below the negated goal,
-            // and the three divisions below are what unit propagation cannot do.
+            // is where the parity argument lives. Inside the subproof, the negated
+            // goal says a + l + a' >= 1 and the negated constraint says
+            // 2y >= a + l + a' + 1, so exactly one of the three holds, and that is
+            // odd parity, which the step's four clauses forbid. Unit propagation
+            // cannot make that split, but it refutes each case of it: fixing a and
+            // l lets the step clause named for that case fix a', and the two
+            // negations then conflict. Listing a' as well is never needed.
             map<ProofGoal, Subproof> subproofs;
             subproofs.emplace(d1, Subproof{[&](ProofLogger & sub_logger) {
-                // The negated goal is the last line added as the subproof opens,
-                // and the negation of the constraint the `red` is adding sits one
-                // before it. Both have to be captured here and used as absolute
-                // references: a relative one would still say -1 several lines
-                // later, by which point it means something else entirely.
-                auto negated_goal = sub_logger.get_current_proof_line();
-                auto negated_constraint = ProofLineNumber{negated_goal.number - 1};
-
-                PolBuilder s1;
-                s1.add(negated_constraint).add(! tracker.xliteral_for(y), 2_i, tracker);
-                auto s1_line = s1.emit(sub_logger, ProofLevel::Temporary);
-
-                vector<ProofLine> units;
-                for (const auto & clause : {chain.steps[k].c00, chain.steps[k].c10, chain.steps[k].c01}) {
-                    PolBuilder unit;
-                    unit.add(s1_line).add(clause).divide_by(2_i);
-                    units.push_back(unit.emit(sub_logger, ProofLevel::Temporary));
-                }
-
-                // The three units sum to the goal; adding the negated goal turns
-                // that into the contradiction a proofgoal block has to end on.
-                PolBuilder contradiction;
-                for (const auto & unit : units)
-                    contradiction.add(unit);
-                contradiction.add(negated_goal);
-                contradiction.emit(sub_logger, ProofLevel::Temporary);
+                const ProofLiteralOrFlag cases[] = {a, ProofLiteral{l}};
+                sub_logger.emit_cases_proof_line_under_reason({}, WPBSum{} >= 1_i, cases, ProofLevel::Temporary);
             }});
 
             auto d2 = logger.emit_red_proof_line(
