@@ -9,9 +9,9 @@
  *
  * The claims made here are separate:
  *
- *   1. the derivation follows, for cliques of two to twelve and for two well
- *      past the twelve case variables VeriPB will brute-force, which it never
- *      has to here;
+ *   1. the derivation follows, for cliques of two to twelve and for two
+ *      larger ones, since VeriPB settles each member on its own and so never
+ *      needs its tree search here;
  *   2. it rests on the at-most-ones: with one missing from the model, the
  *      `cases` step is rejected;
  *   3. the line says no more than it should: claiming no member active is
@@ -188,7 +188,7 @@ auto main(int argc, char * argv[]) -> int
     }
 
     // The derivation follows, over the whole range the callers will use, and
-    // beyond the brute-force cap: VeriPB settles each member on its own.
+    // well beyond it: VeriPB settles each member on its own.
     for (size_t k : {2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 20, 40})
         check(k, am1_from_pairs_mutation::None{}, Model::Plain, Guard::None, "honest", VeripbAccepts{});
     println(cerr, "cliques of 2 to 12, 20 and 40 members: derived and verified");

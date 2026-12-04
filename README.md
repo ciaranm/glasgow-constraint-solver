@@ -52,8 +52,9 @@ Compiling
 **Optional external tools:**
 - [VeriPB](https://gitlab.com/MIAOresearch/software/VeriPB) — proof checker, required
   to run the full test suite. Written in Rust; install with ``cargo install --path .``
-  after cloning. Use a clone of `main` from October 2026 or later: older builds
-  reject some correct proofs (see `dev_docs/veripb-facts.md`).
+  after cloning. Use a clone of `main` from 4 December 2026 or later: the solver's
+  proofs use VeriPB's `cases` rule, which the 3.0.2 release and older builds reject,
+  and older builds reject some other correct proofs too (see `dev_docs/veripb-facts.md`).
 - libxml2 — required for XCSP support (``libxml2-dev`` on Ubuntu, ``libxml2`` via Brew).
   XCSP support can be disabled with ``-DGCS_ENABLE_XCSP=OFF``.
 - [MiniZinc](https://www.minizinc.org) — required to use the MiniZinc frontend

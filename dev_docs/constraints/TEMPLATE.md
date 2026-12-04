@@ -739,7 +739,7 @@ paraphrase the proof.
 | `extended reason` | a hypothetical literal pinned into the reason so the inference becomes RUP-derivable | Thm 2.6, plus whatever licenses the underlying step |
 | `redundance` | extension-variable introduction, i.e. defining a `ProofFlag` | Thm 2.4 (extension variables) |
 | `dominance` | a dominance-rule derivation | the dominance rule's own side conditions — state them |
-| `cases` | the VeriPB 3 `cases` rule | `dev_docs/`'s `cases`-rule notes |
+| `cases` | the VeriPB 3 `cases` rule, one line over named case variables (`JustifyUsingCases`, `emit_cases_proof_line_under_reason`) | the `cases` rule: under each assignment to the case variables the conclusion follows by propagation; see [veripb-facts.md](../veripb-facts.md#the-cases-rule) |
 | `chain scaffolding` | root-level per-value chains that a later RUP resolves against, as the diagram-shaped constraints use | the family's own argument |
 | `counting argument` | pigeonhole or an at-most-one recurrence carrying an exact coefficient | the family's own argument |
 | `sorting network` | a derivation through a network's comparator rows | the network's comparator rows, per family |

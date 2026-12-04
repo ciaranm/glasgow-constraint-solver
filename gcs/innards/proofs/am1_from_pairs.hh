@@ -43,13 +43,13 @@ namespace gcs::innards
      * the members needs none of that: where some member is active, its
      * at-most-ones propagate every other member inactive, and where none is,
      * the inequality holds trivially. VeriPB settles each member on its own in
-     * that order, so the step costs `O(k)` RUP checks and never reaches the
-     * brute-force phase, however large the clique. Each member's negative
-     * branch fails, and VeriPB's unhinted implication check for it once scanned
-     * the whole database, which made Disjunctive's edge-finding on `la01` check
-     * over a hundred times slower than with the cutting-planes induction this
-     * replaced. Since VeriPB-dev `c43847a8` that check goes through occurrence
-     * lists, and `la01` checks in 5.0 s against the induction's 4.1 s.
+     * that order, so the step costs `O(k)` RUP checks and never needs its tree
+     * search, however large the clique. Each member's negative branch fails,
+     * and VeriPB's unhinted implication check for it once scanned the whole
+     * database, which made Disjunctive's edge-finding on `la01` check over a
+     * hundred times slower than with the cutting-planes induction this
+     * replaced. VeriPB's `main` filters that check through occurrence lists,
+     * and `la01` checks in 4.5 s against the induction's 4.2 s.
      *
      * Nothing here cites the at-most-ones, so they need only be in the database
      * when this is called, at whatever level the caller put them. Each must

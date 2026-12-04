@@ -632,12 +632,12 @@ moves: VeriPB's `instructions:u` go down 6.5% for edge-finding and *up*
 60% of their time in unit propagation, which is the RUP steps, and a
 fold was then a chain of `pol`s and an `ia` pin, cheap to check. So not
 deriving it again saved bytes rather than checking time. The fold is now
-one `cases` line over the members, which costs VeriPB a RUP per member;
-the checker at `98603e90` also tries every member's negative branch,
-and in this shape each of those fails only after a full propagation and
-an implication scan. Those failures took `la01`'s edge-finding proof
-from 4.9 s to 713 s; skipping a variable's negative branch once its
-positive one closes brings it back to 5.9 s. The set-based
+one `cases` line over the members, which costs VeriPB a RUP per member.
+Each member's negative branch fails, and the first VeriPB builds with the
+rule answered each failure with an implication scan of the whole database,
+which took `la01`'s edge-finding proof from 4.9 s to 713 s. VeriPB's `main`
+filters that scan through occurrence lists: there the proof checks in 4.5 s,
+against 4.2 s for the induction, and is 6% smaller. The set-based
 rule's small rise is consistent with the kept folds standing in the
 database that every later RUP propagates over, where re-derived ones
 were deleted on backtrack, but that has not been shown.

@@ -307,6 +307,46 @@ verified: the step it skips was only needed to end the subproof syntactically.
 
 `red` is for steps that need a witness.
 
+## The `cases` rule
+
+`cases C : x1 x2 ... ;` derives `C` by case analysis: under every assignment to
+the listed variables, `C` must follow trivially, by RUP, or as syntactically
+implied by one database constraint. `ProofLogger::emit_cases_proof_line_under_reason`
+writes one, and `JustifyUsingCases` (see [constraints.md](constraints.md)) uses
+it to conclude an inference. The rule is in VeriPB's `main` from 4 December
+2026 (MR !205). No release has it: the 3.0.2 release rejects every `cases`
+line, and `veripb --version` still says 3.0.2 on a build that accepts them.
+
+The checker does not enumerate assignments. It first tries `C` alone, then
+each variable on its own, closing a polarity that implies `C` and fixing the
+variable to the other one. It then searches a tree over the variables left,
+branching in the order they are listed and stopping at any node whose
+assumptions already imply `C`. So a split over one variable's equality atoms,
+or over several exactly-one groups, costs about one branch per tuple that
+propagation leaves open, and the listing order matters. A tree of more than
+65,536 branches on unfixed literals is refused outright (`CasesTreeTooLarge`).
+A leaf that does not follow is rejected with "for a leaf of the 'cases' case
+analysis is not autoprovable", which `GCS_VERIPB_REJECTS_CASES` names for the
+mutation lanes.
+
+**A `cases` line cannot carry hints.** Every check in it is an unhinted RUP,
+whose cost is proportional to the live database (see
+[What RUP can and cannot do](#what-rup-can-and-cannot-do)). Where the
+derivation it replaces was hinted, it can be much slower to check: Multiply's
+sign cases took `n_fractions` from 14.6 s to 104 s, which is why Multiply keeps
+its hinted subproof (`conclude_by_hinted_sign_cases`). Where the old derivation
+was unhinted RUP, or a split the code did by hand with one RUP per branch, the
+`cases` line usually checks about as fast or faster, and the proof is smaller.
+Short `pol` arithmetic that already did the case analysis can still be cheaper
+than asking the checker to find the branches: Parity's slack-row step and
+Regular's canonical run were left as they were for that reason. The cost stays
+in `veripb` itself. Elaboration writes each closed branch out as a clause, so
+the kernel proof that `cake_pb` checks has no `cases` lines. In the
+measurements so far, `cake_pb` checks it in at most a few percent more time
+than the kernel proof without `cases`, and usually in less.
+
+`cases` is allowed inside a subproof, including a `red` one.
+
 ## Rows whose slack passes 2^63
 
 VeriPB before [MR 233](https://gitlab.com/MIAOresearch/software/VeriPB-dev/-/merge_requests/233)

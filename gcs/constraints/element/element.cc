@@ -104,11 +104,11 @@ namespace
     // check branches on the atoms in the order they are listed, and unit
     // propagation falsifies an index's other atoms once one is assumed, so this
     // is about one branch per tuple of index values, each closed by unit
-    // propagation from the entry that tuple picks. (This needs the tree search in
-    // VeriPB-dev MR !240: the brute-force check gives up on more than twelve
-    // atoms that it cannot settle one at a time, and no single index atom
-    // settles a branch here when there is more than one index.) The line is
-    // Temporary, and is `conclusion` itself.
+    // propagation from the entry that tuple picks. (No single index atom
+    // settles a branch here when there is more than one index, so this relies
+    // on the checker searching a tree over the atoms rather than trying each on
+    // its own; see dev_docs/veripb-facts.md.) The line is Temporary, and is
+    // `conclusion` itself.
     template <typename IndexVars_, typename Term_>
     auto justify_for_every_index_choice(ProofLogger & logger, const State & state, const ReasonLiterals & reason, const IndexVars_ & index_vars,
         const Weighted<Term_> & conclusion) -> void

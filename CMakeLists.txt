@@ -397,8 +397,8 @@ if(GCS_BUILD_TESTS)
     set(GCS_VERIPB_REJECTS_RUP "not implied by reverse unit propagation")
     set(GCS_VERIPB_REJECTS_PBC "is not contradicting, as specified by the hint")
     set(GCS_VERIPB_REJECTS_HINT "not syntactically implied by the constraint at the hint")
-    # A `cases` line one of whose leaves does not follow by propagation. This
-    # needs a veripb with the `cases` rule (VeriPB-dev feature/cases-rule).
+    # A `cases` line one of whose leaves does not follow by propagation. The
+    # `cases` rule needs a VeriPB built from main (see dev_docs/veripb-facts.md).
     set(GCS_VERIPB_REJECTS_CASES "for a leaf of the 'cases' case analysis is not autoprovable")
     # A test binary that checks a rejection itself, rather than through the
     # harness, names the same reasons: this gives its target each of them as a

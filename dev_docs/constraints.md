@@ -542,6 +542,7 @@ inference. The kinds:
 | `JustifyUsingRUP{}`                     | Inference is RUP-derivable from the OPB + reason             |
 | `JustifyExplicitly{emit, ThenRUP::Yes}` | Emit explicit proof lines via `emit`, then close with a RUP  |
 | `JustifyExplicitly{emit, ThenRUP::No}`  | Emit explicit proof lines via `emit`; the steps conclude it  |
+| `JustifyUsingCases{case_variables}`     | Inference is RUP-derivable under each assignment to the case variables |
 
 The vast majority of inferences want `JustifyUsingRUP{}`. Use
 `JustifyExplicitly{emit, ThenRUP::Yes}` when VeriPB can't unit-propagate
@@ -549,6 +550,18 @@ to the inference on its own — typically for chains involving auxiliary
 flags or longer inference paths. The `ThenRUP` argument is mandatory:
 `Yes` RUPs the inferred literal after the explicit steps, `No` lets the
 steps conclude it themselves.
+
+`JustifyUsingCases{case_variables}` concludes the inference with one VeriPB
+`cases` line instead of a RUP: the inference must follow by propagation once
+the case variables (proof flags, or literals naming atoms to split on; see
+`innards/proofs/case_variables.hh`) are assigned, in every assignment.
+It suits "whichever selector holds" reasoning, where the code would otherwise
+write one RUP per branch or a `pol` combination of them. A split that needs
+lemmas first is a `JustifyExplicitly` whose steps end with
+`logger->emit_cases_proof_line_under_reason`. A `cases` line cannot carry RUP
+hints, so where the derivation it would replace is hinted, measure checking
+time before converting it; [`veripb-facts.md`](veripb-facts.md#the-cases-rule)
+has what the rule checks, what it costs, and which VeriPB has it.
 
 The `emit` callback receives a `const ReasonLiterals &` and can emit
 proof lines via `logger->emit_rup_proof_line_under_reason`,
