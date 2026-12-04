@@ -147,7 +147,7 @@ verified):
   since #1213, constrained like any other entry, as `cake_pb_cp` already
   encoded it. `install_propagators` widens the propagator's scope, its
   triggers and its reason to every variable an entry names
-  (`propagator_scope`, `smart_table.cc:950-973`); the OPB never read the
+  (`propagator_scope`, `smart_table.cc:827-850`); the OPB never read the
   scope. Re-run at `0a5b4ec6`, the three such probes give 9, 9 and 18
   solutions, as their hand-derived expectations say, and verify; the
   `outside_scope` lane checks such tables against brute force. Before #1213 they were

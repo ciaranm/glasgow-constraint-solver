@@ -27,7 +27,7 @@ text into line with them at `0a5b4ec6`.
 
 | Issue | Fixed by | What changed here |
 |---|---|---|
-| #1137, `NotIf`'s must-hold scaffold under the wrong half of the condition | #1179 | `install_propagators` picks each verdict's scaffold literal from the reification kind (`lex.cc:580–597`), so under `NotIf` the must-hold scaffold is stated under `cond`; `If` and `Iff` get the same literals as before. The summary loses its bullet on it; the [OPB encoding](#opb-encoding)'s `NotIf` note, rule 5's **Proof technique** and **Gaps**, [Tests](#tests) (`NotIf` and `MustNotHold` now run), [Proof-logging gaps](#proof-logging-gaps), [Known limitations](#known-limitations) and [Next steps](#next-steps) item 0 follow |
+| #1137, `NotIf`'s must-hold scaffold under the wrong half of the condition | #1179 | `install_propagators` picks each verdict's scaffold literal from the reification kind (`lex.cc:598–606`), so under `NotIf` the must-hold scaffold is stated under `cond`; `If` and `Iff` get the same literals as before. The summary loses its bullet on it; the [OPB encoding](#opb-encoding)'s `NotIf` note, rule 5's **Proof technique** and **Gaps**, [Tests](#tests) (`NotIf` and `MustNotHold` now run), [Proof-logging gaps](#proof-logging-gaps), [Known limitations](#known-limitations) and [Next steps](#next-steps) item 0 follow |
 | #1138, `LexSmartTable` ignored the lengths | #1183 | `prepare` adds an equal-common-prefix row when `vars_1` is the longer (`lex_smart_table.cc:63–72`), and the header now gives `LexGreaterThan`'s meaning (`lex_smart_table.hh:16–18`). The summary loses its bullet on it; [Semantics](#semantics), [Cake conformity](#cake-conformity) (two chain cases), [the `LexSmartTable` section](#lexsmarttable) (its table re-measured), [Tests](#tests), [Known limitations](#known-limitations) and [Next steps](#next-steps) item 4 follow |
 | #1121, `LexSmartTable`'s hints said `unnamed` | #1182 | `prepare` passes its ID to the child (`lex_smart_table.cc:78`); [the `LexSmartTable` section](#lexsmarttable) and [Tests](#tests) |
 
@@ -35,7 +35,7 @@ text into line with them at `0a5b4ec6`.
 was brought into line with it on 2026-10-05 and is not touched here. One more
 change to `lex.cc` since `c9ceea25` is #1215's: the constructor checks the
 reification condition's value against the bounded range
-(`innards::require_bounded`, `lex.cc:477`); [Semantics](#semantics) now says
+(`innards::require_bounded`, `lex.cc:481`); [Semantics](#semantics) now says
 so.
 
 **What was measured again**, at `0a5b4ec6` on fataepyc-10, pinned to cores
@@ -114,7 +114,7 @@ The reification condition is any `IntegerVariableCondition`: `If{cond}` means
 `MustNotHold` and `NotIf`, which no named class exposes. Since #1215 the
 condition's value (both ends, for a range condition) must lie in
 `±(2⁶⁰ − 1)`, or one past the top, since `x ≤ v` is stored as `x < v + 1`;
-otherwise the constructor throws `IntegerOverflow` (`lex.cc:477`,
+otherwise the constructor throws `IntegerOverflow` (`lex.cc:481`,
 `require_bounded.cc:44–54`).
 
 - **Empty arrays:** `[] ≥_lex []` holds, `[] >_lex []` does not, `[x] >_lex []`

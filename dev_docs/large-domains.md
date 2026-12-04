@@ -993,7 +993,7 @@ a sibling rather than the constraint itself. Each is now `Clean`:
   installs no 1D `Disjunctive` child that would have one.
 * `MinDistance`'s per-value loops are all over its *position* variables, and
   `prepare()` `define_bound()`s those to `0..n-1` of the distance matrix
-  (`min_distance.cc:92-93`), so they cannot be wide. Its wide position is the
+  (`min_distance.cc:99-100`), so they cannot be wide. Its wide position is the
   objective, which it reasons about by bounds.
 
 The moral for anyone adding a row: **a probe that survives has proved nothing

@@ -92,15 +92,15 @@ which is what `fzn_connected`'s `let { var index_set(ns): r }` does too
 
 - **The root may be declared wider than the node numbering.** `prepare()`
   defines its bounds as `0 .. n − 1` with `Propagators::define_bound`
-  (`reachable.cc:125–126`), which writes a row to the OPB where the declared
+  (`reachable.cc:128–129`), which writes a row to the OPB where the declared
   domain is wider and removes the rest at the root, with hint `initial_bound`.
   A root that is no node number is simply false, as in `fzn_dreachable`.
 - **No nodes:** `prepare()` throws `InvalidProblemDefinitionException`
-  ("Reachable needs at least one node", `reachable.cc:100–101`), where the
+  ("Reachable needs at least one node", `reachable.cc:103–104`), where the
   constraint is simply unsatisfiable. Through MiniZinc's int spelling that is a
   solver error; see [Robustness](#robustness-and-limits) and #1305.
 - **`ns` and `es` must lie in `0..1`**, else `prepare()` throws
-  (`reachable.cc:113–118`); one `es` per edge, and every endpoint a node
+  (`reachable.cc:116–121`); one `es` per edge, and every endpoint a node
   (`102–108`). The `.scp` reader and `fzn-glasgow` refuse a negative endpoint
   themselves (`scp_reader.cc:724–725`, `fzn_glasgow.cc:189–190`).
 - **No edges, one node, self loops, parallel edges** are all accepted and mean
@@ -240,7 +240,7 @@ forms abort.
   counting rows; this document owns everything the child does.
 - **Shares code:** none. `Reachable`, `Subgraph` and `Dag` each carry their own
   copy of the two subgraph rows per edge (`sgf<e>`, `sgt<e>`) and of the two
-  subgraph rules (here `reachable.cc:140–145`, `226–240`; `subgraph.cc:90–93`,
+  subgraph rules (here `reachable.cc:143–148`, `226–240`; `subgraph.cc:90–93`,
   `118–131`; `dag.cc`), and each family's document records its own copy;
   [`subgraph.md`](subgraph.md) and [`dag.md`](dag.md) own theirs. `Dag` also
   writes the unfolding idea with the root taken out, as its own code. The
@@ -286,7 +286,7 @@ proof concludes something from "the root is *somewhere*" whatever the root's
 own encoding is; it is a consequence of the flag definitions, kept because the
 open-root forcing's closing step needs it as a row.
 
-**Size.** Counted from `define_proof_model` (`reachable.cc:131–198`), the rows
+**Size.** Counted from `define_proof_model` (`reachable.cc:134–201`), the rows
 labelled with the constraint's ID number exactly
 
 ```
@@ -487,7 +487,7 @@ removed with the rest of the out-of-range values (`reachable_test`'s
 
 **Overflow.** Nothing to guard. No arithmetic is done on values: the root's
 values are compared with `0` and `n` and cast to a node index only when inside
-them (`reachable.cc:243–244`); the bounds `0` and `n − 1` are `size_t` counts.
+them (`reachable.cc:246–247`); the bounds `0` and `n − 1` are `size_t` counts.
 The root's declared domain is subject to #1214's `±(2⁶⁰ − 1)`, like any
 variable's.
 
@@ -498,7 +498,7 @@ is cut to the node numbers before any of this runs.
 
 1. **The propagation side.** `state.for_each_value_immutable(root, …)` once
    for rule 3, once per search in rule 5, once for rule 6's candidate list and
-   once for the forcing's (`reachable.cc:247`, `361`, `376`, `429`), plus `in_domain(root, σ)` for every
+   once for the forcing's (`reachable.cc:250`, `361`, `376`, `429`), plus `in_domain(root, σ)` for every
    node `σ` in the open-root forcing (`489`). All are bounded by the number of
    nodes, since the root's domain is inside `0..n−1`. Every other loop is over
    nodes, arcs or edges. The cost that matters is graph-shaped, not
@@ -511,11 +511,11 @@ is cut to the node numbers before any of this runs.
    (`ExplicitReason{lits}`), with proofs off too: `O(n + |A|)` for rules 5
    and 6 per search, and for a forcing `O(n + |A|)` **per piece** holding a
    candidate, since each search allocates `seen(n)` and each border scan walks
-   all `n` nodes whatever the piece's size (`reachable.cc:288`, `316–317`), plus
+   all `n` nodes whatever the piece's size (`reachable.cc:291`, `316–317`), plus
    an `O(n)` loop over the root's values. So a bridge costs `O(n + |A|)` (at
    most two pieces), a cut vertex `O(p · (n + |A|))` with `p ≤ min(deg v,
    |candidates|)`, and a directed forcing `O(|candidates| · (n + |A|))`, one
-   search per candidate (`reachable.cc:449–491`). On a star whose centre is
+   search per candidate (`reachable.cc:452–493`). On a star whose centre is
    forced with the root open over the leaves, the forcing's cost (open minus
    fixed root) roughly quadruples per doubling of the leaves: 30 and 116 ms at
    4,000 and 8,000 (the fact-check's `star.cc`, re-run;
@@ -551,7 +551,7 @@ is cut to the node numbers before any of this runs.
 Ten rules. Rules 1 and 2 are `subgraph`; 3 and 4 tie the root to `ns`; 5 and 6
 are the reachability removals; 7 and 8 are the undirected forcing, 9 and 10
 the directed one, all four only with `with_cut_forcing`. One propagator runs
-them all, in that order, per call (`reachable.cc:224–633`).
+them all, in that order, per call (`reachable.cc:227–639`).
 
 Five facts hold for all ten.
 
@@ -587,7 +587,7 @@ when `ns[v]` is fixed to 0, an arc when its edge is fixed to 0 or either
 endpoint is out. Every reason names, for each arc crossing the border of the
 region it is about, the literal that shut it: `es[e] = 0` if the edge is fixed
 out, else `ns[w] = 0` for the outside endpoint (`border_reason`,
-`reachable.cc:314–342`). That is sufficient, but not minimal: it is the border
+`reachable.cc:317–345`). That is sufficient, but not minimal: it is the border
 of the whole closure, not a minimum cut. The `border` mutation lane shows only
 that the last literal of one rule 6 reason on its fixture is needed.
 
@@ -600,7 +600,7 @@ time move apart here; see [Proof performance](#proof-performance).
 
 - **Infers** — `ns[u] = 1` and `ns[w] = 1` for a selected edge `(u, w)`.
 - **Fires when** — `es[e]` is fixed to 1 and an endpoint is not yet fixed to 1
-  (`reachable.cc:228–232`).
+  (`reachable.cc:231–235`).
 - **Strength** — `partial`: it and rule 2 make the `ns` and `es` of each edge
   consistent with its `sgf` / `sgt` rows; with the other rules of its spelling the
   propagator is `GAC`.
@@ -624,7 +624,7 @@ time move apart here; see [Proof performance](#proof-performance).
 
 - **Infers** — `es[e] = 0` for an undecided edge at an unselected node.
 - **Fires when** — `es[e]` is not fixed and an endpoint is fixed to 0
-  (`reachable.cc:233–239`).
+  (`reachable.cc:236–242`).
 - **Strength** — `partial`, as rule 1.
 - **Algorithm** — as rule 1, the same pass.
 - **Why it is true** — the contrapositive of rule 1.
@@ -645,7 +645,7 @@ time move apart here; see [Proof performance](#proof-performance).
 
 - **Infers** — `root ≠ ρ` for a node `ρ` fixed out.
 - **Fires when** — `ns[ρ]` is fixed to 0 and `ρ` is in the root's domain
-  (`reachable.cc:246–252`).
+  (`reachable.cc:249–255`).
 - **Strength** — `partial`: the root, against `ns` fixed to 0; with the other rules
   of its spelling the propagator is `GAC`.
 - **Algorithm** — one walk over the root's domain, at most `n` values.
@@ -668,7 +668,7 @@ time move apart here; see [Proof performance](#proof-performance).
 
 - **Infers** — `ns[r] = 1` once the root is fixed to `r`.
 - **Fires when** — the root is fixed to a node and `ns[r]` is not yet 1
-  (`reachable.cc:254–258`).
+  (`reachable.cc:257–261`).
 - **Strength** — `partial`: the root's `ns`, once the root is fixed; with the other
   rules of its spelling the propagator is `GAC`.
 - **Algorithm** — `O(1)`.
@@ -692,7 +692,7 @@ time move apart here; see [Proof performance](#proof-performance).
   selected node `m` cannot be reached.
 - **Fires when** — for each selected node `m`, a backwards search from `m`
   over the residual graph finds the nodes that can reach it; every candidate
-  outside that set is removed, all under one reason (`reachable.cc:347–372`).
+  outside that set is removed, all under one reason (`reachable.cc:350–375`).
   Undirected, the set is `m`'s component, so every other selected node in it is
   skipped as already covered; directed, every selected node gets its own search.
 - **Strength** — `partial`: with rules 3 and 6, every root value left has a
@@ -744,7 +744,7 @@ time move apart here; see [Proof performance](#proof-performance).
   reached nodes; for each unreached live node `v` not yet handled, a backwards
   search from `v` gives the region of nodes that can reach it, and every
   unreached live node in that region is ruled out under one reason
-  (`reachable.cc:374–411`).
+  (`reachable.cc:377–414`).
 - **Strength** — `partial`: with rules 1 to 3 and 5, every `ns = 1` and `es = 1`
   left has a support; `ns[v] = 1` is kept exactly when `v` is reachable from a surviving candidate, which
   reaches every selected node, so the union of paths supports it; `es[e] = 1`
@@ -764,7 +764,7 @@ time move apart here; see [Proof performance](#proof-performance).
 - **Reason** — the border literals of the region, plus `root ≠ w` for every node
   `w` in it (per node). The second half is what says none of the region's nodes
   is the root; it is the region's size, not the graph's, which is the point of
-  stating it per region (`reachable.cc:382–393`). Not minimal.
+  stating it per region (`reachable.cc:385–396`). Not minimal.
 - **Assertion** — `ns[u] = 0 ∨ ¬border ∨ ⋁_{w ∈ region} root = w`. Measured
   (case `rootreach`, after rule 5):
   ```
@@ -795,7 +795,7 @@ time move apart here; see [Proof performance](#proof-performance).
   articulation points, bridges, and per subtree the number of selected nodes and
   candidates below it. A live, unselected node `v` is forced if no piece of the
   component left by removing it holds every selected node and a candidate
-  (`reachable.cc:541–623`).
+  (`reachable.cc:547–629`).
 - **Strength** — `partial` on `ns`, alone; with rules 1 to 6 and 8 the
   undirected propagator is `GAC`.
   `ns[v] = 0` has a support exactly when the selected nodes lie in one component
@@ -835,7 +835,7 @@ time move apart here; see [Proof performance](#proof-performance).
   outside it; plus `root = ρ` when the root is fixed, or `root ≠ σ` for every
   non-candidate node when it is open. Not minimal, and not deduplicated
   across pieces: `border_reason` deduplicates within one border, but an edge
-  fixed out between two pieces is named by both (`reachable.cc:452–472`).
+  fixed out between two pieces is named by both (`reachable.cc:455–475`).
   Its length is at most `|A|` border literals, since each arc leaves at most
   one piece, plus one `ns[m] = 1` per piece and at most `n − 1` root literals:
   `O(n + |E|)`, not `O(n)`.
@@ -866,12 +866,12 @@ time move apart here; see [Proof performance](#proof-performance).
 
   Each per-root RUP is guaranteed, from the rows and what the reason contains.
   Assume `¬C`, so the reason holds and `ns[v] = 0`. A node no longer in the
-  root's domain has `root ≠ u` in the reason (`reachable.cc:488–490`), which
+  root's domain has `root ≠ u` in the reason (`reachable.cc:491–493`), which
   falsifies `x[id][u][root]` through its reifying row. For `u = v`,
   `rootin<v>` does. For a candidate `ρ`, `root1le` falsifies every other root
   flag. The reason holds the border of the piece `ρ` reaches without `v`, and
   `ns[m] = 1` for a selected `m` outside it: the code adds both for every
-  candidate's piece (`reachable.cc:452–472`). Such an `m` exists because the
+  candidate's piece (`reachable.cc:455–475`). Such an `m` exists because the
   forcing fires only when no candidate's piece holds every selected node,
   which is also what makes it sound. `ns[v] = 0` falsifies every edge at `v`
   through `sgf` and `sgt`. So every arc leaving the piece is false at every
@@ -941,7 +941,7 @@ time move apart here; see [Proof performance](#proof-performance).
   use (undirected).
 - **Fires when** — as rule 7, from the same pass: an undecided bridge of the
   component whose removal leaves neither side holding every selected node and a
-  candidate (`reachable.cc:625–633`).
+  candidate (`reachable.cc:631–639`).
 - **Strength** — `partial` on `es`, alone; with rule 7 it completes the
   undirected propagator's `GAC`: `es[e] = 0` has a support exactly
   when the selected nodes lie in one component of the residual graph minus `e`
@@ -955,7 +955,7 @@ time move apart here; see [Proof performance](#proof-performance).
   the `cases` line, since removing an edge rules out no root.
 - **Reason** — as rule 7, with at most two pieces, one per side of the
   bridge. `e` itself is never named: the arc an undecided hypothesis stops is
-  left to the negated goal (`reachable.cc:324–337`).
+  left to the negated goal (`reachable.cc:327–340`).
 - **Assertion** — `es[e] = 1 ∨ ¬reason`. Measured (case `cutfixed`):
   ```
   a 1 i[e1][b0] 1 ~i[n2][eq1] 1 ~i[root][eq0] >= 1::reachable:((constraint_id _1));
@@ -983,7 +983,7 @@ time move apart here; see [Proof performance](#proof-performance).
   selected node and one candidate. For every live, unselected node `v`, the
   propagator removes `v` hypothetically and runs a forward search from each
   candidate root in turn, stopping at the first one that still reaches every
-  selected node; if none does, `v` is forced (`reachable.cc:500–529`).
+  selected node; if none does, `v` is forced (`reachable.cc:506–535`).
 - **Strength** — `partial` on `ns`, alone; with rules 1 to 6 and 10 the
   directed propagator is `GAC`.
   Checked by brute force with rule 7's sweep (10,000 instances up to five nodes,
@@ -1011,7 +1011,7 @@ time move apart here; see [Proof performance](#proof-performance).
   `ns[m] = 1` for one selected node it misses; plus the root literals as in
   rule 7. **Duplicated literals.** Each candidate's border is appended whole,
   with no sharing between candidates in the directed spelling
-  (`reachable.cc:452–472`). So a literal is named once for every candidate
+  (`reachable.cc:455–475`). So a literal is named once for every candidate
   whose reached set it seals, and two candidates missing the same `m` both
   push `ns[m] = 1`. Nothing deduplicates. Measured (case `dforce`, below),
   where `~i[n2][eq1]` appears twice. The checker accepts the duplicates, but
@@ -1056,7 +1056,7 @@ time move apart here; see [Proof performance](#proof-performance).
 - **Infers** — `es[e] = 1`, for an undecided edge every remaining solution must
   use (directed).
 - **Fires when** — as rule 9, for every undecided edge, with the edge removed
-  hypothetically (`reachable.cc:531–533`).
+  hypothetically (`reachable.cc:537–539`).
 - **Strength** — `partial` on `es`, alone; with rule 9 it completes the
   directed propagator's `GAC`; checked with it.
 - **Algorithm** — as rule 9, `O(|E| · |candidates| · (n + |A|))` per call, and
@@ -1488,7 +1488,7 @@ counterpart here: every `reachable` assertion carries its reason.
      Corrected by #1396.
    - `reachable_test.cc:180` says the mutation fixture is "six free nodes"; it
      has seven (`208–217`). Corrected by #1396.
-   - The comment at `reachable.cc:154–155` and `connectivity-proofs.md`'s
+   - The comment at `reachable.cc:157–158` and `connectivity-proofs.md`'s
      statements of the size (lines 14, 234, 315, 378 and 625) give it as
      `O(nodes × edges)`, which drops the `n²` term (see [OPB
      encoding](#opb-encoding)); [`tree.md`](tree.md) lists the same lines.

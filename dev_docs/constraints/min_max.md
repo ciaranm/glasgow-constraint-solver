@@ -23,7 +23,7 @@ line with the fix at `0a5b4ec6`.
 
 | Issue | Fixed by | What changed here |
 |---|---|---|
-| #1165, a result sharing a variable with an entry through a view | #1181 | three changes in `min_max.cc`, two of them not as this document proposed: the union rule is a lambda, run a second time in the same call when the support scan finds no entry, so the node fails there rather than throwing "missing support" (`min_max.cc:131–194`, `209–220`); rule 4's `rule_out_other_selectors` walks the `result_set` copy (`:241`, `:258`); rule 5's justification walks a copy of the result's domain taken before `infer_not_equal`, with proofs on only (`:348–353`). `min_max_test` gains an aliased-view lane. The summary loses its bullet on it; [Semantics](#semantics), [Variable kinds and views](#variable-kinds-and-views), the idempotence and copy paragraphs, [Robustness and limits](#robustness-and-limits), the entry pass's line numbers, the catalogue's preamble, rules 3 to 5, [Tests](#tests), [Proof-logging gaps](#proof-logging-gaps), [Known limitations](#known-limitations) and [Next steps](#next-steps) item 1 follow |
+| #1165, a result sharing a variable with an entry through a view | #1181 | three changes in `min_max.cc`, two of them not as this document proposed: the union rule is a lambda, run a second time in the same call when the support scan finds no entry, so the node fails there rather than throwing "missing support" (`min_max.cc:148–225`, `209–220`); rule 4's `rule_out_other_selectors` walks the `result_set` copy (`:272`, `:291`); rule 5's justification walks a copy of the result's domain taken before `infer_not_equal`, with proofs on only (`:381–386`). `min_max_test` gains an aliased-view lane. The summary loses its bullet on it; [Semantics](#semantics), [Variable kinds and views](#variable-kinds-and-views), the idempotence and copy paragraphs, [Robustness and limits](#robustness-and-limits), the entry pass's line numbers, the catalogue's preamble, rules 3 to 5, [Tests](#tests), [Proof-logging gaps](#proof-logging-gaps), [Known limitations](#known-limitations) and [Next steps](#next-steps) item 1 follow |
 
 The shape, a justification reading state after its own push, is the one
 [`constraints.md`](../constraints.md) now describes under Justifications
@@ -337,7 +337,7 @@ claim would be true on distinct variables:
   the support's and the result's domains again when the single-support rule
   fires; `vector scope = vars` for the entry pass, a heap allocation on every
   call; and, with proofs on only, the result's domain once per value the entry
-  pass removes (`min_max.cc:348–351`, since #1181).
+  pass removes (`min_max.cc:381–384`, since #1181).
 - **What each call recomputes:** the other entries' limit and the extreme
   value any other entry can supply, for every position.
 - **What maintaining them would buy:** the pass's `n²` factor. That is minor
@@ -397,11 +397,11 @@ and the random ones from −5 to 13.
     holds. Those removals also shrink the entry the result shares a variable
     with, so the support scan straight after can find no entry meeting the
     result. Since #1181 the union rule is a lambda
-    (`remove_values_no_var_holds`, `min_max.cc:131`), and when the scan finds
-    no support it runs a second time (`:218`): every value left is unheld, so
+    (`remove_values_no_var_holds`, `min_max.cc:148`), and when the scan finds
+    no support it runs a second time (`:249`): every value left is unheld, so
     its last removal empties the result and the node fails in the same call,
     justified as any union removal. A guard throw, "union pass did not wipe
-    out result", follows it (`:219`); #1181 describes it as unreachable.
+    out result", follows it (`:250`); #1181 describes it as unreachable.
     - **Before #1181** the scan threw `UnexpectedException: missing support,
       bug in MinMaxArray propagator` (`min_max.cc`, line 199 at `c9ceea25`)
       where the node should fail. On an unsatisfiable model that was the only
@@ -419,8 +419,8 @@ and the random ones from −5 to 13.
     result, result values the lemmas walked were already gone, their lemmas
     were never written, and VeriPB rejected the proof, in both directions.
     Since #1181 rule 5 walks a copy of the result's domain taken before
-    `infer_not_equal` (`min_max.cc:348–353`), and rule 4 walks `result_set`,
-    the copy taken at the start of the rule (`:241`, `:258`). The record, at
+    `infer_not_equal` (`min_max.cc:381–386`), and rule 4 walks `result_set`,
+    the copy taken at the start of the rule (`:272`, `:291`). The record, at
     `c9ceea25`:
     - **The entry pass (rule 5).** `ArrayMin{{y + 1, 1 − x, y + 1}, −x}` with
       `x ∈ {1, 3, 4}` and `y ∈ {−2, 4}` was rejected at its conclusion.
@@ -540,7 +540,7 @@ rest of the propagation is interval-level.
      without proofs; dropping the merged union loses solutions there.
    - **Single support:** `domains_intersect` to find the supports, and
      `each_interval_minus` for the runs to remove. Per interval.
-   - **The entry pass (`min_max.cc:307–370`; 278–325 at `c9ceea25`) is per
+   - **The entry pass (`min_max.cc:340–400`; 278–325 at `c9ceea25`) is per
      value.** For each position `i`, it walks the result's domain (line 320),
      with an `in_domain` scan over the other entries per value. It then walks
      `x_i`'s domain (line 332).
@@ -686,7 +686,7 @@ The shapes below are for `max`; `min` mirrors them.
   upper bound for `max`. Since #1181 it runs a second time in the same call
   when rule 4's support scan finds no entry meeting the result, which only a
   result sharing a variable with an entry through a view reaches; that pass
-  empties the result, and the node fails (`min_max.cc:209–220`).
+  empties the result, and the node fails (`min_max.cc:240–251`).
 - **Strength** — as rule 1.
 - **Algorithm** — copy the result's domain, erase the first 16 entry
   intervals from it one at a time, take out any further ones by merging them

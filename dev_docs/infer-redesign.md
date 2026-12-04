@@ -497,7 +497,7 @@ capturing `&state`/`&logger` and names the data. Fully serialisable → the exte
 Rust justifier reimplements one function reading hall vars/values from `hint_fields`.
 
 **knapsack is the genuine hard case — but not because of hidden state.** Its
-justification (`knapsack.cc:240–453`) is a long sequence of
+justification (`knapsack.cc:240–452`) is a long sequence of
 `emit_rup_proof_line_under_reason(generic_reason(state, reason_variables), …)` +
 `PolBuilder` lemmas emitted *inline as the DP forward/backward passes walk the
 layer graph*. There is no Hall-set-like witness to lift out. **But** the DP is

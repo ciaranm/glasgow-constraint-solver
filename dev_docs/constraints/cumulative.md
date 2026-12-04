@@ -529,7 +529,7 @@ What the proof contains, and how an external tool finds it.
     time any citer asks for `t`, reason-free at `Top`, and cached per
     constraint (`CheckpointRecoveryCache`). Since #1290 there are two
     derivations (`recover_cumulative_capacity_row`,
-    `checkpoint_recovery.cc:841-900`):
+    `checkpoint_recovery.cc:840-899`):
     - **a chain step** from `C_{t−1}` (`recover_by_chain`), a case split on
       which task, if any, starts at exactly `t`. It is taken when a recovered
       row, or a point no task can reach under a constant non-negative

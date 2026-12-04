@@ -241,7 +241,7 @@ two more (an NFA whose start is reached only as a target, and a permuted
 is `std::variant<proof_strategy::Upfront, proof_strategy::PerCall,
 proof_strategy::Bacchus>`; the default is `Upfront`. It is proof-only: the
 three install the same algorithm (three copies of the propagator and its
-graph type, `regular.cc:94`/`:280`, `regular_legacy.cc:81`/`:285`,
+graph type, `regular.cc:94`/`:280`, `regular_legacy.cc:81`/`:342`,
 `regular_bacchus.cc:72`/`:173`) and draw the same inferences, and on every
 benchmark here their search statistics are identical.
 `Upfront` is the class's own path; for the other two, `prepare()` builds the
@@ -474,11 +474,11 @@ need the static dead lines (#1203's analysis, `canonical_run.hh`), and
 **`PerCall`, at the root:** the canonical run if ambiguous, else, if the
 automaton is non-deterministic, `emit_regular_static_dead_states` (static dead
 flags at `Top`, its per-value chains at `Temporary`), written as real steps at
-every level (`regular_legacy.cc:543-551`). It verifies at every level when
+every level (`regular_legacy.cc:598-606`). It verifies at every level when
 unit propagation can recover the sequence variables' bounds, and is rejected
 at `Inferences` and `Backtracking` otherwise (#1330).
 
-**`PerCall`, during search** (every call, `regular_legacy.cc:350-435`): with
+**`PerCall`, during search** (every call, `regular_legacy.cc:342-427`): with
 `short_reasons` on, a flag `f ⇔ R` defined by two `red` lines at
 `ProofLevel::Current`, deleted on backtrack with the lines that name it; then
 McIlree's per-edge lemmas, each stated under `f` at `Current`. Until #1465
@@ -521,7 +521,7 @@ included, need the variable's bound pins, so above `Links` they meet #1330
 like the rest of the scaffold. [`dev_docs/regular.md`](../regular.md) gives
 each line's RUP argument and why the order matters.
 
-**The canonical run** (`emit_regular_canonical_run`, `canonical_run.cc:176-370`;
+**The canonical run** (`emit_regular_canonical_run`, `canonical_run.cc:176-369`;
 derivation in [`regular.md`](../regular.md), "Ambiguous automata"), over the
 *live* `(layer, state)` pairs under the root domains:
 
@@ -643,7 +643,7 @@ passes, and on the regex form before the constraint exists. A domain
 | `Upfront` initialiser | — | — | scaffolding, canonical run | `Upfront`, proofs on | — | — |
 | `Regular` (`propagate_regular`, `regular.cc:280-351`) | `on_change`, every position | derived: **every sequence variable** | 1, 2 | `Upfront` (default) | never claims | never |
 | `PerCall` initialiser | — | — | canonical run, or static dead flags for an NFA | `PerCall`, proofs on | — | — |
-| `RegularLegacy` (`regular_legacy.cc:350-435`) | `on_change`, every position | derived: every sequence variable | 1, 2 | `PerCall` | never claims | never |
+| `RegularLegacy` (`regular_legacy.cc:342-427`) | `on_change`, every position | derived: every sequence variable | 1, 2 | `PerCall` | never claims | never |
 | `Bacchus` initialiser | — | — | Bacchus scaffold | `Bacchus`, proofs on | — | — |
 | `RegularBacchus` (`regular_bacchus.cc:173-212`) | `on_change`, every position | derived: every sequence variable | 2 only (rule 1 missing) | `Bacchus` | never claims | never |
 
@@ -681,7 +681,7 @@ every value of every root domain** (strictly, of each domain at the
 propagator's first call, which another propagator may already have narrowed),
 because the first call's backward pass and
 every call's pruning loop look values up with `operator[]` (`regular.cc:203`,
-`:347`; `regular_legacy.cc:177`, `:373`; `regular_bacchus.cc:117`, `:208`),
+`:347`; `regular_legacy.cc:177`, `:420`; `regular_bacchus.cc:117`, `:208`),
 and those entries are never removed (#1339). `Upfront` adds the
 `DeadCache`, a `vector<set<long>>`
 of states whose dead line this search path has written. `RegularLegacy` and
@@ -771,7 +771,7 @@ and the XCSP3 check has negative symbols. FlatZinc numbers symbols `1..S`, and
 
 **Long sequences exhaust the stack (#1351).** `decrement_outdeg` and
 `decrement_indeg` recurse once per layer (`regular.cc:234-278`,
-`regular_legacy.cc:223-283`, `regular_bacchus.cc:141-171`), so a cascade that
+`regular_legacy.cc:293-340`, `regular_bacchus.cc:141-171`), so a cascade that
 runs the length of the sequence needs `n` native stack frames, at one decision
 level. Over distinct `0..1` variables, a three-state automaton accepting
 exactly `0ⁿ` and `1ⁿ` (`0 →0→ 1`, `0 →1→ 2`, `1 →0→ 1`, `2 →1→ 2`, finals
@@ -861,8 +861,8 @@ the OPB, in the root's proof and in the regex front end.
    so every pruning copied it through `Reason`'s converting constructor: with
    proofs off a call that pruned `p` values cost `O(p · n)` in copies. Since
    #1445 `PerCall` builds the reason only when a logger or the tracker will
-   read it (`regular_legacy.cc:357`) and converts it to one `Reason` at the
-   first pruning (`:428-429`), and since #1446 the short-reason flag is defined
+   read it (`regular_legacy.cc:350`) and converts it to one `Reason` at the
+   first pruning (`:421-422`), and since #1446 the short-reason flag is defined
    only when a line or an inference first cites it. `Upfront` passes the declarative reason
    (`regular.cc:346`), so with proofs off it copies nothing; with proofs on,
    the inference tracker materialises that generic reason at every removal
@@ -977,7 +977,7 @@ row and the exactly-one.
 
 - **Infers** — a contradiction.
 - **Fires when** — `vars` is empty and state 0 is not final, on the first call
-  (`regular.cc:290-300`, `regular_legacy.cc:300-310`), under `Upfront` and
+  (`regular.cc:290-300`, `regular_legacy.cc:359-368`), under `Upfront` and
   `PerCall`; under `Bacchus`, since #1366, as an initial contradiction
   justified by RUP with `hints::RegularBacchus` (`regular_bacchus.cc:344-355`).
   Before #1366 `Bacchus` had no such rule and accepted the empty word
@@ -1048,10 +1048,10 @@ row and the exactly-one.
   **Under
   `Upfront` and `PerCall` it is not** (#1352): the main loop finds the edges
   of a removed `(q, v)` by scanning all of `q`'s live targets
-  (`regular.cc:321-323`, `regular_legacy.cc:346-348`), and when a node dies by
+  (`regular.cc:321-323`, `regular_legacy.cc:387-389`), and when a node dies by
   its out-degree, each in-edge `(l, v)` removed calls `still_supports`, which
   scans all of `l`'s remaining live targets for `v` (`regular.cc:145-151`,
-  `:253`; `regular_legacy.cc:215-221`, `:235`). For a deterministic automaton
+  `:253`; `regular_legacy.cc:285-291`, `:305`). For a deterministic automaton
   that scan always fails and so always runs to the end. So each removed edge
   costs up to its source's number of distinct live targets, at most
   `min(S, |Σ| · t)`: for a fixed automaton a constant factor, but a state

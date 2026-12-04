@@ -191,7 +191,7 @@ the installed constraint runs.
   constants (`inferred_disjunctive.cc:145`), and a run also reports one
   `StatsLevel::Important` note in words only when a budget that dropped
   something has been moved off its default, judged by value
-  (`:820–830`). Passing the defaults explicitly, as `examples/rcpsp` does,
+  (`:818–828`). Passing the defaults explicitly, as `examples/rcpsp` does,
   counts as the default. At `7e1c4178` any drop raised it.
 - **`with_minimum_clique_size(k)`**, default 3. A two-member clique is a
   conflicting pair, which its witness already keeps apart. #707 measured
@@ -522,10 +522,10 @@ recovered. At `7e1c4178` recovery was the scan, which derives the donor's
 pairwise order lemmas at `Top`, cubic in the donor's task count
 (`cumulative.md`). Since #1290 a row with no task able to run below it is a
 chain base, quadratic in the candidates, provided the donor's capacity is a
-non-negative constant (`checkpoint_recovery.cc:854–855`); with any other
+non-negative constant (`checkpoint_recovery.cc:853–854`); with any other
 capacity such a row is still the scan. A row with tasks just below it can
 chain up from a recovered row or a chain base up to one more than its
-candidate count below it (`:868–872`). The probe's capacities are constants, and its rows here were
+candidate count below it (`:867–871`). The probe's capacities are constants, and its rows here were
 all chain bases at `0a5b4ec6`. On the random shape (lengths uniform in 1..4), the lines
 emitted during the presolver's span, and the clique derivations among them:
 
@@ -879,7 +879,7 @@ it enables is certified in the proof, and nothing it writes is an assertion.
   At `7e1c4178` #1257 applied, apart from its second fix item, which this
   presolver already had as `dropped_disagreeing_length`. **Since #1282 each
   of these spellings is reported**, by `General` notes from
-  `makespan_coverage_note` (`inferred_disjunctive.cc:784–797`) and one on
+  `makespan_coverage_note` (`inferred_disjunctive.cc:783–795`) and one on
   the dropped appearances (`:308–313`). On `pack008` at `0a5b4ec6` the
   canonical spelling gets none of them; shared one-value lengths get "of the
   14 tasks in the inferred constraints, 14 have a length that is not a

@@ -27,7 +27,7 @@ passages, at `0a5b4ec6`.
 
 | Issue | Fixed by | What changed here |
 |---|---|---|
-| #1168, distances near `2⁶³` crashed the proof model, `CheckOnly`, and every mode through an offset view on `z` | #1215 (with #1214) | the constructor checks every distance and requirement against `±(2⁶⁰ − 1)` and throws `IntegerOverflow` outside it (`min_distance.cc:40–42`); #1214 refuses a view offset, and a declared domain, outside the same range. The propagators and `define_proof_model` are unchanged. The summary loses its bullet on it; [Semantics](#semantics), [Robustness and limits](#robustness-and-limits)' **Overflow** (now history), [Tests](#tests) and [Known limitations](#known-limitations) follow; [Next steps](#next-steps) item 3 already had. `min_distance.cc`'s lines after the constructor moved down by four, and the present-tense citations of it moved with them; those of `scp_reader.cc` and `names_and_ids_tracker.cc`, moved by other merges, are re-pointed at `0a5b4ec6` too, and the Overflow record's are labelled `c9ceea25`'s |
+| #1168, distances near `2⁶³` crashed the proof model, `CheckOnly`, and every mode through an offset view on `z` | #1215 (with #1214) | the constructor checks every distance and requirement against `±(2⁶⁰ − 1)` and throws `IntegerOverflow` outside it (`min_distance.cc:43–45`); #1214 refuses a view offset, and a declared domain, outside the same range. The propagators and `define_proof_model` are unchanged. The summary loses its bullet on it; [Semantics](#semantics), [Robustness and limits](#robustness-and-limits)' **Overflow** (now history), [Tests](#tests) and [Known limitations](#known-limitations) follow; [Next steps](#next-steps) item 3 already had. `min_distance.cc`'s lines after the constructor moved down by four, and the present-tense citations of it moved with them; those of `scp_reader.cc` and `names_and_ids_tracker.cc`, moved by other merges, are re-pointed at `0a5b4ec6` too, and the Overflow record's are labelled `c9ceea25`'s |
 
 #1117 (`table`), which the Overflow paragraph compared this to, was closed
 by #1215 too.
@@ -110,12 +110,12 @@ z = min_{0 ≤ i < j < p} D[x_i, x_j]        and, with R,   D[x_i, x_j] ≥ R_ij
 - **`p ≥ 2`**, else `InvalidProblemDefinitionException`, thrown by `prepare()`
   when the problem is solved, not at `post`. So is a non-square, asymmetric,
   empty or negative `D`, a `D` with a non-zero diagonal, and an `R` that is not
-  `p × p` or has a negative entry above the diagonal (`min_distance.cc:52–89`).
+  `p × p` or has a negative entry above the diagonal (`min_distance.cc:55–92`).
   The test's seven rejection cases cover six of these eight checks, squareness
   twice; an empty `D` and `p < 2` are untested (both throw, checked by hand).
 - **Every distance and requirement must lie in `±(2⁶⁰ − 1)`**, the bounded
   range of [`integer-ranges.md`](../integer-ranges.md), since #1215: the
-  constructor checks them (`min_distance.cc:40–42`) and throws
+  constructor checks them (`min_distance.cc:43–45`) and throws
   `IntegerOverflow`, at construction rather than in `prepare()`. `z`'s
   declared domain, and a view's offset on it, must lie in the same range
   (#1214).
@@ -271,9 +271,9 @@ side 100,000, so most but not all distances distinct (`mdroot.cc`):
 square of side 100) the ladder is short: 5,544 lines at `n = 50` with 119
 levels.
 
-**Building it is `Θ(L · n²)`.** `witnesses_at(v)` (`min_distance.cc:239`) scans
+**Building it is `Θ(L · n²)`.** `witnesses_at(v)` (`min_distance.cc:242`) scans
 every candidate pair for the distance `v`, and the ladder calls it once per
-level (`:267`), so the build is quadratic in the pairs when every distance is
+level (`:270`), so the build is quadratic in the pairs when every distance is
 distinct; see [Initialisation](#initialisation-and-global-data).
 
 ### Labels

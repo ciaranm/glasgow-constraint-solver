@@ -546,7 +546,7 @@ are checked against the solver's own OPB (workflow 1), where they verify. The
   that fails (`:801`, `:838`) unwinds past `:842` the same way. This is
   `Knapsack`'s defect, by code reading: not unsound, since the lines are swept
   by the next forget of that level (normally the next propagator call at the
-  same depth), but it breaks the rule `inference_tracker.hh:700–715` states,
+  same depth), but it breaks the rule `inference_tracker.hh:782–794` states,
   that the code which opens a temporary level closes it, and leaves a failing
   call's lines live until then. `PerCall` and Stage 4 do not open a level of
   their own; the tracker's `JustifyExplicitly` path closes its level on a

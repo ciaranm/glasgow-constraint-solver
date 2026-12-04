@@ -255,7 +255,7 @@ Nothing in the corpus asked for one.
     (`auto_table.cc:110-173`). It has no donors, and the table contains the
     projection of the model's solutions but can be larger
     ([`auto_table.md`](../presolvers/auto_table.md));
-  - **`install_tabulation`** (`innards/tabulation.hh:312-340`): the
+  - **`install_tabulation`** (`innards/tabulation.hh:318-345`): the
     `consistency::Tabulated` arm of `Plus`, `Minus`, `Multiply`, `Divide`,
     `Modulus`, `Power` and `LinearEquality`, and for the arithmetic classes also
     `consistency::Auto` within a size budget (when and how is `arithmetic.md`'s
@@ -350,7 +350,7 @@ certifies against them (see [What licenses rules 2–5](#inference-catalogue)).
 **#1115 never affected the other tables:** `AutoTable`, whose tuples are distinct
 full assignments with `red` lines reifying each selector value both ways
 (`auto_table.cc:71-82`); the tabulated constraints, whose rows are disjoint
-(`tabulation.cc:96-161`); and `NegativeTable`, which has no auxiliary and
+(`tabulation.cc:119-185`); and `NegativeTable`, which has no auxiliary and
 verifies with duplicated or overlapping forbidden rows.
 
 **`NegativeTable`**, one clause per forbidden tuple:

@@ -44,7 +44,8 @@ passages describe `0a5b4ec6` and say that #1265 changed them after
 Nothing about which rows are derived, the division or knapsack derivations or
 the neutrality argument changed. Code citations are refreshed to `0a5b4ec6`
 where they had moved, including the ones outside the presolver
-(`disjunctive_2d.cc`, `difference_graph.cc`, `cumulative.cc`).
+(`disjunctive_2d.cc`, `difference_graph.cc`, `cumulative.cc`). Those into files
+PR #421 changed were later brought up to that PR's tree.
 
 **What was measured again**, at `0a5b4ec6` on fataepyc-10, serially on one
 pinned core, with `GLIBC_TUNABLES` mmap threshold 32 MiB and trim threshold
@@ -273,7 +274,7 @@ The donors it reads:
 | Donor | Read as |
 |---|---|
 | `Cumulative` (any of its three constructors) | `cumulative_donor_view`: per-task reduction, as above |
-| `Disjunctive2D`, each axis | the projection `Disjunctive2D` resolves in `prepare()` and publishes from `install_propagators` (`disjunctive_2d.cc:656`, `:705`): every length, height and the capacity already constants (`PublishedCumulativeDonor`); variable sizes enter at their declared floors |
+| `Disjunctive2D`, each axis | the projection `Disjunctive2D` resolves in `prepare()` and publishes from `install_propagators` (`disjunctive_2d.cc:657`, `:706`): every length, height and the capacity already constants (`PublishedCumulativeDonor`); variable sizes enter at their declared floors |
 | `Disjunctive` | not read. A unary resource has nothing to subset-sum |
 | a resource written as linear inequalities | not read |
 
@@ -526,7 +527,7 @@ own.
 - **Retained:** a `TimePoint` per non-empty stretch, holding its bounds and
   three vectors. They are moved into a `std::map` keyed by each stretch's
   start, which the recipe shares through a `shared_ptr` rather than copying
-  (`:379–382`). It is built with proofs off too, where nothing reads it, but
+  (`:380–383`). It is built with proofs off too, where nothing reads it, but
   it has at most `2n − 1` entries. Before #1281 there was an entry per time
   point, and the recipe copied the map, so the peak held two maps.
 - **Repeated work:** with a converted height the assessment runs twice.
@@ -848,7 +849,7 @@ Facts common to every entry:
   `kappa`. That is a raise when `h_i < kappa`, and a **lowering** when
   `h_i > kappa`. For example `{7, 2, 2}` under 8 gives `kappa = 4`, and 7
   comes down to 4. Both directions count in `tasks_raised`
-  (`cumulative_strengthening.cc:704`, which also counts a full task already at
+  (`cumulative_strengthening.cc:671`, which also counts a full task already at
   exactly `kappa`) and in the
   summary's "raising R heights". The fact-check's `neutral.cc` verified both
   directions, and found both time-table neutral. At each `t` the row is
@@ -978,7 +979,7 @@ What it **finds but turns away**, counted:
 
 None of these depends on whether a proof is being written. The capacity limit
 is the only decline that raises the `Important` note
-(`cumulative_strengthening.cc:713–717`). Two rows are **deleted**:
+(`cumulative_strengthening.cc:680–684`). Two rows are **deleted**:
 `declined_over_budget` (#1286) and `declined_over_raise_budget` (#1280), the
 proofs-on-only budget declines, which each also raised the `Important` note.
 

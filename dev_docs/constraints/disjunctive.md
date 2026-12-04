@@ -285,16 +285,16 @@ flag's row.
 are on**, so that the inferences do not depend on proofs:
 
 - the overload check skips a task with a constant start
-  (`disjunctive.cc:2715`);
+  (`disjunctive.cc:2798`);
 - edge-finding and both not-first / not-last detections skip a task whose
-  start is not a `SimpleIntegerVariableID`, so views too (`:2349`); the
+  start is not a `SimpleIntegerVariableID`, so views too (`:2423`); the
   published detection's own sweeps take the same candidates;
 - the set-based detectable precedence counts only such tasks, and only at
-  their declared duration (`:2120`), and a pushed task that is a view or a
-  constant gets the pairwise push instead (`:2213`);
+  their declared duration (`:2192`), and a pushed task that is a view or a
+  constant gets the pairwise push instead (`:2285`);
 - the sorting-network certificate also refuses a view, a signed bit
   encoding, a variable duration, an optional task, or a width past 40 bits
-  (`:964`, `:983`). Those windows fall back to the time-indexed certificate
+  (`:1030`, `:1049`). Those windows fall back to the time-indexed certificate
   rather than losing the conflict.
 
 Leaving a task out is sound: it is energy the window is not charged. It
@@ -626,7 +626,7 @@ its sensitivity, so nothing was declared through
 
 1. **The propagation side.** One site has cost proportional to something
    other than the task count, and two more are linear in a domain's width:
-   - **The profile** (`disjunctive.cc:1662`). It is a `vector<int>` over the
+   - **The profile** (`disjunctive.cc:1732`). It is a `vector<int>` over the
      smallest `lb(s)` to the largest `ub(s) + ub(l) − 1`, over the tasks that
      are not absent and can have positive length. It is allocated, filled
      with every present task's mandatory part, and scanned in full for an
@@ -641,10 +641,10 @@ its sensitivity, so nothing was declared through
      - All three of its consumers could read sorted mandatory parts instead:
        the overlap check, the pushes and presence falsification. #1245
        raised this, and #1279 did not take it up.
-   - **Time-tabling's start scan** (`:1855`, `:1982`). Since #1279 it asks
+   - **Time-tabling's start scan** (`:1922`, `:2053`). Since #1279 it asks
      for the last (upwards) or first (downwards) blocked time in a
      candidate's window and jumps past it (`last_blocked` and
-     `first_blocked`, `:1789`, `:1795`), finding the start the old
+     `first_blocked`, `:1856`, `:1862`), finding the start the old
      start-by-start scan found. By reading: each jump walks at most `p_j`
      times, and every two jumps move the candidate at least `p_j`, so a scan
      costs `O(distance moved + p_j)`, where at `7e1c4178` it was
@@ -655,7 +655,7 @@ its sensitivity, so nothing was declared through
        At `7e1c4178` they took 4 ms, 40 ms, 354 ms and 3.9 s.
      - This is the capacity-one form of `Cumulative`'s #705 item 1.
    - **Presence falsification's detection** is the same jump scan run to
-     `ub(s_j)` (`:1855`), for every undecided task on every call, so it is
+     `ub(s_j)` (`:1922`), for every undecided task on every call, so it is
      linear in that task's domain width plus `p_j`. Only the chain the
      justification walks, with a logger, is bounded by blockers.
 
@@ -783,7 +783,7 @@ Facts that hold for every rule:
 - **Infers** — contradiction.
 - **Fires when** — two present tasks' mandatory parts `[ub(s_i), lb(s_i) +
   lb(l_i))` overlap at some time point. It runs on every call, whatever
-  `DisjunctiveRules` says (`disjunctive.cc:1686`). At an all-fixed leaf it is
+  `DisjunctiveRules` says (`disjunctive.cc:1755`). At an all-fixed leaf it is
   what makes the propagator a checker.
 - **Strength** — `partial`: it refutes any state where two mandatory parts
   overlap, which at an all-fixed leaf is the full check.
@@ -820,7 +820,7 @@ Facts that hold for every rule:
   start is not fixed, and `[lb(s_j), lb(s_j) + lb(l_j))` meets the mandatory
   part of some other present task. `new_lb` is the smallest start at which
   `j` fits the profile, with `j`'s own mandatory part discounted
-  (`disjunctive.cc:1847-1860`).
+  (`disjunctive.cc:1914-1927`).
 - **Strength** — `partial`: time-table consistency at capacity one on `s_j`'s
   lower bound. The root-fixpoint probe found no start endpoint touching
   another task's mandatory part on 2,000 random four-task roots. It is not
@@ -857,7 +857,7 @@ Facts that hold for every rule:
 - **Gaps** — None.
 - **Tightness** — Not shown. The dichotomy is shared with detectable
   precedences, but the time-tabling chain always passes
-  `disjunctive_proof_mutation::None{}` (`disjunctive.cc:1648`, `:1657`), so no
+  `disjunctive_proof_mutation::None{}` (`disjunctive.cc:1716`, `:1725`), so no
   lane can corrupt a time-tabling step.
 
 ### Rule: time-table-ub
@@ -871,7 +871,7 @@ Facts that hold for every rule:
   [detectable-precedence-ub](#rule-detectable-precedence-ub), and kept, as
   time-table-lb is.
 - **Algorithm** — the downward scan, jumping to `p_j` before the first
-  blocked time in each candidate window (`disjunctive.cc:1982`), at the same
+  blocked time in each candidate window (`disjunctive.cc:2053`), at the same
   cost.
 - **Why it is true** — the mirror: a start in `(new_ub, ub(s_j)]` would put
   `j` across a mandatory part.
@@ -883,7 +883,7 @@ Facts that hold for every rule:
 - **Offline reconstructibility** — `search`, as time-table-lb.
 - **Proof size** — as time-table-lb.
 - **Gaps** — None.
-- **Tightness** — Not shown. The chain passes `None{}` (`disjunctive.cc:1657`),
+- **Tightness** — Not shown. The chain passes `None{}` (`disjunctive.cc:1725`),
   as for time-table-lb.
 
 ### Rule: presence-falsification
@@ -891,7 +891,7 @@ Facts that hold for every rule:
 - **Infers** — `p_j = 0`.
 - **Fires when** — `time_table` is on, `j` is undecided, and no integer start
   in `[lb(s_j), ub(s_j)]` fits the profile of the **present** tasks
-  (`disjunctive.cc:1862`). This applies even when `j`'s start is fixed.
+  (`disjunctive.cc:1929`). This applies even when `j`'s start is fixed.
 - **Strength** — `partial`: falsification against time-table consistency.
 - **Algorithm** — the lb jump scan run to `ub(s_j)`, linear in `s_j`'s
   domain width plus `p_j` since #1279, for every undecided task on every
@@ -925,8 +925,8 @@ Facts that hold for every rule:
   lb(l_k))`, clipped to `ub(s_j) + 1`.
 - **Fires when** — `detectable_precedences` is on (the default), `j` is present
   with `lb(l_j) > 0`, `s_j` is not fixed (or is, when the set rule is on:
-  #1275, `disjunctive.cc:2089`), and some present `k` has
-  `lb(s_j) + lb(l_j) > ub(s_k)` (`:2128`). If the set rule is
+  #1275, `disjunctive.cc:2161`), and some present `k` has
+  `lb(s_j) + lb(l_j) > ub(s_k)` (`:2200`). If the set rule is
   on and reaches further, [set-detectable-precedence-lb](#rule-set-detectable-precedence-lb)
   takes the push instead.
 - **Strength** — `partial`: detectable-precedence consistency. The probe found
@@ -997,15 +997,15 @@ Facts that hold for every rule:
   `Ω'` of the detected predecessors, when that exceeds the pairwise target.
 - **Fires when** — `detectable_precedences_set` and `detectable_precedences`
   are both on (the first is off by default, and runs inside the second's loop,
-  `disjunctive.cc:2069`), `j` is present with `lb(l_j) > 0`, and `s_j` is a
+  `disjunctive.cc:2141`), `j` is present with `lb(l_j) > 0`, and `s_j` is a
   simple variable, **fixed or not**. Only predecessors that are simple
   variables with a positive declared duration count, at that duration
-  (`:2120`). A fixed `j`'s push clips to `ub(s_j) + 1` and fails.
+  (`:2192`). A fixed `j`'s push clips to `ub(s_j) + 1` and fails.
 - **Strength** — `partial`: Vilím's detectable-precedence rule, restricted to
   the vocabulary above. At `7e1c4178` **it did not see a task whose start
   was already fixed**, so its fixpoint depended on whether time-tabling
   fixed `j` first (#1243). #1275 keeps a fixed `j` when the set rule is on
-  (`:2089`), and its `fixed` fixture checks the root refutation with
+  (`:2161`), and its `fixed` fixture checks the root refutation with
   time-tabling on and off. On `ft06 --deadline 54` the rule now takes 12,574
   recursions, where it took 53,944 at `7e1c4178`.
 - **Algorithm** — sort the detected predecessors by `est`, descending, and
@@ -1074,7 +1074,7 @@ Facts that hold for every rule:
   `edge_finding` or `not_first_not_last` since #1275). Some window `[a, b)`
   with `a` an `est` and `b` an `lct` contains present tasks with non-constant
   starts whose declared durations sum to more than `b − a`
-  (`disjunctive.cc:2687`). It takes the **smallest** such window, by task
+  (`disjunctive.cc:2835`). It takes the **smallest** such window, by task
   count. `overload_max_window` can decline it.
 - **Strength** — `partial`: overload checking (Vilím 2004) over the counted
   tasks.
@@ -1134,7 +1134,7 @@ Facts that hold for every rule:
   network is emitted by `disjunctive_overload_test`'s `sorted` and `wide`
   fixtures. `disjunctive_optional_test`'s `energy` mode has a forced
   `SortingNetwork` configuration, but the network refuses any window holding
-  an optional task (`disjunctive.cc:986`), so whether it is emitted there
+  an optional task (`disjunctive.cc:1052`), so whether it is emitted there
   depends on the seed. A presence is `{1, 1}` with probability 1/4, so a
   window can be all mandatory: at `0a5b4ec6`,
   `--seed=270` and `--seed=14` each emit the network in two of their 18
@@ -1149,14 +1149,14 @@ Facts that hold for every rule:
   default). For a window `[a, b)` with contained set Θ that is **not**
   overloaded, `j` starts inside (`est_j ≥ a`) and ends outside (`lct_j > b`),
   and `p(Θ)` plus `j`'s guaranteed overlap exceeds `b − a`
-  (`disjunctive.cc:2397`). The overlap is computed by `window_energy_bound` at
+  (`disjunctive.cc:2497`). The overlap is computed by `window_energy_bound` at
   exactly the guards the certificate will use.
 - **Strength** — `partial`: edge-finding (Carlier and Pinson 1994; Vilím 2004)
   over task-interval windows, as published, so #1249 does not apply to it.
   Its pushed task is never contained by definition, and in the fact-check's
   fixpoint model #1247's restriction costs it nothing; every remaining gap
   there is not-first / not-last's. An overloaded window is skipped
-  (`:2394`), which at `7e1c4178` left nothing at all with the overload check
+  (`:2468`), which at `7e1c4178` left nothing at all with the overload check
   off (#1244). Since #1275 `edge_finding` turns the overload check on, and
   its sweep over a superset of these tasks refutes such a window later in
   the same call, unless `overload_max_window` declines it. The `overloaded`
@@ -1223,10 +1223,10 @@ Facts that hold for every rule:
 
 - **Infers** — `s_j ≥ min_{i∈Θ} ect_i`.
 - **Fires when** — `not_first_not_last` and `not_first` are on, and the
-  published detection is off (`disjunctive.cc:2466`). `j` is not contained
-  in the window (it spans it, or has one end inside: `:2473` tests only
+  published detection is off (`disjunctive.cc:2542`). `j` is not contained
+  in the window (it spans it, or has one end inside: `:2549` tests only
   containment), and the guarded energy with the negated conclusion overfills
-  `[a, b)` (`:2496-2502`). Where `j` has one end inside and edge-finding is on,
+  `[a, b)` (`:2572-2578`). Where `j` has one end inside and edge-finding is on,
   edge-finding's push subsumes this one: the fact-check found skipping those
   candidates leaves every root unchanged with edge-finding on, but changes
   658 of 20,000 roots without it (at `7e1c4178`).
@@ -1238,7 +1238,7 @@ Facts that hold for every rule:
   window-energy argument the second costs nothing: a contained `j` has all
   of its energy in the window wherever it starts, so the window plus `j` is
   overfilled only if the window is, which is the overload check's case
-  (#1288's comment at `:2468-2472`). An overloaded window is still skipped,
+  (#1288's comment at `:2544-2548`). An overloaded window is still skipped,
   but `not_first_not_last` has turned the overload check on since #1275.
 - **Algorithm** — edge-finding's sweep, `O(n³)`.
 - **Why it is true** — if `j` started before every task in Θ had ended, the
@@ -1282,8 +1282,8 @@ Facts that hold for every rule:
 
 - **Infers** — `s_j ≥ min_{i∈Θ} ect_i`.
 - **Fires when** — `not_first_not_last`, `not_first` and
-  `not_first_not_last_published` are on (`disjunctive.cc:2558`), and
-  `p(Θ) > lct(Θ) − ect_j` (`:2618`) for some Θ of the family below and some
+  `not_first_not_last_published` are on (`disjunctive.cc:2637`), and
+  `p(Θ) > lct(Θ) − ect_j` (`:2697`) for some Θ of the family below and some
   candidate `j`. Since #1289 the family is every set `{k ≠ j : ect_k ≥ E,
   lct_k ≤ b}` over the sweep's candidates, with `E` an `ect` and `b` an `lct`
   among them: an ect floor and an lct ceiling. A `j` that meets a set's
@@ -1364,7 +1364,7 @@ Facts that hold for every rule:
 - **Infers** — contradiction.
 - **Fires when** — strict mode. A present task `z` with maximum duration 0
   and a fixed start lies strictly inside a present task `k` that has a fixed
-  start and a fixed positive duration (`disjunctive.cc:2905`).
+  start and a fixed positive duration (`disjunctive.cc:3008`).
 - **Strength** — `checker`, on fixed pairs only. A zero-length task whose start
   can lie only inside a fixed task is not pruned.
 - **Algorithm** — `O(n²)` over the fixed pairs.
@@ -1957,7 +1957,7 @@ pairwise-disjoint intervals in a window sum to at most the window.
   falls back.
 
 **Cost.** Selection sort makes `w(w−1)/2` comparators
-(`comparator_network.cc:904-1011`). Each one's muxes are `16·width` `red`s,
+(`comparator_network.cc:816-925`). Each one's muxes are `16·width` `red`s,
 and carrying the separations across it costs `O(w)` lemmas. So it is
 `Θ(w²·bits + w³)` lines, independent of the span except through the bit
 width. Everything is emitted

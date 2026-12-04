@@ -183,7 +183,7 @@ is wanted until a model asks.
   three. They are copies, not a shared helper. One difference: `Dag` guards
   the one-literal reasons on `want_reasons()`, while `Subgraph` and
   `Reachable` build them unconditionally (`subgraph.cc:118–131`,
-  `reachable.cc:226–240`). `subgraph.md` documents the rule for `Subgraph`. Shared with every graph binding:
+  `reachable.cc:229–243`). `subgraph.md` documents the rule for `Subgraph`. Shared with every graph binding:
   fzn-glasgow's `edges_from_endpoints`, and the `.scp` reader's
   `resolve_integer_list` / `resolve_variable_list`.
 - **Shares a design note:** [`connectivity-proofs.md`](../connectivity-proofs.md),

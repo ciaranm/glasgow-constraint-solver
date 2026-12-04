@@ -96,14 +96,14 @@ Four things to know before touching it.
 constructors, `In(var, vars)` and `In(var, vals)`, leave one list empty.
 
 - **Both lists empty:** unsatisfiable. `prepare()` notes it
-  (`in.cc:103–109`), the OPB row degenerates to `0 ≥ 1`, and the propagator is
-  replaced by an initial contradiction (`in.cc:148–152`).
+  (`in.cc:105–111`), the OPB row degenerates to `0 ≥ 1`, and the propagator is
+  replaced by an initial contradiction (`in.cc:172–176`).
 - **Constants among `vars`:** a `ConstantIntegerVariableID` among the variable
-  candidates is moved into `vals` in `prepare()` (`in.cc:93–98`). A variable
+  candidates is moved into `vals` in `prepare()` (`in.cc:95–100`). A variable
   whose domain happens to be a single value is not folded, because the
   `.scp` still names it and `cake_pb_cp` gives it a flag triple (see [Cake
   conformity](#cake-conformity)).
-- **Duplicate constants** are removed (`in.cc:100–101`). Duplicate *variables*
+- **Duplicate constants** are removed (`in.cc:102–103`). Duplicate *variables*
   are kept, and so are candidates that are views of `var`. See
   [Robustness](#robustness-and-limits).
 - **`var` a constant** is accepted. `In{2, {x0, x1, x2}}` over `1..4`
@@ -189,7 +189,7 @@ flag rows and the range literals are stated over that variable, which is what
 #904 made possible and #874 relied on. So a range conclusion or reason literal
 about a view names a literal that exists, and the bound lemmas and `cases`
 splits cross the flag's equality on whichever encoding each operand resolves
-to (the comment at `in.cc:168–177`). Since #1208 that includes a view that a
+to (the comment at `in.cc:199–208`). Since #1208 that includes a view that a
 row names only through its literals: a constants-only `In` over `x + 3` writes its
 at-least-one over the view's own `=` literals, `@c[_1][al1] 1
 p[0_view_of_x_plus_3][eq4] 1 p[0_view_of_x_plus_3][eq6] >= 1`, with two
@@ -252,7 +252,7 @@ for i in 0 .. k-1:
 @c[id][al1]:   Σ_{c ∈ vals} [var = c]  +  Σ_i x[id][i][eq]  ≥ 1
 ```
 
-`define_proof_model()` at `in.cc:114–144`. A constant whose `[var = c]` is
+`define_proof_model()` at `in.cc:116–146`. A constant whose `[var = c]` is
 literally false is dropped from the sum, and one that is literally true is
 folded into the degree. Both happen only when `var` is itself a constant. A
 constant outside `var`'s bounds is kept, as `cake_pb_cp` keeps it.
@@ -277,7 +277,7 @@ posted.
 
 `cake_pb_cp`'s `in` is an equality-literal grid, then its count helper
 (`cencode_count_aux`, which is also what `Count` was conformed to in #354),
-then the `al1` row. (The comment at `in.cc:123–124` calls it literally the
+then the `al1` row. (The comment at `in.cc:125–126` calls it literally the
 count helper, which overstates it: the count helper is only the middle part.)
 Our flags were conformed to it in c347b153. The seven chain cases from the
 audit (two more, for a constant `var`, are below):
@@ -351,7 +351,7 @@ Checked beyond the suite, on 120 random models (`tmp/fd-small/in/chain/rnd/`,
 
 `prepare()` folds constant candidates into `vals`, sorts and de-duplicates
 `vals`, and flags the empty case. `install_propagators()` builds `vals` once as
-an `IntervalSet` (`in.cc:164–166`). There is no initialiser.
+an `IntervalSet` (`in.cc:195–197`). There is no initialiser.
 
 ### Propagator inventory
 
@@ -391,7 +391,7 @@ A claim would be safe anyway, since the propagator machinery ignores claims
 when positions alias.
 
 **Self-disabling.** `DisableUntilBacktrack` when `var` is fixed to a value in
-`vals` (`in.cc:434–436`). The constants-only branch disables after every call
+`vals` (`in.cc:496–498`). The constants-only branch disables after every call
 whatever `var` is, since by then every value left is permitted and none can
 come back (#1161, by #1443). Before that it stayed live, at
 `O(|vals| + intervals)` per wake for nothing; see [Interval
@@ -439,7 +439,7 @@ when the variable or view is made.
   (`constraints_test_utils.hh:1391–1395`).
 - ***A repeated candidate blocks the single-support rule.*** Step 3 fires only
   when exactly one candidate intersects `dom(var)`, and the scan
-  (`in.cc:309–319`) counts positions, not variables. `In{x, {y, y}}` with
+  (`in.cc:372–381`) counts positions, not variables. `In{x, {y, y}}` with
   `x ∈ 1..2` and `y ∈ 1..10⁶` leaves `y` at all 10⁶ values, where only 1 and 2
   have support: not `bounds(Z)` (`probes/inwide.cc dupsrc`). Gecode's `member`
   removes duplicates at post (`x.unique()`).
@@ -510,7 +510,7 @@ the old widest `var` (`table_edges.cc wideS`, in the same directory).
 instead is the number of **intervals**, and there two things are not linear.
 
 1. **The propagation side.**
-   - *Constants-only step 1* (`in.cc:208–210`): `each_interval_minus` of
+   - *Constants-only step 1* (`in.cc:239–241`): `each_interval_minus` of
      `dom(var)` against the permitted set, a merge, `O(intervals(var) +
      |vals|)`.
    - *Variable step 1* erases the first 16 pieces (the permitted set's
@@ -547,39 +547,39 @@ instead is the number of **intervals**, and there two things are not linear.
        (`tmp/fd-codex-1005/small/factcheck/dropall.cc`). In `In{x, {y, z}}`
        with `x` over 30,000 even values and `y`, `z` over an interval covering
        them, `E = 2`, of which only `y`'s erase runs: it empties the copy, so
-       `z`'s is skipped (`in.cc:232–233`). `perf` puts 36% of a 1.73 s root
+       `z`'s is skipped (`in.cc:297–298`). `perf` puts 36% of a 1.73 s root
        in `erase_range`, which here is that shift (`indrop.cc`).
 
      Copying the candidates' domains, and applying the removals through the
      state layer, come on top (the state layer's scan starts at a binary
      search on a set of eight or more intervals since #1160).
    - *Step 1 stops early*: it stops copying candidates once nothing is left
-     unsupported (`in.cc:232–233`).
+     unsupported (`in.cc:297–298`).
    - *Step 2* uses `State::domains_intersect` per candidate
-     (`in.cc:310–319`), a merge that stops at the first common value. But
-     `const_supports` (`in.cc:322`) is an `any_of` over every constant calling
+     (`in.cc:372–381`), a merge that stops at the first common value. But
+     `const_supports` (`in.cc:385`) is an `any_of` over every constant calling
      `in_domain`, whose `contains` scans `dom(var)`'s intervals from the front:
      `O(|vals| · intervals(var))` per call at worst. Since #1162 it is asked
      only when exactly one candidate supports, which is when step 3 needs it;
      until #1161 it also ran in the constants-only branch, where nothing used
      it.
-   - *Step 3* (`in.cc:403`) is `each_interval_minus` of the candidate against
+   - *Step 3* (`in.cc:464`) is `each_interval_minus` of the candidate against
      `dom(var)`.
    - There is no `each_value`, `for_each_value` or value loop anywhere in
      `in.cc`.
 2. **The reason side.**
    - Step 1: one literal per candidate per run, `not_in_range(V, lo, hi)`,
-     guarded on `want_reasons()` (`in.cc:240–247`).
+     guarded on `want_reasons()` (`in.cc:308–313`).
    - Step 3: a `generic_reason(var)`, which is per run of `dom(var)`, plus one
      `not_in_range` per other candidate per interval of `dom(var)`, guarded
-     (`in.cc:353–364`).
+     (`in.cc:416–427`).
    - Finding the runs is a walk over intervals in both cases, never over
      values (#874 fixed the per-value spelling of step 3's reason and
      scaffolding).
 3. **The proof side.** Every line is per run or per interval. The form is
    picked by a **width test**: a run of one value takes the `≠` path, since
    `not_in_range` would canonicalise to the same literal and its lemmas would
-   be pure cost (`in.cc:276–281`); anything wider takes the range form. It is
+   be pure cost (`in.cc:342–347`); anything wider takes the range form. It is
    never picked by the kind of a variable.
 4. **The audit lane.** Three rows, all `Clean`:
    - `In`: one variable over the wide range against `{1, 2, 3}`;
@@ -708,7 +708,7 @@ Facts shared by every rule:
   covers three derivations, and a reconstructor tells them apart from the
   baseline context, not from the hint.
 - **The justifications read no `state`** except one. Rule 4's and rule 5's
-  scaffolding asks `state.has_single_value(var)` (`in.cc:376`) to skip the
+  scaffolding asks `state.has_single_value(var)` (`in.cc:439`) to skip the
   per-interval lines, which are redundant when `var` is fixed: the reason's
   `var = w` then gives `¬sel_j` directly. The reason is built from the same
   call's state, so the two agree. It is still a read of `state` inside a
@@ -723,7 +723,7 @@ Facts shared by every rule:
 - **Strength** — `GAC`. It is a unary constraint, and this is its domain
   intersection.
 - **Algorithm** — `each_interval_minus` of `dom(var)` against `vals`, one merge,
-  `O(intervals(var) + |vals|)`; one conclusion per run (`in.cc:188–211`).
+  `O(intervals(var) + |vals|)`; one conclusion per run (`in.cc:219–248`).
 - **Why it is true** — no value in the run is permitted, and there is no
   variable candidate.
 - **Proof technique** — `RUP`. Under `var ∈ [lo, hi]` the order literals
@@ -767,7 +767,7 @@ Facts shared by every rule:
     [Robustness](#robustness-and-limits).
 - **Algorithm** — the union of `vals` and every candidate's domain, erased from
   a copy of `dom(var)`, then one conclusion per remaining run
-  (`in.cc:228–274`). `O((I₀ + E)²)` for the union as written, scans and
+  (`in.cc:284–340`). `O((I₀ + E)²)` for the union as written, scans and
   vector shifts together, with `E` the permitted set's intervals plus the
   candidates' and `I₀` the intervals of `dom(var)`; see [Interval
   efficiency](#interval-efficiency).
@@ -830,7 +830,7 @@ Facts shared by every rule:
   supports.
 - **Fires when** — as rule 2, for a width-one run.
 - **Strength** — as rule 2.
-- **Algorithm** — as rule 2; a width test picks the form (`in.cc:276–300`).
+- **Algorithm** — as rule 2; a width test picks the form (`in.cc:342–362`).
 - **Why it is true** — as rule 2, for a single value.
 - **Proof technique** — `cases` (`JustifyUsingCases`): one line deriving
   `var ≠ v` under the reason, split on the selectors.
@@ -857,7 +857,7 @@ Facts shared by every rule:
 - **Strength** — `GAC` on distinct variables, with rules 2, 3 and 5; see rule 2.
   Gecode's `member` has no counterpart: see [Prior art](#prior-art).
 - **Algorithm** — `each_interval_minus` of `dom(V)` against `dom(var)`
-  (`in.cc:403–421`).
+  (`in.cc:464–483`).
 - **Why it is true** — every other source is unavailable. No constant is in
   `dom(var)`, and every other candidate misses `dom(var)`. So the constraint
   forces `var = V`, and `V` cannot take a value `var` does not have.
@@ -915,7 +915,7 @@ Facts shared by every rule:
   same condition as rule 4.
 - **Fires when** — as rule 4.
 - **Strength** — as rule 4.
-- **Algorithm** — as rule 4 (`in.cc:423–428`).
+- **Algorithm** — as rule 4 (`in.cc:485–490`).
 - **Why it is true** — as rule 4.
 - **Proof technique** — `RUP sequence` and `cases`: the same ruling-out of the
   other selectors as rule 4, then the conclusion by RUP. Once `sel_V` is forced,

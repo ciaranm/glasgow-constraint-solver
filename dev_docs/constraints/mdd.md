@@ -334,7 +334,7 @@ an enumeration and a write, read, write round trip.
   inference has to keep the lemmas above it.
 - **Per removed value:** a RUP line at `Off`, an `a` line at `Definitions`,
   `Links` and `Inferences`, and nothing at `Backtracking`, where
-  `ProofLogger::infer` returns before writing (`proof_logger.cc:537`), so a
+  `ProofLogger::infer` returns before writing (`proof_logger.cc:597`), so a
   `Backtracking` proof holds only the backtracks and the solution lines.
   Above `Off` the family writes nothing else: no chains, no lemmas.
 - **Deleted:** the lemmas and the inferences of a level, by `del range` on
@@ -613,7 +613,7 @@ offset is refused outside the same range (#1214).
    passed a materialised `ReasonLiterals` and had the same copy, which cost
    only with proofs off, since with proofs on its default short reason is one
    flag; #1445 ended that copy too, converting the reason to one `Reason` at
-   the call's first pruning (`regular_legacy.cc:428-429`; see
+   the call's first pruning (`regular_legacy.cc:421-422`; see
    [`regular.md`](regular.md), the reason side).
 3. **The proof side.** Per value throughout, with no width gate: one RUP per
    removed value; one backward chain per node and value; and in the OPB one row
@@ -763,7 +763,7 @@ support (#1352); `MDD`'s finds the one target by `find_transition`
   efficiency](#interval-efficiency)).
 - **Assertion** — `vars[i] ≠ v ∨ ¬reason`, at `Definitions`, `Links` and
   `Inferences`; at `Backtracking` nothing is written for a removal
-  (`proof_logger.cc:537`). There is no explicit contradiction:
+  (`proof_logger.cc:597`). There is no explicit contradiction:
   a conflict is a variable's last value being removed, in the same shape, and
   the backtrack closes it. When no accepting node is reachable, the first
   variable loses all its values and the loop stops at the wipeout; the other
@@ -1066,7 +1066,7 @@ not justify, and VeriPB rejected it (#1329).
    writes the rows the contradiction is RUP against, and install the
    contradiction from `install_propagators` with
    `Propagators::install_initial_contradiction`, as `all_different.cc:68–74`,
-   `element.cc:191–194`, `In` and `Table` do; return `false` only when 0 is
+   `element.cc:220–225`, `In` and `Table` do; return `false` only when 0 is
    accepting. The fact-check built both placements: the empty accepting list
    then gives no solution, `VERIFIED UNSATISFIABLE` at `Off` and accepted at
    `Definitions`, `Links` and `Inferences`; and, in the constructor, every

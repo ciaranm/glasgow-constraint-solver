@@ -19,7 +19,7 @@ with the fix at `0a5b4ec6`.
 
 | Issue | Fixed by | What changed here |
 |---|---|---|
-| #1153, `AllEqual` disabled itself when `vars[0]` was single-valued after a call | #1180 | the pass disables only when the entry bounds meet, `lo == hi` (`all_equal.cc:239–247`), the fix this document proposed; the class comment now says "stronger per call" and "At its fixpoint it is GAC on distinct variables" (`all_equal.hh:14–22`); `all_equal_test` gains `run_disable_test` and `run_search_holes_test`, and MiniZinc the `minizinc-allequal-search-holes` lane. The summary loses its bullet on the bug; [Cake conformity](#cake-conformity), the [propagator inventory](#propagator-inventory) and its self-disabling paragraph, [Robustness and limits](#robustness-and-limits), rule 1's **Strength**, [Tests](#tests), [Proof-logging gaps](#proof-logging-gaps), [Known limitations](#known-limitations) (the bug's record kept there as history) and [Next steps](#next-steps) items 1 and 4 follow |
+| #1153, `AllEqual` disabled itself when `vars[0]` was single-valued after a call | #1180 | the pass disables only when the entry bounds meet, `lo == hi` (`all_equal.cc:238–246`), the fix this document proposed; the class comment now says "stronger per call" and "At its fixpoint it is GAC on distinct variables" (`all_equal.hh:14–22`); `all_equal_test` gains `run_disable_test` and `run_search_holes_test`, and MiniZinc the `minizinc-allequal-search-holes` lane. The summary loses its bullet on the bug; [Cake conformity](#cake-conformity), the [propagator inventory](#propagator-inventory) and its self-disabling paragraph, [Robustness and limits](#robustness-and-limits), rule 1's **Strength**, [Tests](#tests), [Proof-logging gaps](#proof-logging-gaps), [Known limitations](#known-limitations) (the bug's record kept there as history) and [Next steps](#next-steps) items 1 and 4 follow |
 
 #1154's behaviour is unchanged: `{x, x + 1}` still takes W/2 calls to fail.
 
@@ -157,7 +157,7 @@ justifies a class is open
   `bool2int`. Nothing in the solver posts an `AllEqual` of its own.
 - **Child constraints:** none.
 - **Shares code:** `case_variables_across_equality`
-  (`innards/justify_not_in_range.hh:77`), which `equals`, `in` and `min_max`
+  (`innards/justify_not_in_range.hh:76`), which `equals`, `in` and `min_max`
   also call. It names the two bound atoms [rule 4](#rule-range-removal)'s
   `cases` line splits on. A change to it is a change to all four families.
 - **Presolvers:** none reads it. Its rows are difference constraints with a
@@ -253,10 +253,10 @@ its own changes wake it. That is 1.38 to 1.45 of its calls per search node
 on the benchmark below.
 
 **Self-disabling.** The pass ends with
-`if (lo == hi) return DisableUntilBacktrack` (`all_equal.cc:246`). `lo` and
+`if (lo == hi) return DisableUntilBacktrack` (`all_equal.cc:245`). `lo` and
 `hi` are the bounds taken at entry, so the bounds pass has just pinned every
 position to `lo`, or contradicted, whatever the aliasing. The comment
-(`all_equal.cc:239–245`) says why the old test was wrong. Until #1180 the pass
+(`all_equal.cc:238–244`) says why the old test was wrong. Until #1180 the pass
 tested `state.has_single_value(vars[0])` after both passes, but either pass
 can fix `vars[0]` part-way through while another position is left unequal to
 it, and the constraint was then switched off with its variables unequal
@@ -387,7 +387,7 @@ per-value iterators.
      `in_domain`, also 5,150, 20,300 and 80,600 iterations
      (`tmp/fd-codex-1005/small/probes/cmpcount.cc`: verbatim copies of the
      helpers, counting only the scans of `A`). The real one-value loop
-     (`all_equal.cc:180–184`) does not skip the variable being pruned, so with
+     (`all_equal.cc:179–183`) does not skip the variable being pruned, so with
      `vars = {B, A}` it also scans `B`'s live domain first, which gains a hole
      per removal: about double those counts. The whole root call grows the same
      way: on the two-value-run shape the family's own propagation time is 29,

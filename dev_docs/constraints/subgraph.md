@@ -172,11 +172,11 @@ wanted.
   overrides all three, so those calls never happen.
 - **Child constraints:** none.
 - **Shares code:** none. **It shares an encoding, by copy.**
-  `ReachableBase::define_proof_model` (`reachable.cc:137–145`) and
+  `ReachableBase::define_proof_model` (`reachable.cc:140–148`) and
   `Dag::define_proof_model` (`dag.cc:189–197`) write the same two rows per edge,
   with the same labels `sgf<e>` and `sgt<e>`, under their own constraint IDs, and
   both propagators run the same two rules with the same one-literal reasons,
-  under `hints::Reachable` and `hints::Dag` (`reachable.cc:224–240`,
+  under `hints::Reachable` and `hints::Dag` (`reachable.cc:227–243`,
   `dag.cc:285–309`). `Tree`, `DTree`, `Path` and `DPath` get them through their
   `Reachable` child. `Dag`'s copy guards its reasons on `want_reasons()` and has
   a mutation lane on them; this class's does neither. Those copies are

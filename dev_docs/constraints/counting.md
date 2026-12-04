@@ -56,7 +56,7 @@ them at `0a5b4ec6`.
 | #1191, `GlobalCardinality` with a variable and a view of it in the array, or a count among the variables (the magic sequence, which MiniZinc reaches): the Hall justifications ran, and their lazy reasons were materialised, after their own push | #1196 (2026-10-02) | the seven pushing Hall and flow sites go through `infer_hall_before_push` (`global_cardinality/justify.hh:43`), a one-literal `infer_all` with a reason built before the push: [Proof-time state](#proof-time-state), the reasons table under [Interval efficiency](#interval-efficiency), the Reason fields of rules 20–30, [Tests](#tests), [Next steps](#next-steps) item 7 |
 | #1197, a count that is a view of an array variable, with another view of it in the array | #1199 (2026-10-02) | it registered view counts before writing any row; #1208 removed that loop again as redundant, so nothing of #1199's code is left at `0a5b4ec6` but its tests ([Tests](#tests)) |
 | #1200, a view position registered by a constraint posted later: the rows and the proof spelled it differently (`GlobalCardinality` and `Among`, and `BinPacking` outside this family) | #1208 (2026-10-03) | a view is registered as soon as any model row names it, literal or integer term; a view first seen during proof logging still never is (`dev_docs/view-proof-logging.md`): [Variable kinds and views](#variable-kinds-and-views), [Tests](#tests) |
-| #1201, `Count` with `how_many` the value of interest, or either among the positions: the justifications ran after their own push | #1205 (2026-10-03) | the five explicit pushing sites go through `infer_before_push_or_stop` (`count.cc:61`), a one-literal `infer_all` when a proof is being written: [Semantics](#semantics), [Self-disabling](#propagator-inventory), [Proof-time state](#proof-time-state), [Robustness and limits](#robustness-and-limits), [Tests](#tests), [Next steps](#next-steps) item 7 |
+| #1201, `Count` with `how_many` the value of interest, or either among the positions: the justifications ran after their own push | #1205 (2026-10-03) | the five explicit pushing sites go through `infer_before_push_or_stop` (`count.cc:67`), a one-literal `infer_all` when a proof is being written: [Semantics](#semantics), [Self-disabling](#propagator-inventory), [Proof-time state](#proof-time-state), [Robustness and limits](#robustness-and-limits), [Tests](#tests), [Next steps](#next-steps) item 7 |
 
 The third of the "three things to know" below now summarises the five bugs,
 and [Proof-logging gaps](#proof-logging-gaps) lists them. No rule, family
@@ -74,10 +74,10 @@ recorded under [Semantics](#semantics) and otherwise not re-audited here.
   justification's steps are emitted before any literal of the inference is
   applied. That holds only for `infer_all`. The single-literal `infer` pushes
   first and justifies after, at `347e2f8c` as now (the `Literal` overload,
-  `inference_tracker.hh:256` at both), and #1191 and #1201 were that path.
+  `inference_tracker.hh:256` at `347e2f8c`, `:278` now), and #1191 and #1201 were that path.
   `dev_docs/constraints.md:568` now states the rule for both paths.
 - The same paragraph said every explicit rule of `Among` reads the state.
-  Rules 10 and 12 do not (`among.cc:205-215`, `:319-350`).
+  Rules 10 and 12 do not (`among.cc:218-228`, `:332-363`).
 - The reasons table under [Interval efficiency](#interval-efficiency), and
   rule 1, called `Count`'s and `NValue`'s `generic_reason` lazy. With a proof
   being written it is materialised before each push (`snapshot_reason`,
@@ -310,12 +310,12 @@ only when a Hall or flow justification involved the constant:
 
 **Since #1187, both arms leave constants out of those `pol`s altogether**
 (`global_cardinality/justify.cc:55`, `:96`; `bounds_global_cardinality.cc:247`,
-`:320`, `:347`, `:409`). A constant adds a fixed 0 or 1 to each count row, which
+`:320`, `:347`, `:403`). A constant adds a fixed 0 or 1 to each count row, which
 our OPB folds into the right-hand side, so it has no term for an at-least-one or
 at-most-one to cancel. `confined_count` and `potential_count` still count it.
 And GCC now passes `recover_am1` negated atoms `x ≠ v` (`justify.cc:102`;
-`bounds_global_cardinality.cc:351`, `:415`), the one convention the helper's
-header documents (`innards/recover_am1.hh:17-35`). `Among` already left
+`bounds_global_cardinality.cc:347`, `:407`), the one convention the helper's
+header documents (`innards/recover_am1.hh:12-15`). `Among` already left
 constants out of its at-least-ones and passed negated atoms, which make its
 root at-most-ones over a constant sound; `Count` and `NValue` call neither. At
 the audit, the family's tests put constants only in rows where every variable
@@ -554,8 +554,8 @@ never saw #1026.
   each variable still has. That is safe only if they run before their own push,
   or if the push moves nothing they read (`dev_docs/constraints.md:568`).
   `infer_all` emits the steps before it applies any literal; the single-literal
-  methods push first and justify after (`inference_tracker.hh:256` for a
-  `Literal`; `:279` for a variable condition and `:540` for
+  methods push first and justify after (`inference_tracker.hh:278` for a
+  `Literal`; `:301` for a variable condition and `:603` for
   `infer_not_in_range`, which are what `Among`'s three sites use). At every
   assertion level but `Off` no steps are emitted, so none of this arises
   there.
@@ -569,7 +569,7 @@ never saw #1026.
     then read, when the array held a variable and a view of it or a count was
     one of the variables, and VeriPB rejected the proof (#1191).
   - **`Count`**: since #1205, with a logger, the five explicit pushing sites
-    (rules 1, 3, 5, 6, 7) go through `infer_before_push_or_stop` (`count.cc:61`),
+    (rules 1, 3, 5, 6, 7) go through `infer_before_push_or_stop` (`count.cc:67`),
     a one-literal `infer_all`; rule 8 has been an `infer_all` since #996 added
     it. Without a logger they take the non-throwing `_or_stop` calls as before.
     The reason is still the whole-scope `generic_reason`, which is materialised
@@ -578,8 +578,8 @@ never saw #1026.
     position or `y` that the justification then read, when `n` was `y` or
     either was among the positions, and VeriPB rejected the proof (#1201).
   - **`Among`**'s explicit pushes are single-literal for rules 10 and 12
-    (`among.cc:234`, `:369`). Rule 11 is an `infer_all` (`:291`), and since
-    #1365 so is rule 9 when a proof is being written (`:219`). Rules 10 and 12
+    (`among.cc:229`, `:364`). Rule 11 is an `infer_all` (`:286`), and since
+    #1365 so is rule 9 when a proof is being written (`:214`). Rules 10 and 12
     read no state in their justifications, only the root at-most-ones and what
     the partition captured before the push. Rule 9's justification names, per
     must-match variable, the values of `S` it still has, so its push of `n`'s

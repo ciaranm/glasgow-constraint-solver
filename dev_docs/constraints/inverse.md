@@ -64,7 +64,7 @@ under [Robustness and limits](#robustness-and-limits)). In CMake,
 
 | Issue | Fixed by | What changed here |
 |---|---|---|
-| #1046: `GlobalCardinality` passed `recover_am1` positive atoms, and over a constant its #171 short cut wrote a `0 ≥ 1` VeriPB rejected; its capacity side also aborted on a constant | #1187 (64890e5f) | `recover_am1`'s header now documents one convention, negated atoms `x ≠ v` (`innards/recover_am1.hh:17-35`), and both remaining callers, `Among` and `GlobalCardinality`, use it; GCC also leaves constants out of those at-most-ones. The paragraph on [the polarity of `recover_am1`'s atoms](#rule-hall-set-deletion), [Next steps](#next-steps) item 1, and [Developer commentary](#developer-commentary) |
+| #1046: `GlobalCardinality` passed `recover_am1` positive atoms, and over a constant its #171 short cut wrote a `0 ≥ 1` VeriPB rejected; its capacity side also aborted on a constant | #1187 (64890e5f) | `recover_am1`'s header now documents one convention, negated atoms `x ≠ v` (`innards/recover_am1.hh:12-15`), and both remaining callers, `Among` and `GlobalCardinality`, use it; GCC also leaves constants out of those at-most-ones. The paragraph on [the polarity of `recover_am1`'s atoms](#rule-hall-set-deletion), [Next steps](#next-steps) item 1, and [Developer commentary](#developer-commentary) |
 
 **What was measured again.** Nothing of the figures. `Inverse` does not call
 `recover_am1`, and #1187 changed no code it runs. The one check run at
@@ -742,7 +742,7 @@ VeriPB rejected (#1046, found by this audit). #1089 moved `Inverse` off
 which one the shortcut needs. **#1187 fixed #1046** (merged 2026-10-02):
 `GlobalCardinality` now passes negated atoms too, and leaves constants out of
 its at-most-ones altogether. The header now documents the negated convention
-only, as the one every caller uses (`innards/recover_am1.hh:17-35`), so
+only, as the one every caller uses (`innards/recover_am1.hh:12-15`), so
 `recover_am1` no longer has two conventions in use.
 
 ### Rule: hall-violator

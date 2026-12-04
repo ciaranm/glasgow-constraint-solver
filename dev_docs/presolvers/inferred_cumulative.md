@@ -29,7 +29,7 @@ fourth's three items. This pass brings the text into line with them at
 
 | Issue | Fixed by | What changed here |
 |---|---|---|
-| #1254, a recovered donor row cost about 7,200 lines under start-checkpoint | #1290, **by a chain step**, neither of the routes next step 1 listed | a capacity row is recovered from the row before it by a quadratic step, with the cubic scan as the fallback beyond about as many points as there are candidates (`checkpoint_recovery.cc:858–884`). The `pack001` certificate goes from 568,680 lines and 35.5 s of checking to 155,277 and 0.64 s. The five things to know, [Proof-time state](#proof-time-state), [makespan-bound](#rewrite-makespan-bound)'s proof size, [Tests](#tests), [Benchmarks](#benchmarks-and-examples), [Proof performance](#proof-performance), [Known limitations](#known-limitations), next step 1 |
+| #1254, a recovered donor row cost about 7,200 lines under start-checkpoint | #1290, **by a chain step**, neither of the routes next step 1 listed | a capacity row is recovered from the row before it by a quadratic step, with the cubic scan as the fallback beyond about as many points as there are candidates (`checkpoint_recovery.cc:856–884`). The `pack001` certificate goes from 568,680 lines and 35.5 s of checking to 155,277 and 0.64 s. The five things to know, [Proof-time state](#proof-time-state), [makespan-bound](#rewrite-makespan-bound)'s proof size, [Tests](#tests), [Benchmarks](#benchmarks-and-examples), [Proof performance](#proof-performance), [Known limitations](#known-limitations), next step 1 |
 | #1255, the lifting programme's cost, items 1 and 3 | #1277 (compare frontier states by index), #1291 (merge the frontier half against half); **item 2, a state budget that counts comparisons, was not taken**, and #1408, which shares a cover's lifting programmes, closed the issue | `J120_59_6`'s pass goes from 57 s to 11.8 s serially; `J120_19_1`'s is 33.0 s serially, where at `7e1c4178` it took 3 to 4 minutes in runs partly beside other jobs. The five things to know, [Initialisation](#initialisation-and-global-data), [CPU performance](#cpu-performance), the PSPLib table under [Benchmarks](#benchmarks-and-examples), [Known limitations](#known-limitations), next step 2 |
 | #1256, an `Important` note on almost every default run | #1274 | a drop by the output budget **at its default** is a `General` note only; an output budget the caller moved off its default still raises `Important`; a drop by the state budget raises it at any value. [Options](#options), [Evidence that it fired](#evidence-that-it-fired), [Known limitations](#known-limitations), next step 6 |
 | #1257, detection losses with no note | #1282 | `General` notes for posted members with no makespan link row, for members whose length is not a constant (one-value variables included), and for tasks split across donors by their length variables; two stats, `split_by_disagreeing_length` and `makespan_bounds_not_improving`, and a summary clause when the makespan argument certified nothing better than the makespan had. The one-value length is still left out of the makespan rule, which #1282 left to `cumulative.md`. [Variable kinds](#variable-kinds-and-views), [Relation to other families](#relation-to-other-families), [makespan-bound](#rewrite-makespan-bound), [Detection](#detection-and-its-failure-modes), [Evidence that it fired](#evidence-that-it-fired), [Known limitations](#known-limitations), next step 5 |
@@ -391,13 +391,13 @@ something cites (or that starts a stretch between window edges, at install):
     quadratic in the candidates, chaining up from the nearest point below
     `t`, at most one more than the number of candidates down, that is
     already recovered, or that is empty when the donor's capacity is a
-    non-negative constant (a chain base; `checkpoint_recovery.cc:854–855`,
-    `:868–872`). Otherwise the row comes from the cubic scan, which was the
+    non-negative constant (a chain base; `checkpoint_recovery.cc:853–854`,
+    `:867–871`). Otherwise the row comes from the cubic scan, which was the
     only way at `7e1c4178`, and a chain step that declines (a window-opening
-    task with no boundary pin) falls back to the scan too (`:876–883`). A
+    task with no boundary pin) falls back to the scan too (`:877–883`). A
     donor with a plain-variable capacity, which this presolver accepts,
     therefore starts from the scan. Every row a
-    chain passes through is cached (`checkpoint_recovery.cc:858–884`).
+    chain passes through is cached (`checkpoint_recovery.cc:856–884`).
   - **Where it is written.** `checkpoint_recovery.cc` emits every line at
     `ProofLevel::Top`, so the recovered rows and the flags they introduce
     survive.

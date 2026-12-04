@@ -111,7 +111,7 @@ shape and the signs of the coefficients (`check_knapsack_arguments`,
 coefficient lies in `±(2⁶⁰ − 1)` (`innards::require_bounded`, `:89`, `:96`),
 throwing `IntegerOverflow` for that; `prepare()` checks the items' and totals'
 lower bounds (`knapsack.cc:632`, `:636`). `Upfront` also repeats every check in
-`knapsack_upfront_prepare` (`knapsack_upfront.cc:859–885`). The
+`knapsack_upfront_prepare` (`knapsack_upfront.cc:862–888`). The
 two-total constructor is `Knapsack({weights, profits}, vars, {weight,
 profit})`.
 
@@ -122,17 +122,17 @@ profit})`.
   malformed `.scp` is refused as the reader posts it, as `cake_pb_cp` refuses
   it. The checks on the initial domains stay in `prepare()`. Until then
   `Upfront` required each row to have exactly `n` entries
-  (`knapsack_upfront.cc:870–871`), and `PerCall` did not check: a longer
+  (`knapsack_upfront.cc:871–873`), and `PerCall` did not check: a longer
   row's extra coefficients were silently ignored, and a shorter row threw
   `std::out_of_range` from an `.at()` read that nothing catches
-  (`knapsack.cc:638`, in `define_proof_model`, with proofs on; `:140`, in the
+  (`knapsack.cc:652`, in `define_proof_model`, with proofs on; `:140`, in the
   propagator, with proofs off)
   (`robust/rowlen.cc`: `{{1, 2, 4}}` over two items enumerates the four
   assignments of `x₀ + 2x₁`). The `.scp` reader passes rows through unchecked,
   so a malformed `.scp` reaches this; `cake_pb_cp` refuses the same file with
   `@BAD_INPUT`. `Upfront`'s check was skipped in one corner: with proofs
   off and partial sums that do not fit, `prepare()` fell back to the
-  `PerCall` path (`knapsack.cc:595–599`) before it ran.
+  `PerCall` path (`knapsack.cc:624–628`) before it ran.
 - **No items** (`n = 0`, rows of length 0): every total must be `0`. Tested
   (#254).
 - **One item, all items fixed, all items at 0:** tested.
@@ -278,7 +278,7 @@ status and solution set together.
   `Integer` (nine 0/1 items of weight `max_bounded_value()` suffice; eight
   fit) and no proof
   is being written, `prepare()` falls back to `PerCall`
-  (`knapsack.cc:595–599`, `knapsack_upfront_partial_sums_fit`), since a proof
+  (`knapsack.cc:624–628`, `knapsack_upfront_partial_sums_fit`), since a proof
   strategy must not change the answer; with a proof it throws
   `IntegerOverflow`, as `knapsack_upfront_test` pins.
 
@@ -365,7 +365,7 @@ For each row `x`:
 ```
 
 written by `model.add_labelled_constraint(…, sum == totals[x])`
-(`knapsack.cc:644–646`; `knapsack_upfront.cc:933–934`, identical). It is
+(`knapsack.cc:658–660`; `knapsack_upfront.cc:937–938`, identical). It is
 **definitional**: nothing but the equalities. Neither strategy adds anything to
 the OPB; every flag lives in the proof. (A view item or total brings the
 shared view rows described under Size below, some written alongside these
@@ -489,7 +489,7 @@ neither the solver nor cake writes. Both corrected by #1396.
 
 - **`PerCall`, at the root:** nothing. **During search**, each call writes its
   whole diagram at `ProofLevel::Temporary` and forgets it at the end of the
-  call (`knapsack.cc:561–576`): per layer, per row and per distinct partial-sum
+  call (`knapsack.cc:589–604`): per layer, per row and per distinct partial-sum
   value, two flags `s<L>x<x>ge<w>` and `s<L>x<x>le<w>`, reifying that the sum
   of the first `L + 1` **unfixed** items is at least or at most `w`; per state,
   one flag `s<L>x_<w₀>_<w₁>…`, reifying the conjunction of its `2k` coordinate
@@ -497,7 +497,7 @@ neither the solver nor cake writes. Both corrected by #1396.
   under the reason. Layer numbers count unfixed items only, so the same name
   means a different prefix at another node; the tracker's `f[<id>]` keeps the
   flags apart. Nothing a later step needs is deleted.
-- **`Upfront`, at the root** (the initialiser, `knapsack_upfront.cc:964–968`,
+- **`Upfront`, at the root** (the initialiser, `knapsack_upfront.cc:968–972`,
   only at `AssertionLevel::Off`): for every state of the static diagram and
   every phantom, flags `kpup_<i>_<x>_<w>`, `kpdn_<i>_<x>_<w>` (shared by the
   states of layer `i` with coordinate `w`) and `kpat_<i>_<w…>` or
@@ -525,9 +525,9 @@ neither the solver nor cake writes. Both corrected by #1396.
 - **A failure strands the call's temporary lines.** Both strategies take
   `t = temporary_proof_level()` on entry and call `forget_proof_level(t)` on
   the way out, but an `infer` that fails, or `contradiction()`, unwinds past
-  the forget (`knapsack.cc:441`, `:575–576`; `knapsack_upfront.cc:753–755`,
-  `:832–833`). Not unsound: the lines are swept by the next forget of that
-  level. It breaks the rule `inference_tracker.hh:700–715` states, that the
+  the forget (`knapsack.cc:471`, `:603–604`; `knapsack_upfront.cc:753–755`,
+  `:836–837`). Not unsound: the lines are swept by the next forget of that
+  level. It breaks the rule `inference_tracker.hh:782–794` states, that the
   code which opens a temporary level closes it, and leaves a failing call's
   diagram live until then, which costs checking time (by code reading; not
   measured; [Next steps](#next-steps)).
@@ -677,10 +677,10 @@ costs anything.
      DP's edges. A genuine per-value support scan, with no interval structure
      to exploit; its cost is the item's width times the layer's states.
    - *Unsupported-value scans, per value of the item* (`knapsack.cc:358`,
-     `:520`; `knapsack_upfront.cc:676`, `:826`): one pass each, bounded by the
+     `:548`; `knapsack_upfront.cc:676`, `:830`): one pass each, bounded by the
      forward pass.
    - *The interior-value pass, per value of each total, with a scan of the
-     terminal states for each value inside the new bounds* (`knapsack.cc:458–463`,
+     terminal states for each value inside the new bounds* (`knapsack.cc:488–493`,
      `knapsack_upfront.cc:772–775`): it walks every value of `totals[x]`'s
      domain and runs `none_of` over every terminal state for those in
      `[lo, hi]` (`PerCall`) or `(lo, hi]` (`Upfront`, whose test is `v > lo`),
@@ -706,7 +706,7 @@ costs anything.
    reason over the items. `Upfront` passes the reason lazily to the tracker.
    **`PerCall` materialises it eagerly** (`eager_reason` at 28 sites: 27 of the
    `generic_reason(reason_variables)` call #1070 counts, and rule 2's at
-   `knapsack.cc:555`), and
+   `knapsack.cc:583`), and
    not only for proof lines: rule 2 builds it `k` times on every call, and
    every pruning builds it again, with proofs off (3.1% of the 18-item
    enumeration's cycles, in `materialise_generic`). It also always names the
@@ -822,7 +822,7 @@ assertions are 62 to 72% of all the proof's assertions under either strategy
 - **Infers** — `totals[x] = Σ_i coefficients[x][i] · value(vars[i])`, for each
   row.
 - **Fires when** — `PerCall` only, on a call where every item is fixed
-  (`knapsack.cc:544–552`).
+  (`knapsack.cc:572–580`).
 - **Strength** — `partial`: a fixed total, which rule 5 would also give.
 - **Algorithm** — the committed sums, `O(nk)`.
 - **Why it is true** — the row is an equality and every term on its left is
@@ -850,7 +850,7 @@ assertions are 62 to 72% of all the proof's assertions under either strategy
 
 - **Infers** — `totals[x] ≥ committed_x`, the fixed items' contribution.
 - **Fires when** — `PerCall` only, on every call, before the DP, whenever it
-  tightens (`knapsack.cc:554–555`).
+  tightens (`knapsack.cc:582–583`).
 - **Strength** — `partial`: subsumed by rule 5's lower bound, which the same
   call infers next.
 - **Algorithm** — `O(nk)`.
@@ -925,7 +925,7 @@ assertions are 62 to 72% of all the proof's assertions under either strategy
 
 - **Infers** — a contradiction.
 - **Fires when** — after the terminal filters (rule 5's lower bounds and rule
-  6's holes), no terminal state is left (`knapsack.cc:434–442`;
+  6's holes), no terminal state is left (`knapsack.cc:464–472`;
   `knapsack_upfront.cc:750–756`).
 - **Strength** — `partial`: it detects that no terminal state survives; if it
   fires the constraint has no solution in the current domains. Not every failure
@@ -963,8 +963,8 @@ assertions are 62 to 72% of all the proof's assertions under either strategy
 
 - **Infers** — `totals[x] ≥ committed_x + min_w w[x]` and `totals[x] ≤
   committed_x + max_w w[x]`, over the surviving terminal states `w`, for every
-  row, in one `infer_all` with rule 6 (`knapsack.cc:444–490`;
-  `knapsack_upfront.cc:758–796`; `committed` is 0 under `Upfront`).
+  row, in one `infer_all` with rule 6 (`knapsack.cc:474–518`;
+  `knapsack_upfront.cc:762–800`; `committed` is 0 under `Upfront`).
 - **Fires when** — the terminal set is non-empty and some bound moves.
 - **Strength** — `bounds(D)` on the totals alone: each new bound is the
   coordinate of a surviving terminal state, which is a support in the current
@@ -1046,7 +1046,7 @@ assertions are 62 to 72% of all the proof's assertions under either strategy
 - **Infers** — `vars[i] ≠ v`.
 - **Fires when** — in the backward pass after the `infer_all`, when no edge
   labelled `v` into item `i + 1`'s layer reaches a state that can still reach a
-  surviving terminal (`knapsack.cc:492–525`; `knapsack_upfront.cc:798–830`).
+  surviving terminal (`knapsack.cc:520–553`; `knapsack_upfront.cc:802–834`).
 - **Strength** — `partial` alone: the backward half of GAC on the items,
   removing values whose every edge leads to no surviving terminal. With rule 3,
   `GAC` on the items, on distinct variables, and on the decomposition with a

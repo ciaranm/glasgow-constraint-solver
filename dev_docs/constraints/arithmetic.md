@@ -151,7 +151,7 @@ Degenerate shapes, per class:
   consistency was asked for (`power.hh:22`). It has no size budget (#845).
 - **A constant zero divisor.** `Divide` and `Modulus` write a trivially false
   row and an initial contradiction, with a stats note
-  (the row at `divide_modulus.cc:1086-1089`, the initialiser at `:1193-1201`, #722). A view whose underlying variable is
+  (the row at `divide_modulus.cc:1307-1310`, the initialiser at `:1423-1432`, #722). A view whose underlying variable is
   fixed where the view maps to 0 takes the normal path, where the zero is pruned.
 - **Aliasing.** `Plus{x, x, r}`, `Multiply{x, x, z}` (a square),
   `Multiply{x, y, x}`, `Power{x, 2, x}`, `Divide{x, x, q}` and their relatives
@@ -232,8 +232,8 @@ What each tag installs:
   at most 100, which counts the enumeration tree's leaves; with its interior
   nodes the derivation can write up to about twice as many lines. It is
   overridable once per process by `GCS_TABULATION_THRESHOLD`
-  (`tabulation.cc:235-242`), and the largest-domained variable that the others
-  determine is left out of the product (`tabulation.cc:244-267`). In practice:
+  (`tabulation.cc:281-288`), and the largest-domained variable that the others
+  determine is left out of the product (`tabulation.cc:290-313`). In practice:
   - `Plus` / `Minus`: only when two positions alias, and every aliased shape
     has a determined variable to leave out. The budget is `|D(x)|` for
     `x + y = x`, `min(|D(x)|, |D(r)|)` for `x + x = r`, and 1 for `x + x = x`.
@@ -263,7 +263,7 @@ What each tag installs:
   `GCS_INTERVAL_PAIRS_THRESHOLD` (`gac.cc:405-410`); the header's rationale is
   that no #192 model where GAC paid ever exceeded 289.
 - **No option changes the OPB.** The tabulation is derived inside the proof
-  (`tabulation.hh:119-128`); the encoding is the same under every tag.
+  (`tabulation.hh:120-134`); the encoding is the same under every tag.
 - **Testing-only:** `Plus::with_proof_mutation()` corrupts the interval
   propagator's derivation, for the mutation lanes. "Never use this outside a
   test" (`plus.hh:77`).
@@ -391,7 +391,7 @@ Since #1216 that `Table` is over the variables beneath any views, with each
 tuple value translated back through its view, so that every tuple value lies
 in the input range (`power_table.cc:24-46` and `:69-72` at `0a5b4ec6`).
 
-**`Divide` and `Modulus`**, cake's encoding (`divide_modulus.cc:1083-1182`).
+**`Divide` and `Modulus`**, cake's encoding (`divide_modulus.cc:1304-1412`).
 Both reuse the channel and grid emitters, but not the result channel or
 Multiply's sign clauses. With `A = BinEnc(|q|)` over `n_a` bits, `B =
 BinEnc(|y|)` over `n_b` bits and `S` the grid sum:
@@ -532,7 +532,7 @@ are always the verbose ones and the two cannot drift apart that way.
 - **Tabulation, at the root**: per accepted tuple two `red` lines introducing
   a selector literal, and per node of the enumeration tree one backtrack RUP,
   at `ProofLevel::Current`. **Skipped entirely at the assertion levels**
-  (`tabulation.cc:103, 164, 173`), so a hints-only proof has no selectors.
+  (`tabulation.cc:126, 195, 219`), so a hints-only proof has no selectors.
 - **Everything else is `Temporary`**, deleted by range when the justification
   ends.
 - **Naming, for an external tool**: every row above is found from the
@@ -852,7 +852,7 @@ under an explicit `Tabulated`.
      `LargeDomainIterationCounter`. The repeat loop under aliasing is not, and
      it too can take one pass per value (#1068).
    - **The tabulation initialiser** walks values (`each_value_mutable`,
-     `tabulation.cc:143`) by design, bounded by 100 leaves under
+     `tabulation.cc:167`) by design, bounded by 100 leaves under
      `Auto` and unbounded under `Tabulated` (#880). The extensional
      propagator's support scan is per value; it is the table family's.
    - **`PowerTable`** walks `D(base) × D(exponent)` with no budget (#845).
@@ -1152,7 +1152,7 @@ Facts that hold across the family:
   minimum at the endpoint of least magnitude.
 - **Proof technique** — `ia`, `pol`, `hinted RUP` and `proof by contradiction`,
   by thesis Justification Procedure 7.6, cake flavour
-  (`signed_multiply.cc:122-186`):
+  (`signed_multiply.cc:122-184`):
   1. four operand-bound lines, each an `ia` citing the bound atom's
      definition, or a RUP for a constant or a primitive atom;
   2. per live sign pattern (at most four; a square's mixed patterns are dead):

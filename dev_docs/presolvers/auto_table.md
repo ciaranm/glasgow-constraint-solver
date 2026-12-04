@@ -150,10 +150,10 @@ follow, and the brute-force probe checks both:
   internal auxiliaries (`Divide`, `Modulus`, `Power`, `ArgSort` and
   `SmartTable` allocate them), fixing the scope does not fix the auxiliaries,
   so this rests on the constraint's own propagation deciding it. The
-  tabulated constraints' selector (`tabulation.cc:180`) is one more such
+  tabulated constraints' selector (`tabulation.cc:226`) is one more such
   auxiliary: decided by the scope only on the proof side, and left
   unnarrowed in the `State`, but no propagator reads it
-  (`tabulation.cc:184-185`), so it cannot keep a refuted tuple alive. The
+  (`tabulation.cc:230-231`), so it cannot keep a refuted tuple alive. The
   bound held on all four constraints the fact-check tried, with the scope
   over every user variable:
   the tuple count equalled the brute-force solution count for `Divide` (65),
@@ -813,7 +813,7 @@ selector introduced, a cover derived, a propagator installed, and a refutation.
     `Definitions`, `Links` and `Inferences` its propagation stays in the
     proof as assertions, and is never deleted: presolvers run at the
     logger's initial proof level 0 (`solve.cc:377-378`,
-    `proof_logger.cc:179`), above `Off` the subproblem enters no level
+    `proof_logger.cc:186`), above `Off` the subproblem enters no level
     (`auto_table.cc:46`, `:99`), and the main search forgets only deeper
     ones. At `Backtracking` no inference is written. Once those lines are
     justified, each case of the split should be refuted by unit propagation
