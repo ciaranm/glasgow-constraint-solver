@@ -1185,19 +1185,18 @@ auto ProofLogger::emit_cases_proof_line_under_reason(const ReasonLiterals & reas
     set<long long> seen;
     rule_line += " :";
     for (const auto & case_variable : case_variables) {
-        auto xlit = overloaded{
+        auto xlit = overloaded{//
             [&](const ProofLiteral & lit) -> optional<XLiteral> {
-                return overloaded{
+                return overloaded{//
                     [&](const TrueLiteral &) -> optional<XLiteral> { return nullopt; },
                     [&](const FalseLiteral &) -> optional<XLiteral> { return nullopt; },
-                    [&]<typename T_>(const VariableConditionFrom<T_> & cond) -> optional<XLiteral> { return tracker.xliteral_for_ensuring(cond); } //
-                }
+                    [&]<typename T_>(const VariableConditionFrom<T_> & cond) -> optional<XLiteral> { return tracker.xliteral_for_ensuring(cond); }}
                     .visit(simplify_literal(tracker, lit));
             },
-            [&](const ProofFlag & flag) -> optional<XLiteral> { return tracker.xliteral_for(flag); },       //
-            [&](const ProofBitVariable & bit) -> optional<XLiteral> { return tracker.get_bit(bit).second; } //
-        }
-                        .visit(case_variable);
+            [&](const ProofFlag & flag) -> optional<XLiteral> { return tracker.xliteral_for(flag); },
+            [&](const ProofBitVariable & bit) -> optional<XLiteral> {
+                return tracker.get_bit(bit).second;
+            }}.visit(case_variable);
         if (! xlit || ! seen.insert(xlit->id).second)
             continue;
         rule_line += ' ';
