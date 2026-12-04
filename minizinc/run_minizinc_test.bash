@@ -182,8 +182,10 @@ else
 fi
 solutions_of "$testname.glasgow.out" > "$testname.glasgow.sols"
 
+# Strip CR from both sides: on Windows git may check the LF-committed .expected
+# out as CRLF, as in xcsp/run_xcsp_test.bash.
 if [[ "$expected" == "true" ]] ; then
-    if ! diff -u "$testname.glasgow.sols" "${model%.mzn}.expected" ; then
+    if ! diff -u <(tr -d '\r' < "$testname.glasgow.sols") <(tr -d '\r' < "${model%.mzn}.expected") ; then
         echo "found different solutions from ${model%.mzn}.expected"
         exit 16
     fi

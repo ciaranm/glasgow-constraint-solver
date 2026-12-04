@@ -28,9 +28,12 @@ expected=${infile%.fzn}.expected
 "$fznglasgow" -a "$infile" | tee "$testname.fzn.out" || exit 1
 
 # Sort the output so the comparison is independent of solution enumeration
-# order; VeriPB below independently certifies the result is complete.
-sort < "$testname.fzn.out" > "$testname.fzn.sols"
-if ! diff -u <(sort < "$expected") "$testname.fzn.sols" ; then
+# order; VeriPB below independently certifies the result is complete. Strip CR
+# from both sides: on Windows the solver's stdout is CRLF (cout is in text mode)
+# and git may check the LF-committed .expected out as CRLF too, as in
+# xcsp/run_xcsp_test.bash.
+tr -d '\r' < "$testname.fzn.out" | sort > "$testname.fzn.sols"
+if ! diff -u <(tr -d '\r' < "$expected" | sort) "$testname.fzn.sols" ; then
     echo "found unexpected solver output"
     exit 2
 fi
