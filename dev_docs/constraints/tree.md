@@ -130,7 +130,7 @@ except the empty graph. Degenerate shapes:
     The undirected one goes straight to `glasgow_tree` rather than doubling the
     edges into a `dtree` as the standard library does. That does **not** halve the reachability encoding, whatever
     `fzn_tree_enum.mzn`'s comment said before #1396 corrected it:
-    undirected `Reachable` already makes two arcs per edge (`reachable.cc:50–60`),
+    undirected `Reachable` already makes two arcs per edge (`reachable.cc:53–63`),
     so a `dtree` over the doubled edge list has the same `2E` arcs. In the size
     table under [OPB encoding](#opb-encoding) the reachability rows of the two
     are identical at every size, and the whole OPBs differ by 7% at 3 × 3 down
@@ -289,7 +289,7 @@ rows are 2 (with `2(n + E)` terms) plus, for `DTree`, at most `n` (with `E` term
 in all). The remainder is the variables' literal layer.
 
 In all the reachability child writes `2E + 4n + 2 + 2(n − 1)(A + n)` rows
-(`reachable.cc:131–198`), so the encoding is `Θ(n(n + A))`, not `Θ(n · A)`: the
+(`reachable.cc:134–201`), so the encoding is `Θ(n(n + A))`, not `Θ(n · A)`: the
 reach flags exist for every node at every level whether or not any arc enters
 it, so a graph with no edges still costs `2n² + 2n + 2`. The two agree only when
 `A = Ω(n)`, as on the grids above. With this family's own rows, `Tree` labels
@@ -481,8 +481,8 @@ the clamp narrows it to at most `n` values before anything walks it.
 
 1. **The propagation side.** This family's own propagator walks rules and arcs,
    never values. The reachability child walks the root's values in four places
-   (`reachable.cc:247, 361, 376, 429`) and the node numbers `0 .. n − 1` in one
-   (`:488`); every one of them is bounded by `n` once the clamp has run, and the
+   (`reachable.cc:250, 364, 379, 432`) and the node numbers `0 .. n − 1` in one
+   (`:491`); every one of them is bounded by `n` once the clamp has run, and the
    clamp is an initialiser, which runs before any propagator. The count child
    reads bounds.
 2. **The reason side.** This family's reasons are the arcs fixed to 1 at one
@@ -907,8 +907,8 @@ present, and the reachability child's forcing is on with and without proofs.
 
 The defect `SmartTable` and `Circuit`'s SCC propagator share since `4a433958`, an
 inference asserted as a bare unit clause with no reason (for the SCC propagator
-an assignment, `succ[v] = u`, for *fix required*, `circuit_scc.cc:1029`, and
-removals for the two *prune skip* rules, `:979`) at `Definitions`, `Links`
+an assignment, `succ[v] = u`, for *fix required*, `circuit_scc.cc:1131`, and
+removals for the two *prune skip* rules, `:1059`) at `Definitions`, `Links`
 and `Inferences`, is **deliberately unfiled** (Matthew will meet it when the
 justifier is ready to deal with it; see [`circuit.md`](circuit.md) and
 [`smart_table.md`](smart_table.md)). It does not occur in this family: the
@@ -983,7 +983,7 @@ solution, and every one carries its reason.
    spanning tree would. The bound itself also drops the `n²` term (it is
    `Θ(n(n + A))`, see [OPB encoding](#opb-encoding)), there, in
    `connectivity-proofs.md`'s other statements of it (lines 14, 234, 315 and
-   625) and in the comment at `reachable.cc:154–155`.
+   625) and in the comment at `reachable.cc:157–158`.
    `connectivity-proofs.md:402–412` ("These are not GAC") and `tree.hh:91` name
    cycle closure as the gap, and leave out `DTree`'s larger one, nothing
    entering the root (#1314). All corrected by #1396.

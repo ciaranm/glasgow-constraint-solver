@@ -22,7 +22,7 @@ text into line with them at `0a5b4ec6`.
 | Issue | Fixed by | What changed here |
 |---|---|---|
 | #1240, the pass walks every time point of the hull | #1281 | the assessment runs once per stretch between window edges, at most `2n − 1` of them, and reads the largest reachable sum a word at a time; the recipe looks its stretch up in a shared map. The five things to know, [Semantics](#semantics) step 3, [Proof-time state](#proof-time-state), [Initialisation](#initialisation-and-global-data) and its tables, [Interior values](#interior-values-and-optional-pruning), [Robustness](#robustness-and-limits), [Interval efficiency](#interval-efficiency), [CPU performance](#cpu-performance), next steps 1 and 8 |
-| #1242, a raise costs lines linear in `kappa` | #1280 | a raise the rest of the row overshoots is one `red` whose subproof is a `pol` and a `rup >= 1`, per raised task per row. `with_raise_budget`, `declined_over_raise_budget` and the step helpers (`for_each_raise_step`, `raise_steps`, `raise_step_count`) are gone. `RaiseTooFast` now claims `kappa + 1` and is rejected at that closing RUP. The five things to know, [raise-a-full-task](#rewrite-raise-a-full-task), the stats table, [Proof performance](#proof-performance), next step 3 |
+| #1242, a raise costs lines linear in `kappa` | #1280 | a raise the rest of the row overshoots is one `red` whose subproof is a `pol` and a `rup >= 1`, per raised task per row (since PR #421, one `cases` line on the raised task's flag). `with_raise_budget`, `declined_over_raise_budget` and the step helpers (`for_each_raise_step`, `raise_steps`, `raise_step_count`) are gone. `RaiseTooFast` now claims `kappa + 1` and is rejected at that closing RUP (now at the `cases` line). The five things to know, [raise-a-full-task](#rewrite-raise-a-full-task), the stats table, [Proof performance](#proof-performance), next step 3 |
 | #1241, budgets that apply only with proofs on | #1286, **by removing the budget**, none of the ways next step 2 listed | there is no proof budget, so at `Off` proofs on and off strengthen the same donors and search the same tree. `with_dynamic_programming_budget` and `declined_over_budget` are gone, and `with_subset_sum_capacity_limit` is the one size limit. The price is a derivation of any size: #1286's 767,000-line example. [Options](#options), [Detection](#detection-and-its-failure-modes), [Can it weaken the model?](#can-it-weaken-the-model), [Tests](#tests), [Proof-logging gaps](#proof-logging-gaps), next step 2 |
 
 **Also changed here by a fix elsewhere**: #1290 (#1254) recovers a donor's
@@ -44,7 +44,8 @@ passages describe `0a5b4ec6` and say that #1265 changed them after
 Nothing about which rows are derived, the division or knapsack derivations or
 the neutrality argument changed. Code citations are refreshed to `0a5b4ec6`
 where they had moved, including the ones outside the presolver
-(`disjunctive_2d.cc`, `difference_graph.cc`, `cumulative.cc`).
+(`disjunctive_2d.cc`, `difference_graph.cc`, `cumulative.cc`). Those into files
+PR #421 changed were later brought up to that PR's tree.
 
 **What was measured again**, at `0a5b4ec6` on fataepyc-10, serially on one
 pinned core, with `GLIBC_TUNABLES` mmap threshold 32 MiB and trim threshold
@@ -118,9 +119,10 @@ through. Five things to know before touching it:
     capacity of 213,259: a 767,000-line (155 MB) derivation that took VeriPB
     419 s and 1.1 GB, where the old budget's decline wrote 14,000 lines.
 - **A raise is one rule step whatever the capacity (#1242, fixed by
-  #1280).** Where the rest of the row overshoots `kappa`, each raised task
-  gets one `pbc` whose subproof is a `pol` and a `rup >= 1` (four lines of
-  text), after its at-most-ones. `knapsack_raise` emits one raise line per
+  #1280).** Each raised task gets one `cases` line on its flag, after its
+  at-most-ones. (From #1280 until the `cases` rule, where the rest of the row
+  overshot `kappa`, it was a `pbc` whose subproof was a `pol` and a
+  `rup >= 1`, four lines of text.) `knapsack_raise` emits one raise line per
   raised row at every scale from ×1 to ×1,000. Before #1280 it was a loop of
   `pol` steps, up to one per unit of `kappa`: 20, 200 and 2,000 steps at ×1,
   ×10 and ×100.
@@ -272,7 +274,7 @@ The donors it reads:
 | Donor | Read as |
 |---|---|
 | `Cumulative` (any of its three constructors) | `cumulative_donor_view`: per-task reduction, as above |
-| `Disjunctive2D`, each axis | the projection `Disjunctive2D` resolves in `prepare()` and publishes from `install_propagators` (`disjunctive_2d.cc:656`, `:705`): every length, height and the capacity already constants (`PublishedCumulativeDonor`); variable sizes enter at their declared floors |
+| `Disjunctive2D`, each axis | the projection `Disjunctive2D` resolves in `prepare()` and publishes from `install_propagators` (`disjunctive_2d.cc:657`, `:706`): every length, height and the capacity already constants (`PublishedCumulativeDonor`); variable sizes enter at their declared floors |
 | `Disjunctive` | not read. A unary resource has nothing to subset-sum |
 | a resource written as linear inequalities | not read |
 
@@ -430,8 +432,7 @@ something cites:
     programme with three `ProofFlag`s per state (`ssge`, `ssle`, `sseq`), each
     defined by a `red` pair;
   - the pairwise at-most-ones;
-  - the raises: one line per raised task per row, a `red` with a two-step
-    subproof where the rest of the row overshoots `kappa` (#1280).
+  - the raises: one `cases` line per raised task per row (#1280).
 - **What stays.** One line per row is kept, at `ProofLevel::Top`: the `ia`
   restating the result as `Σ derived_h_i · active_{i,t} ≤ kappa` over the
   donor's flags. It survives for the solve. There is no extra deletion
@@ -526,7 +527,7 @@ own.
 - **Retained:** a `TimePoint` per non-empty stretch, holding its bounds and
   three vectors. They are moved into a `std::map` keyed by each stretch's
   start, which the recipe shares through a `shared_ptr` rather than copying
-  (`:379–382`). It is built with proofs off too, where nothing reads it, but
+  (`:380–383`). It is built with proofs off too, where nothing reads it, but
   it has at most `2n − 1` entries. Before #1281 there was an entry per time
   point, and the recipe copied the map, so the peak held two maps.
 - **Repeated work:** with a converted height the assessment runs twice.
@@ -848,7 +849,7 @@ Facts common to every entry:
   `kappa`. That is a raise when `h_i < kappa`, and a **lowering** when
   `h_i > kappa`. For example `{7, 2, 2}` under 8 gives `kappa = 4`, and 7
   comes down to 4. Both directions count in `tasks_raised`
-  (`cumulative_strengthening.cc:704`, which also counts a full task already at
+  (`cumulative_strengthening.cc:671`, which also counts a full task already at
   exactly `kappa`) and in the
   summary's "raising R heights". The fact-check's `neutral.cc` verified both
   directions, and found both time-table neutral. At each `t` the row is
@@ -868,19 +869,16 @@ Facts common to every entry:
   2. The full tasks weakened out of the row, and the rest strengthened as
      above, lazily: only when step 4 needs it.
   3. If `kappa_t < kappa`, an `ia` to `kappa` *before* raising.
-  4. Per full task, one of three paths:
-     - **`T = 0`**: `RUP` of `kappa · a_i ≤ kappa`.
-     - **`T ≤ kappa`**: one `pol` summing the at-most-ones weighted by the
-       others' coefficients, then `ia`.
-     - **`T > kappa`**: since #1280, one proof by contradiction (`pbc`) of
-       the goal `kappa · a_i + Σ w_k · a_k ≤ kappa`, after the task's
-       at-most-ones. Its
-       subproof adds the row so far to the negated goal and saturates, which
-       leaves `a_i ≥ 1`, then closes with `rup >= 1`: `a_i = 1` sets every
-       `a_k` to zero through the at-most-ones, and the negation reads
-       `kappa ≥ kappa + 1`. #1280's body records a Fable consult that
-       checked it against VeriPB 3.0.2's source, including that the `pol` is
-       load-bearing.
+  4. Per full task, after its at-most-ones (and, where `T > kappa`, the row
+     from steps 2 and 3), one `cases` line on whether it runs:
+     `cases kappa · a_i + Σ w_k · a_k ≤ kappa : a_i`. Where `a_i = 1` every
+     `a_k` is zero through the at-most-ones; where `a_i = 0` the goal is the
+     row so far, or holds outright when `T ≤ kappa`. Before the `cases` rule
+     there were three paths: `RUP` for `T = 0`; for `T ≤ kappa` a `pol`
+     summing the at-most-ones and an `ia`; and for `T > kappa`, since #1280, a
+     `pbc` whose subproof added the row to the negated goal, saturated to
+     `a_i ≥ 1`, and closed with `rup >= 1` (#1280's body records a Fable
+     consult that checked it against VeriPB 3.0.2's source).
    - Then the closing `ia`. The arithmetic is in the design note.
    - **Before #1280** the `T > kappa` path was a loop of `pol`s, each taking
      `λ` copies of the row plus `e · w_k` times each at-most-one, divided by
@@ -891,10 +889,9 @@ Facts common to every entry:
   `kappa`, which pushes out exactly what the donor's `h_i + h_j > C` pushes
   out (design note). Asserted on `r1` and `knapsack_raise`.
 - **Proof size** — at-most-ones `O(|F_t| · |N_t| + |F_t|²)` per row, and one
-  raise line per full task per row whatever `kappa` is (#1280): a `pbc` with
-  a `pol` and a `rup` inside, four lines of text, where the rest overshoots.
-  `raise_lines_emitted` counts that line on all three paths
-  (`cumulative_strengthening.cc:607`, `:618`, `:660`). Measured at
+  raise line per full task per row whatever `kappa` is (#1280), now one
+  `cases` line (it was a `pbc` with a `pol` and a `rup` inside, four lines of
+  text, where the rest overshoots). `raise_lines_emitted` counts that line. Measured at
   `0a5b4ec6`: `knapsack_raise` emits 5 over 5 rows, `two_full` 10 over 5,
   `full_task_pack` 3 over 3, and `knapsack_raise` scaled ×10, ×100 and
   ×1,000 still 5. **Before #1280** the loop took from 1 step, when
@@ -910,14 +907,17 @@ Facts common to every entry:
   least twice kappa".
 - **Tightness** — two lanes:
   - `RaiseTooFast` on `knapsack_raise`. Since #1280 it claims the raised
-    coefficient at `kappa + 1` inside the `red`. With the task on and every
-    other task off the negated claim still holds, so VeriPB rejects the
-    subproof's closing `rup >= 1` (line 727 at `0a5b4ec6`). Before #1280 it
-    took one loop step past the bound and was rejected at the row's `ia`.
+    coefficient at `kappa + 1`. With the task on and every other task off the
+    claim reads `kappa + 1 ≤ kappa`, so VeriPB rejects the raise's `cases`
+    line at that branch (before the `cases` rule, the `pbc` subproof's
+    closing `rup >= 1`). Before #1280 it took one loop step past the bound and
+    was rejected at the row's `ia`.
   - `RaiseUnentitled` on `r1_control`, which raises a task that misses the
     pairwise test by one.
-    - Its at-most-one comes out weaker than claimed, and the row's `ia` pin
-      is where VeriPB stops (line 72 at `0a5b4ec6`).
+    - Its at-most-one comes out weaker than claimed, so the raise's `cases`
+      line has a branch, the task running, that it cannot close; that is
+      where VeriPB stops. (At `0a5b4ec6`, with the raise a `pol` and an `ia`,
+      it was the row's `ia` pin, line 72.)
     - The derived constraint is genuinely unsound there: with that mutation
       the solve reports 10 of the 24 solutions.
     - At `0a5b4ec6` the design note says VeriPB rejects it "only because the
@@ -979,7 +979,7 @@ What it **finds but turns away**, counted:
 
 None of these depends on whether a proof is being written. The capacity limit
 is the only decline that raises the `Important` note
-(`cumulative_strengthening.cc:713–717`). Two rows are **deleted**:
+(`cumulative_strengthening.cc:680–684`). Two rows are **deleted**:
 `declined_over_budget` (#1286) and `declined_over_raise_budget` (#1280), the
 proofs-on-only budget declines, which each also raised the `Important` note.
 
@@ -1046,15 +1046,15 @@ A decline that is **mis-reported**, and a comment that is stale:
     solution.
   - The one thing no derivation catches is the *set* of raised tasks. A wrong
     set yields a row the donor does not imply, and VeriPB rejects it at the
-    pin (`RaiseUnentitled`). `recover_am1_from_row` also refuses a pair that
+    raise's `cases` line (`RaiseUnentitled`). `recover_am1_from_row` also refuses a pair that
     does not overshoot.
 - **Lose propagation: no, against running without it.** The donor stays
   posted with all its rules, and the derived constraint only adds.
 - **The pin.** Every row closes with an `ia` to the declared
   `Σ derived_h · active ≤ kappa`. That is the step that catches a sound
-  derivation of the wrong line: `BogusDivisor` and an unentitled raise. A
-  raise claimed too high (`RaiseTooFast`) is caught earlier since #1280, at
-  the raise's own closing RUP.
+  derivation of the wrong line: `BogusDivisor`. A raise claimed too high
+  (`RaiseTooFast`) or unentitled is caught earlier, at the raise's own
+  `cases` line.
 - **Proofs on at `Off` against proofs off: the same, since #1286.** No
   decline asks whether a proof is being written, so a donor strengthened
   with proofs off is strengthened with them on at `Off`, and the search is
@@ -1156,7 +1156,7 @@ A decline that is **mis-reported**, and a comment that is stale:
     and `3 · ⌊8/3⌋ ≠ 5`), and `BogusDivisor` on `pack`, on the division path;
   - `RaiseUnentitled` on `r1_control`;
   - `RaiseTooFast` on `knapsack_raise`, which since #1280 claims `kappa + 1`
-    inside the raise's `red` and is rejected at its closing RUP.
+    and is rejected at the raise's `cases` line.
   - Controls verify for `pack` and `knapsack_raise`. `r1_control`'s honest run
     has no derivation to control.
 - **Fuzz (this audit).** The scheduling fuzz harness
@@ -1365,7 +1365,7 @@ mode would have to decide what its rows become, and #1234 leaves that open.
    with the step helpers. The audit's hand check (`kappa = 8`, rest
    `4 + 4 + 4`, `tmp/fd-sched/cumulative_strengthening/pbc`) took the loop's
    six steps to one; #1280's body records a Fable consult against VeriPB
-   3.0.2's source.
+   3.0.2's source. The raise is now one `cases` line on the task's flag.
 4. **Fix #1234 (owned by `cumulative.md`),** then add an
    assertion-level lane to this test.
 5. **Report the all-full and all-loner declines truthfully,** and decide

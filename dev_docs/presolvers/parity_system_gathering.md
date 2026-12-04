@@ -694,8 +694,8 @@ These facts hold for every entry:
   one. **Before #1381 was fixed it was not true when `_neq` disagreed with the
   condition**, because the polarity was read from `_neq`. The constraint's
   meaning is its condition: `MustHold` is `x = y` and `MustNotHold` is `x ≠ y`
-  (`equals.cc:405–419`, the propagators, and `constraint_type()`). `_neq` only
-  describes it (`equals.cc:386–393`, #865). `Equals` is `(MustHold, false)`
+  (`equals.cc:402–416`, the propagators, and `constraint_type()`). `_neq` only
+  describes it (`equals.cc:383–390`, #865). `Equals` is `(MustHold, false)`
   and `NotEquals` is `(MustNotHold, true)`, so both agree. But the public
   constructor's default builds `(MustNotHold, false)`, and so does `read_scp`
   for every `not_equals` (`scp_reader.cc:300`). Such a donor was lifted as an

@@ -4,6 +4,7 @@
 #include <gcs/constraints/min_max/min_max.hh>
 #include <gcs/exception.hh>
 #include <gcs/innards/inference_tracker.hh>
+#include <gcs/innards/proofs/case_variables.hh>
 #include <gcs/innards/proofs/names_and_ids_tracker.hh>
 #include <gcs/innards/proofs/proof_logger.hh>
 #include <gcs/innards/proofs/proof_model.hh>
@@ -122,9 +123,9 @@ auto ArrayMinMax::install_propagators(Propagators & propagators) -> void
             // A view operand is no different, for the same reason as the
             // single-support range path below: a registered view owns its range
             // literals over its own encoded variable, and that is also the
-            // representation the model states these rows in, so the two bound
-            // lemmas cross on the view's own encoding rather than having to reach
-            // the underlying one.
+            // representation the model states these rows in, so the bound atoms
+            // the `cases` line splits on cross on the view's own encoding rather
+            // than having to reach the underlying one.
             //
             // When result shares a variable with an entry through a view (say
             // result is z and an entry is z - 1), removing a value from result
@@ -188,42 +189,35 @@ auto ArrayMinMax::install_propagators(Propagators & propagators) -> void
                         reason.emplace_back(not_in_range(var, lo, hi));
 
                     inference.infer_not_in_range(logger, result, lo, hi,
-                        JustifyExplicitly{
-                            WithAbbreviatedReason{[logger, result, min, lo = lo, hi = hi, &vars, &selectors](const ReasonLiterals & reason) {
-                                // The range conclusion cannot be RUPped on its own, and
-                                // not for the reason the per-value form gets away with.
-                                // Negating the conclusion is fine: two opposing bounds on
-                                // result do contradict through the bit rows. It is the
-                                // *reason* that blocks it -- "var not in [lo, hi]" is the
-                                // disjunction ~ge(lo) \/ ge(hi+1), and RUP cannot case
-                                // split. (The per-value form never meets this, because
-                                // result = val pins every bit of result and so pins var's
-                                // too, deciding both halves at once.)
-                                //
-                                // So each half is restated as a clause the checker can
-                                // unit propagate. One of the two crosses the half-reified
-                                // row and carries the selector with it; the other crosses
-                                // the unconditional row and does not. For max the model is
-                                // result >= var_i always and result <= var_i under f_i, so
-                                // it is the lower lemma that needs f_i; for min it is the
-                                // upper one. With both in the database the selector clause
-                                // and the conclusion are plain propagation.
-                                for (const auto & [idx, var] : enumerate(vars)) {
-                                    auto lower = WPBSum{} + 1_i * (result < lo) + 1_i * (var >= lo);
-                                    auto upper = WPBSum{} + 1_i * (var < hi + 1_i) + 1_i * (result >= hi + 1_i);
-                                    if (min)
-                                        upper += 1_i * ! selectors.at(idx);
-                                    else
-                                        lower += 1_i * ! selectors.at(idx);
-
-                                    logger->emit_rup_proof_line_under_reason(reason, move(lower) >= 1_i, ProofLevel::Temporary);
-                                    logger->emit_rup_proof_line_under_reason(reason, move(upper) >= 1_i, ProofLevel::Temporary);
-                                    logger->emit_rup_proof_line_under_reason(reason,
-                                        WPBSum{} + 1_i * ! selectors.at(idx) + 1_i * not_in_range(result, lo, hi) + 1_i * in_range(var, lo, hi) >=
-                                            1_i,
-                                        ProofLevel::Temporary);
-                                }
-                            }},
+                        JustifyExplicitly{WithAbbreviatedReason{[logger, result, lo = lo, hi = hi, &vars, &selectors](const ReasonLiterals & reason) {
+                                              // The range conclusion cannot be RUPped on its own, and
+                                              // not for the reason the per-value form gets away with.
+                                              // Negating the conclusion is fine: two opposing bounds on
+                                              // result do contradict through the bit rows. It is the
+                                              // *reason* that blocks it -- "var not in [lo, hi]" is the
+                                              // disjunction ~ge(lo) \/ ge(hi+1), and RUP cannot case
+                                              // split. (The per-value form never meets this, because
+                                              // result = val pins every bit of result and so pins var's
+                                              // too, deciding both halves at once.)
+                                              //
+                                              // So it is by cases on each var's side of the range and on
+                                              // the selectors. For max the model is result >= var_i
+                                              // always and result <= var_i under f_i: var_i above the
+                                              // range crosses the first against result <= hi, and under
+                                              // f_i, var_i below it crosses the second against result >=
+                                              // lo. Each of those closes on its own, so the checker
+                                              // settles every var's side and every selector, and al1
+                                              // then fails. Min is the mirror image. The atoms come first,
+                                              // since the selectors' branches close only once they are
+                                              // settled.
+                                              vector<ProofLiteralOrFlag> splits;
+                                              for (const auto & var : vars)
+                                                  splits.emplace_back(ProofLiteral{var >= lo});
+                                              for (const auto & selector : selectors)
+                                                  splits.emplace_back(selector);
+                                              logger->emit_cases_proof_line_under_reason(
+                                                  reason, WPBSum{} + 1_i * not_in_range(result, lo, hi) >= 1_i, splits, ProofLevel::Temporary);
+                                          }},
                             ThenRUP::Yes, hints::MinMax{owner}},
                         ExplicitReason{reason});
                 }
@@ -285,26 +279,28 @@ auto ArrayMinMax::install_propagators(Propagators & propagators) -> void
                 // It walks result_set, the domain the reason's extra literals were built
                 // from, not result's live domain: the tracker runs a justification after
                 // its inference, and when support_1 shares a variable with result through
-                // a view, that inference has already removed values from result, whose
-                // lemmas the bridge below still needs. A value an earlier interval's
+                // a view, that inference has already removed values from result, which
+                // the `cases` lines below still split on. A value an earlier interval's
                 // removal took out of result is harmless here, since its var != val
                 // literal is still in the reason.
+                //
+                // Each is a `cases` on the value result takes from result_set: under
+                // each, var's selector would make var that value, which the reason
+                // says it lacks.
                 auto rule_out_other_selectors = [&](const ReasonLiterals & reason) {
+                    auto result_values = case_variables_over_values(result, result_set.each());
                     for (const auto & [idx, var] : enumerate(vars))
-                        if (var != *support_1) {
-                            for (const auto & rval : result_set.each())
-                                logger->emit_rup_proof_line_under_reason(
-                                    reason, WPBSum{} + (1_i * ! selectors.at(idx)) + (1_i * (result != rval)) >= 1_i, ProofLevel::Temporary);
-                            logger->emit_rup_proof_line_under_reason(reason, WPBSum{} + (1_i * ! selectors.at(idx)) >= 1_i, ProofLevel::Temporary);
-                        }
+                        if (var != *support_1)
+                            logger->emit_cases_proof_line_under_reason(
+                                reason, WPBSum{} + (1_i * ! selectors.at(idx)) >= 1_i, result_values, ProofLevel::Temporary);
                 };
 
                 // Each contiguous removed interval is a single ~[support_1 in lo..hi]
                 // conclusion. With the other selectors ruled out, al1 forces support_1's
-                // selector true, so the model pins support_1 == result; two ge-layer bound
-                // lemmas then bridge result's absence from [lo, hi] across that equality,
-                // exactly as in equals.cc (the range literal asserts order atoms, never bits,
-                // so the conclusion is not RUP without them). A view operand is no different:
+                // selector true, so the model pins support_1 == result; one `cases` step on
+                // result's two bound atoms then bridges its absence from [lo, hi] across that
+                // equality, exactly as in equals.cc (the range literal asserts order atoms,
+                // never bits, so the conclusion is not RUP without the split). A view operand is no different:
                 // its range literals live on its own encoded variable, which is also what
                 // the model states the selector-pinned equality in.
                 for (auto [lo, hi] : support_1_set.each_interval_minus(result_set)) {
@@ -313,7 +309,8 @@ auto ArrayMinMax::install_propagators(Propagators & propagators) -> void
                     // fresh reason rather than an accumulating literal.
                     auto justify = [&, lo = lo, hi = hi](const ReasonLiterals & reason) {
                         rule_out_other_selectors(reason);
-                        justify_not_in_range_across_equality(*logger, reason, IntegerVariableID{*support_1}, lo, hi, result, lo, hi);
+                        logger->emit_cases_proof_line_under_reason(reason, WPBSum{} + 1_i * ! in_range(IntegerVariableID{*support_1}, lo, hi) >= 1_i,
+                            case_variables_across_equality(result, lo, hi), ProofLevel::Temporary);
                     };
                     inference.infer_not_in_range(logger, *support_1, lo, hi,
                         JustifyExplicitly{WithAbbreviatedReason{justify}, ThenRUP::Yes, hints::MinMax{owner}},
@@ -373,7 +370,7 @@ auto ArrayMinMax::install_propagators(Propagators & propagators) -> void
                             // before this inference, but the tracker runs it after:
                             // when var_i shares a variable with result through a
                             // view, removing v from var_i has already removed a
-                            // value from result, and that value's lemmas are needed.
+                            // value from result, and that value's `cases` line is needed.
                             // So copy the domain first. Only the justification reads
                             // the copy, so it is taken only when one will run, and
                             // it costs one step per interval of result, less than
@@ -389,13 +386,10 @@ auto ArrayMinMax::install_propagators(Propagators & propagators) -> void
                                 for (auto r : result_before.each()) {
                                     if (min ? r >= v : r <= v)
                                         continue;
-                                    // if var_i = v and result = r, no var can equal result, breaking al1
-                                    for (std::size_t k = 0; k < vars.size(); ++k)
-                                        logger->emit_rup_proof_line_under_reason(reason,
-                                            WPBSum{} + 1_i * (var_i != v) + 1_i * (result != r) + 1_i * (! selectors.at(k)) >= 1_i,
-                                            ProofLevel::Temporary);
-                                    logger->emit_rup_proof_line_under_reason(
-                                        reason, WPBSum{} + 1_i * (var_i != v) + 1_i * (result != r) >= 1_i, ProofLevel::Temporary);
+                                    // if var_i = v and result = r, no var can equal result, so
+                                    // every selector is ruled out, breaking al1
+                                    logger->emit_cases_proof_line_under_reason(
+                                        reason, WPBSum{} + 1_i * (var_i != v) + 1_i * (result != r) >= 1_i, selectors, ProofLevel::Temporary);
                                 }
                             };
                             inference.infer_not_equal(logger, var_i, v,

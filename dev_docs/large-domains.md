@@ -171,9 +171,11 @@ this, because `result = val` pins every bit of `result`, which pins every bit of
 `var` through the linear row, deciding both halves of the disjunction at once. A
 range pins no bit, so both halves stay open.
 
-The fix is to restate each refutation as a clause the checker can propagate — the
-two ge-layer bound lemmas — and only then draw the conclusion. For `ArrayMinMax`
-that is, per variable `i`:
+The fix is to settle the polarity of each order atom unit propagation cannot
+split on, and only then draw the conclusion. Two ways to do that are in the
+tree. One restates each refutation as a clause the checker can propagate, the
+two ge-layer bound lemmas. Until PR #421 that was `ArrayMinMax`'s form, per
+variable `i`:
 
 ```
 rup  ~f_i \/ ~ge_lo(result) \/ ge_lo(var_i)             [crosses the half-reified row]
@@ -181,34 +183,47 @@ rup  ~ge_{hi+1}(var_i) \/ ge_{hi+1}(result)             [crosses the uncondition
 rup  ~f_i \/ ~in(result,lo,hi) \/ in(var_i,lo,hi)
 ```
 
-then RUP the conclusion. **3n+1 lines per interval, independent of the range
-width**, which is the property that matters: the point of the rewrite is to
-replace 9.2x10^18 steps with a constant number, so a procedure linear in `hi-lo`
-would be worthless.
+then RUP the conclusion: 3n+1 lines per interval. The other hands the split to
+the checker as one [`cases`](veripb-facts.md#the-cases-rule) line, which is what
+`ArrayMinMax` does now: one line split on `[var_i >= lo]` for every `i` and then
+on every selector, and the conclusion by RUP. Either way the proof is
+**independent of the range width**, which is the property that matters: the
+point of the rewrite is to replace 9.2x10^18 steps with a constant number, so a
+procedure linear in `hi-lo` would be worthless.
 
-Which of the two lemmas carries the selector depends on which row it crosses. For
-`max` the model has `result >= var_i` unconditionally and `result <= var_i` under
-`f_i`, so the *lower* lemma needs the selector; for `min` it is the upper one.
-This is `justify_not_in_range_across_equality()` generalised from an
-unconditional equality to one that holds only under a guard.
+Which crossing carries the selector depends on the row it crosses. For `max`
+the model has `result >= var_i` unconditionally and `result <= var_i` under
+`f_i`, so `var_i` above the range crosses the first against `result <= hi` in
+every branch, and `var_i` below it crosses the second against `result >= lo`
+only under `f_i`; for `min` it is the mirror image. In the lemma form, that is
+the *lower* lemma carrying the selector for `max`, and the upper one for `min`:
+`justify_not_in_range_across_equality()` generalised from an unconditional
+equality to one that holds only under a guard. For an equality that holds
+outright, `case_variables_across_equality()` gives the `cases` form: a split on
+the other side's two bound atoms, `[other >= lo]` and `[other >= hi + 1]`,
+which is one line where the lemmas and their closing RUP were three.
 
-A view operand needs nothing extra. The lemmas name no bit vector, only order
-conditions on the two operands, so they are emitted over whichever encoded
-variable each one resolves to -- a registered view's own, which since #904 is
-where its range literals live and is also the representation the model states
-these rows in. Both of `min_max.cc`'s range paths and both of `In`'s dropped
-their view guards accordingly.
+A view operand needs nothing extra. Neither the lemmas nor the split name a bit
+vector, only order conditions on the two operands, so they are emitted over
+whichever encoded variable each one resolves to -- a registered view's own,
+which since #904 is where its range literals live and is also the
+representation the model states these rows in. Both of `min_max.cc`'s range
+paths and both of `In`'s dropped their view guards accordingly.
 
-`In` (#874) is the case where *both* lemmas carry the selector, because both
+`In` (#874) is the case where *both* crossings carry the selector, because both
 halves of its link are half-reified: the model says `V_i >= var` and
-`V_i <= var` each under `sel_i`, so neither bound crosses unconditionally. Same
-`3n+1` shape otherwise, and the same shape twice more in the mirror direction,
-where the single supporting source is pruned to `dom(var)`. Ruling out the other
-selectors is the first of the two: `! sel_j` follows from `dom(var)` holding
-nothing `V_j` could be, which is the guarded walk again, once per interval of
-`dom(var)` rather than once per value of it. With those out, the at-least-one row
+`V_i <= var` each under `sel_i`, so neither bound crosses unconditionally. Its
+step 1 keeps the two guarded lemmas per source, because those atoms matter only
+under one selector and, listed alongside the selectors, would be split on in
+every branch; one `cases` line over the selectors then finishes it. The mirror
+direction, where the single supporting source is pruned to `dom(var)`, has two
+parts. Ruling out the other selectors is the first: `! sel_j` follows from
+`dom(var)` holding nothing `V_j` could be. That is the guarded lemma pair again
+for each interval of `dom(var)` wider than one value, then one `cases` line per
+other source over which interval of `dom(var)` `var` lies in, so once per
+interval rather than once per value of it. With those out, the at-least-one row
 forces `sel_i`, the link to the surviving source is unconditional, and the
-conclusion's own two lemmas need no guard.
+conclusion is one `cases` line on `var`'s two bound atoms, with no lemmas.
 
 **When the lemmas are load-bearing, and when they are decoration.** Dropping just
 the two bound lemmas from either of `In`'s range prunings, and leaving everything
@@ -224,9 +239,11 @@ unit propagation crosses the equality with no help. A hole is stated only by a
 range literal, which is the disjunction RUP cannot split, and then the walk has
 to be spelled out. `in_test`'s rows were all of the first kind until `#874` added
 three sparse-domain ones; before those, sabotaging the lemmas changed nothing the
-suite could see. (`equals` records the neighbouring observation from its own
-mutation lane: there the exceptions are interval endpoints that land on a bit
-boundary, where a bound is one literal rather than a sum.)
+suite could see. That was measured before PR #421, when both prunings ended on
+the lemmas; the mirror direction's conclusion is now a `cases` line. (`equals`
+records the neighbouring observation from its own mutation lane: there the
+exceptions are interval endpoints that land on a bit boundary, where a bound is
+one literal rather than a sum.)
 
 The same three rows say it under a view, which is the check worth having on the
 crossing #904 introduced rather than on the lemmas themselves: with a view on the
@@ -291,31 +308,45 @@ pairing"; that was too optimistic — the mirrored pairing *is* the
 non-propagating configuration above — and the header comment was corrected to
 say so.
 
-`pol` is what does not care, which is why `abs/justify.cc` uses it for both
-branches: the model half, plus the defining item of each atom whose arithmetic
-the step uses, summed and saturated. The operands cancel, the constant comes out
-negative, and saturation leaves a clause over order atoms. The non-negative
-branch could use the cheaper RUP form, and does not, for uniformity — three
-resolutions against two RUP lines is not worth a second code path on a
-proof-writing path.
+**One half of the sum row does qualify.** In two's complement, flipping every
+bit of `v1` gives `-v1 - 1`. So the half `v2 + v1 >= 0` is the difference
+`v2 - ~v1 >= 1`, which is Theorem 2.9 with `B = 1`. Carrying an upper bound on
+one operand into a lower bound on the other across that half is therefore plain
+RUP. `Abs`' rules for `v1 >= -ub(v2)` and `v2 >= -ub(v1)` rely on this once
+their sign is fixed. The other half, `v2 + v1 <= 0`, reads as `~v1 - v2 >= -1`.
+That is `B = -1`, which is the non-propagating configuration above, and it is
+why `justify_abs_v2_le_big_m` and the range rules keep their `pol` steps.
+
+`pol` is what does not care, which is why `abs/justify.cc` uses it for that
+one crossing: the model half, plus the defining item of each atom whose
+arithmetic the step uses, summed and saturated. The operands cancel, the
+constant comes out negative, and saturation leaves a clause over order atoms.
+Every other crossing is unit propagation, so the rest of each derivation is
+one [`cases`](veripb-facts.md#the-cases-rule) line that splits on the atoms
+unit propagation cannot. (Before PR #421, `pol` did every crossing on both
+branches, for uniformity.)
 
 Two shapes come out of it, and their asymmetry is the useful part:
 
 * Concluding on the variable the guard is *about* (`Abs`' image direction,
   `~[v2 in lo..hi]`) has to close both sign branches, because the conclusion's
-  negation says nothing about the sign. Four resolutions, then one clause per
-  branch whose only free literal is the sign; the two signs being a literal and
-  its negation, the conclusion follows by RUP. Six lines.
+  negation says nothing about the sign. One resolution, for the `B = -1`
+  crossing, then one `cases` line on `[v1 >= 0]` and `[v1 >= lo]`, then the
+  conclusion by RUP. (Before PR #421, four resolutions, then one clause per
+  branch whose only free literal is the sign, then RUP: six lines.)
 * Concluding on the guard variable itself (the preimage direction,
   `~[v1 in lo..hi]`) is cheaper, provided the caller **splits each run at zero**
   first. Then `v1 >= lo >= 0` propagates `v1 >= 0` up the ge layer, so the
   conclusion's own negation decides the sign and only the active branch is
-  needed. Three lines, and no case split left over.
+  needed. What is left is which side of the image `v2` lies, one `cases` line
+  on its lower atom, after one resolution for a run below zero and none above
+  it. (Before PR #421, three resolutions and a RUP.)
 
-Neither count depends on the range's width, which is the property that matters.
+Neither depends on the range's width, which is the property that matters.
 
 **And neither depends on the operands being bare variables.** The resolutions
-name only order atoms of `v1` and `v2` and the two half-reified halves, so they
+and the `cases` lines name only order atoms of `v1` and `v2` and the two
+half-reified halves, so they
 are emitted over whichever encoded variable each operand resolves to — a
 registered view's own since #904. That had to be checked here rather than
 inherited from the `Element` and `In` retirements, because those rest on two
@@ -540,16 +571,18 @@ tuple, with `G` standing for the negated guard (the disjunction of
 ```
 rup  G \/ result < lo      \/ array[i] >= lo
 rup  G \/ result >= hi + 1 \/ array[i] < hi + 1
-rup  G \/ ~in(result, lo, hi)
 ```
 
-Both lemmas need the guard here, where `ArrayMinMax` needs it on only one of the
-two, because there the model has one direction unconditionally and here neither
-holds outside the guard. Each is RUP for the same reason: its negation supplies
-opposing bounds across an equality. With both in the database, the entry's own
-`~in(array[i], lo, hi)` from the reason is a clause whose every literal is now
-falsified, so the third line is propagation and the tuple walk then finishes as
-it did per value.
+Both lemmas need the guard here, where `ArrayMinMax` needed it on only one of
+the two, because there the model has one direction unconditionally and here
+neither holds outside the guard. Each is RUP for the same reason: its negation
+supplies opposing bounds across an equality. With both in the database, the
+entry's own `~in(array[i], lo, hi)` from the reason is a clause whose every
+literal is falsified once the tuple is assumed, so that tuple's case is
+propagation. The conclusion is then one `cases` line over every index's
+equality atoms, the same line the per-value form ends on. (Before PR #421 a
+third RUP per tuple, `G \/ ~in(result, lo, hi)`, closed each tuple, and RUP
+lines resolved the tuples a dimension at a time.)
 
 **Two lemmas per tuple, independent of the range width.** A disjunctive reason
 literal is fine in this direction, which is worth being precise about: the trap is
@@ -558,7 +591,8 @@ case split. *Refuting* it is ordinary propagation once both of its literals are
 falsified, which is exactly what the two lemmas arrange.
 
 Checked by negative control rather than assumed: with the two lemmas suppressed
-and everything else unchanged, VeriPB rejects the tuple line.
+and everything else unchanged, VeriPB rejected the tuple line (before PR #421,
+when each tuple had a RUP line of its own).
 
 A constant-entry array needs no lemmas — the model row pins every bit of `result`
 to the constant, so there is no crossing — and that branch is now covered by
@@ -959,7 +993,7 @@ a sibling rather than the constraint itself. Each is now `Clean`:
   installs no 1D `Disjunctive` child that would have one.
 * `MinDistance`'s per-value loops are all over its *position* variables, and
   `prepare()` `define_bound()`s those to `0..n-1` of the distance matrix
-  (`min_distance.cc:92-93`), so they cannot be wide. Its wide position is the
+  (`min_distance.cc:99-100`), so they cannot be wide. Its wide position is the
   objective, which it reasons about by bounds.
 
 The moral for anyone adding a row: **a probe that survives has proved nothing

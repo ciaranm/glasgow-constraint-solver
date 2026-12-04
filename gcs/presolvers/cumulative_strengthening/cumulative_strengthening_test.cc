@@ -1440,7 +1440,7 @@ auto main(int argc, char * argv[]) -> int
     // the derived constraint was told it had, and only the `ia` step pinning
     // each row's content notices that.
     for (const auto & [what, inst, mutation, reason] : {std::tuple<string, Instance, CumulativeStrengtheningMutation, std::string_view>{"one better",
-                                                            pack, cumulative_strengthening_mutation::ClaimOneBetter{}, GCS_VERIPB_REJECTS_RUP},
+                                                            pack, cumulative_strengthening_mutation::ClaimOneBetter{}, GCS_VERIPB_REJECTS_CASES},
              std::tuple<string, Instance, CumulativeStrengtheningMutation, std::string_view>{
                  "bogus divisor", pack, cumulative_strengthening_mutation::BogusDivisor{}, GCS_VERIPB_REJECTS_HINT},
              // The pairwise conflict test is the only thing standing between the
@@ -1448,15 +1448,16 @@ auto main(int argc, char * argv[]) -> int
              // Run on the control fixture, where the tallest task misses the
              // test by exactly one: raising it anyway claims that a task of
              // height four cannot run beside one of height two under a capacity
-             // of six, which it plainly can.
+             // of six, which it plainly can. The raise's `cases` line then has a
+             // branch, the task running, that the pair's row cannot close.
              std::tuple<string, Instance, CumulativeStrengtheningMutation, std::string_view>{
-                 "unentitled raise", r1_control, cumulative_strengthening_mutation::RaiseUnentitled{}, GCS_VERIPB_REJECTS_HINT},
+                 "unentitled raise", r1_control, cumulative_strengthening_mutation::RaiseUnentitled{}, GCS_VERIPB_REJECTS_CASES},
              // And the raise itself, claimed one coefficient too high: the
-             // proof by contradiction's closing RUP then has nothing to refute,
-             // because with the raised task on and every other task off the
-             // negated claim still holds.
+             // `cases` line's branch where the raised task runs then fails,
+             // because with every other task off the claim still reads
+             // kappa + 1 <= kappa.
              std::tuple<string, Instance, CumulativeStrengtheningMutation, std::string_view>{
-                 "raise too fast", knapsack_raise, cumulative_strengthening_mutation::RaiseTooFast{}, GCS_VERIPB_REJECTS_RUP}}) {
+                 "raise too fast", knapsack_raise, cumulative_strengthening_mutation::RaiseTooFast{}, GCS_VERIPB_REJECTS_CASES}}) {
         const string name = "cumulative_strengthening_mutation";
         solve_it(inst, Setup{.mutation = mutation}, make_optional(name), false);
 

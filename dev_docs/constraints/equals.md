@@ -108,10 +108,10 @@ construction, so `NotEqualsIff(v1, v2, c)` is stored as `Iff{¬c}` and reaches
 the same equality-enforcing code. Read the concrete variant's constructor to
 see what a given class actually installs. The `_neq` member reaches no
 propagation in this family. In the `Iff` arm only, it picks the `.scp` keyword
-and which condition is written (`equals.cc:656`, `:680`), and through the
+and which condition is written (`equals.cc:653`, `:677`), and through the
 keyword the OPB's block comment and the propagator-type label (`problem.cc:246`,
 `constraint.cc:35`); since #1470 it also decides whether the `[f]` halves of
-the `gt` and `lt` selectors are written (`equals.cc:457-463`), as `cake_pb_cp`
+the `gt` and `lt` selectors are written (`equals.cc:454-460`), as `cake_pb_cp`
 writes them for `not_equals_iff` only; `MustHold`, `MustNotHold`, `If` and `NotIf` take their
 keyword from the condition. Until
 #883 it did not reach even that, because `clone()` dropped it (see [Cake
@@ -219,9 +219,9 @@ could be said about one: rule 2 was guarded on both operands being a bare
 either was not, and the no-overlap witness spelled out those of its runs whose
 variable was a view. Both detours are deleted, not adjusted. A registered view
 owns its range literals over its own bit vector, which is also the
-representation the model states this equality in, so the bridge lemmas resolve
-against it directly and a run of values a view cannot take is one literal like
-anyone else's. Measured on one `Equals` with a wide interior hole, the view
+representation the model states this equality in, so the bridge's bound atoms
+resolve against it directly and a run of values a view cannot take is one
+literal like anyone else's. Measured on one `Equals` with a wide interior hole, the view
 case went from `2 + 36w` proof lines — 360,012 at width 10⁴ and unwritable by
 10⁵ — to a flat 106 at every width up to 10⁶, against 40 for a bare variable.
 The residual 106-against-40 is the linking layer's, not this family's.
@@ -469,7 +469,7 @@ fully reified there. So:
 - the `del` lines that appear near this family's inferences belong to the
   shared range-literal and order-literal layers, not to it.
 
-The temporary lemmas two of the rules emit (`ProofLevel::Temporary`) are the
+The temporary lemmas rule 8 emits (`ProofLevel::Temporary`) are the
 one exception to "nothing deleted", and they are deleted by the level
 machinery rather than by anything here.
 
@@ -848,7 +848,7 @@ which is not the same thing as a different derivation length:
 | Wire form | Hint type | Means | Rules |
 |---|---|---|---|
 | `equals:((constraint_id N))` | `hints::Equals` | one RUP against the equality rows | 1, 3, 4, 5, 6, 7, 9 |
-| `equals:((constraint_id N) (subhint not_in_range))` | `hints::EqualsNotInRange` | two bound lemmas, then the conclusion | 2 |
+| `equals:((constraint_id N) (subhint not_in_range))` | `hints::EqualsNotInRange` | one `cases` line on the other operand's two bound atoms | 2 |
 | `equals:((constraint_id N) (subhint no_overlap))` | `hints::EqualsNoOverlap` | the disjointness walk, then the conclusion | 8 |
 
 Before #884 rule 2 wore the bare form, and the only way to tell its three-line
@@ -913,14 +913,17 @@ reason is what the conclusion is asserted under.
   *intervals*, not values, which is the whole point of the rule.
 - **Why it is true** — if `v1 = v2` then any value in neither domain is in
   neither variable's support.
-- **Proof technique** — `RUP sequence` — two bound lemmas, then the conclusion.
-  Each lemma is an instance of **JP 3.2 (comparison)** against one half of the
-  equality, licensed by **Theorem 2.9** with `B = 0`: the lemma's negation
-  supplies a lower bound on one operand, the equality half, and an upper bound
-  on the other, which is exactly 2.9's contradictory triple. The *conclusion*
-  is then a plain RUP once the lemmas are in place. Nothing here is novel; what
-  is specific to us is only that the conclusion is spelled as a range literal,
-  which is why the lemmas are needed at all (below).
+- **Proof technique** — `cases`, one line deriving the conclusion by a split on
+  `other`'s two bound atoms, `[other ≥ lo]` and `[other ≥ hi + 1]`
+  (`case_variables_across_equality`). In the two branches with `other` outside
+  `[lo, hi]`, the branch's bound on `other`, one half of the equality, and the
+  negated conclusion's opposing bound on `pruned` are **Theorem 2.9**'s
+  contradictory triple with `B = 0`, an instance of **JP 3.2 (comparison)**.
+  In the third, `other ∈ [lo, hi]` falsifies the reason. Nothing here is
+  novel; what is specific to us is only that the conclusion is spelled as a
+  range literal, which is why the split is needed at all (below). Before PR
+  #421 it was a `RUP sequence` of two bound lemmas, one per branch, then the
+  conclusion.
 - **Reason** — the base reason plus `not_in_range(other, lo, hi)`. A fresh
   snapshot per interval, so the justification's repeated materialisations do
   not see an accumulating literal. Minimal.
@@ -928,38 +931,39 @@ reason is what the conclusion is asserted under.
   `a 1 ~i[y][in4_6] 1 i[x][in4_6] >= 1`.
 - **Hint** — `hints::EqualsNotInRange`, wire form `(constraint_id <id>)
   (subhint not_in_range)`. Nothing beyond the subhint: the emission is a
-  lambda at the call site rather than an `emit_justification`, and the
-  interval and the operands come out of the asserted literal and the reason.
-- **Offline reconstructibility** — `hinted`. The two bridge lemmas
+  `JustifyUsingCases` at the call site rather than an `emit_justification`,
+  and the interval and the operands come out of the asserted literal and the
+  reason.
+- **Offline reconstructibility** — `hinted`. The line
   ```
-  rup ¬(pruned ≥ lo) ∨ (other ≥ lo) ∨ <reason>
-  rup ¬(other ≥ hi+1) ∨ (pruned ≥ hi+1) ∨ <reason>
+  cases ¬(pruned ∈ [lo,hi]) ∨ <reason> : (other ≥ lo) (other ≥ hi+1) ;
   ```
-  are determined by the asserted range literal's endpoints, and since #884 the
+  is determined by the asserted range literal's endpoints, and since #884 the
   subhint says which shape to build, so a justifier no longer has to recognise
-  that the asserted literal is spelled as a range in order to know that two
-  lemmas are missing from what it can see. At `AssertionLevel::Inferences`
-  those two lines are not in the proof at all, which is why the annotation and
-  not the proof has to carry the distinction.
-- **Proof size** — three lines per removed interval, plus the shared
+  that the asserted literal is spelled as a range in order to know that a
+  split is missing from what it can see. At `AssertionLevel::Inferences` that
+  line is not in the proof at all, which is why the annotation and not the
+  proof has to carry the distinction.
+- **Proof size** — one line per removed interval, plus the shared
   range-literal definitions and linking clauses (which belong to the
   range-literal layer, not here).
 - **Gaps** — `None.`, and unconditionally so since #904. It used to be skipped
   rather than weakened for a view or constant operand, with a per-value rule
   covering that case at a worse proof size; there is no such fallback left.
 - **Tightness** — shown, and it is the mutation that tests a *design* claim
-  rather than an arithmetic step. The `bridge_lemmas` lane emits the
-  conclusion with no bound lemmas before it, so it claims to be RUP across the
-  equality unaided; VeriPB rejects it. If it did not,
-  `justify_not_in_range_across_equality` would be unnecessary here.
+  rather than an arithmetic step. The `bridge_lemmas` lane empties the
+  `cases` line's case list, so the conclusion claims to follow from the
+  equality unaided; VeriPB rejects it at the `cases` line. If it did not, the
+  split would be unnecessary here.
 
   Worth knowing before writing a fixture for this: over `{0..w}` with the
-  middle third removed, VeriPB **accepts** the lemma-free proof at w = 5 and w
-  = 11 and rejects it at 6, 7, 8, 9, 10, 12, 14, 16, 20, 100 and 1000. Both
-  exceptions put an interval endpoint on a bit boundary, where the bound is
-  one literal rather than a sum and unit propagation crosses the equality
-  unaided. The lemmas are load-bearing in general, and a narrow fixture would
-  have reported that they are not.
+  middle third removed, VeriPB **accepts** the conclusion without the bridge
+  at w = 5 and w = 11 and rejects it at 6, 7, 8, 9, 10, 12, 14, 16, 20, 100
+  and 1000. (That was measured when the bridge was two lemmas, and the lane
+  dropped them.) Both exceptions put an interval endpoint on a bit boundary,
+  where the bound is one literal rather than a sum and unit propagation
+  crosses the equality unaided. The bridge is load-bearing in general, and a narrow fixture would
+  have reported that it is not.
 
 Why the bridge is needed at all, and this is the part worth being precise
 about, because the neighbouring facts are easy to conflate:
@@ -968,18 +972,18 @@ about, because the neighbouring facts are easy to conflate:
   never bits, and the equality rows are a *bit*-sum equality — so
   `¬(y ∈ [4,6])` is not RUP from `¬(x ∈ [4,6])` on its own. Nothing in
   Theorems 2.7–2.9 applies to a literal that never touches the bit sum.
-- **A single bound can.** Each bridge lemma's negation supplies a lower bound on
-  one operand, an equality half, and an upper bound on the other, which is
-  Theorem 2.9's contradictory triple with `B = 0`. So the lemmas do not work
-  around a limitation of bounds; they *convert* the range literal's endpoints
-  into bounds, which are the only thing that crosses.
+- **A single bound can.** In each branch of the split that puts `other`
+  outside the range, the branch's bound on `other`, an equality half, and the
+  negated conclusion's opposing bound on `pruned` are Theorem 2.9's
+  contradictory triple with `B = 0`. So the split does not work around a
+  limitation of bounds; it *converts* the range literal's endpoints into
+  bounds, which are the only thing that crosses.
 - **What Example 2.15 rules out is neither of those.** It is the counterexample
   to relaxing `B ∈ {0,1}`, over a middle row of degree 3. An equality half has
   degree 0, so it is inside the theorem, and a two-term linear row with a
   larger constant is outside it.
 
-The lemmas mention no range literal, so any literal sharing those endpoints can
-reuse them. The pairing assumes a **same-sign** link; a sign-flipped link, as
+The pairing assumes a **same-sign** link; a sign-flipped link, as
 `Abs` has, needs the mirrored pairing.
 
 ### Rule: bounds-intersection
@@ -994,7 +998,7 @@ reuse them. The pairing assumes a **same-sign** link; a sign-flipped link, as
 - **Why it is true** — immediate from `v1 = v2`.
 - **Proof technique** — `RUP`, by **JP 3.2 (comparison)** against one half of
   the equality, licensed by **Theorem 2.9** with `B = 0` — the same licence as
-  rule 2's bridge lemmas, and the same shape: a lone bound *does* cross a
+  rule 2's bridge, and the same shape: a lone bound *does* cross a
   bit-sum equality, because each half is a difference row of degree 0.
 - **Reason** — the base reason plus the one bound literal being carried across.
   Minimal.
@@ -1376,7 +1380,8 @@ five of the six exist for a reason that will recur in the next family:
 five corruptions behind a testing-only `with_proof_mutation()`, each changing
 the proof and nothing else, registered as `equals_mutation_*` ctest lanes that
 pass only if veripb *refuses* the result. Two corrupt reasons and three corrupt
-emitted lemmas, over rules 1, 2 and 8. A sixth lane is the **control**: the
+emitted derivations (lemmas for rule 8, the `cases` split for rule 2), over
+rules 1, 2 and 8. A sixth lane is the **control**: the
 same instances, uncorrupted, verified. Without it a lane could be green because
 its instance does not verify either.
 
@@ -1405,9 +1410,9 @@ and are recorded in `equals_mutations.hh` and generalised in
   Two of the obvious no-overlap instances accept the mutation for exactly that
   reason before the third bites; the lane's instance puts the bound push
   behind a decision, with a fixed branching order so it is taken first.
-- **A narrow fixture would have said the bridge lemmas are unnecessary.** See
+- **A narrow fixture would have said the bridge is unnecessary.** See
   [rule 2](#rule-symmetric-difference-intervals) for the two widths at which
-  VeriPB accepts the lemma-free proof.
+  VeriPB accepts the conclusion without it.
 
 Of the issue's original mutation candidates, one has no site: "cite the wrong
 half of the equality" cannot be done, because no step in this family cites a
@@ -1638,8 +1643,8 @@ the solution set and the proof only. Documented rather than fixed.
 2 was skipped wholesale when either operand was not a bare
 `SimpleIntegerVariableID` and that a per-value rule covered the case, at one
 proof line per value. A registered view now owns its range literals, so the
-bridge lemmas resolve against it directly and there is nothing to fall back
-from: 360,012 proof lines at width 10⁴ become a flat 106 at every width up to
+bridge's bound atoms resolve against it directly and there is nothing to fall
+back from: 360,012 proof lines at width 10⁴ become a flat 106 at every width up to
 10⁶. The remaining gap between 106 and a bare variable's 40 is the linking
 layer's, priced in [view-range-literals.md](../view-range-literals.md), and is
 flat rather than width-proportional.

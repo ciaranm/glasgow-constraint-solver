@@ -330,7 +330,7 @@ That holds for every *pairwise* rule, and the energy rules are the
 exception (#1039). Their per-time at-most-ones are derived *from* the
 separation clause inside a `pol` (the overload check's bridge, below),
 so an optional pair's presence disjuncts land in each at-most-one, and
-the fold's pin, which states the at-most-one without them, is rejected.
+the fold, which states the at-most-one without them, is rejected.
 The answer is `Cumulative`'s: an optional task's
 activity flag carries its presence as a conjunct, and the bridge cancels
 the clause's disjuncts against it. See the time-indexed certificate's
@@ -482,7 +482,7 @@ reason-free and so still cacheable. The row is added once per presence
 two operations on a machine) put it in the clause twice, the halving
 leaves one copy, and a second row would leave a `present` behind that
 saturation cannot remove. Without the third conjunct nothing
-cancels them, and VeriPB rejects the fold's pin, which states the
+cancels them, and VeriPB rejects the fold, which states the
 at-most-one without them. That is so for a fold over two members as
 well as over more: the issue met it only on instances of three optional
 tasks or more, but its test lane rejects two-member folds too.
@@ -572,7 +572,7 @@ The optional task is #1039's. The network takes each pair's separation
 clause as the model states it, and an optional pair's carries both
 presences. They reach the comparators' case splits as a term the halves
 carry and the goal does not, which is the split `assume` exists to
-avoid, and VeriPB rejects the subproof. `ComparatorNetwork` has optional
+avoid, and VeriPB rejects the split. `ComparatorNetwork` has optional
 tasks of its own (`add_optional_task`, which 2D's relaxation uses), but
 they park an absent task at the top of a window the model fixes, which a
 propagator's reason-guarded window is not.
@@ -630,8 +630,14 @@ with the search unchanged. The proof halves, and the checking barely
 moves: VeriPB's `instructions:u` go down 6.5% for edge-finding and *up*
 3.5% for the set-based rule. Profiled, both set-based checks spend about
 60% of their time in unit propagation, which is the RUP steps, and a
-fold is a chain of `pol`s and an `ia` pin, cheap to check. So not
-deriving it again saves bytes rather than checking time. The set-based
+fold was then a chain of `pol`s and an `ia` pin, cheap to check. So not
+deriving it again saved bytes rather than checking time. The fold is now
+one `cases` line over the members, which costs VeriPB a RUP per member.
+Each member's negative branch fails, and the first VeriPB builds with the
+rule answered each failure with an implication scan of the whole database,
+which took `la01`'s edge-finding proof from 4.9 s to 713 s. VeriPB's `main`
+filters that scan through occurrence lists: there the proof checks in 4.5 s,
+against 4.2 s for the induction, and is 6% smaller. The set-based
 rule's small rise is consistent with the kept folds standing in the
 database that every later RUP propagates over, where re-derived ones
 were deleted on backtrack, but that has not been shown.
@@ -687,13 +693,11 @@ something must say how short the task can be before the bridge can
 cancel it. The obvious candidate — the duration's current lower bound —
 is a **state** fact, so citing it makes the bridge row reason-backed,
 and the reason's literals then sit inside the per-time at-most-ones,
-where `recover_am1_from_pairs` adds `m` of them to `m−1` copies of its
-running row and divides by `m`.
-
-**A uniform guard survives a case split's division — that is exactly
-what `ComparatorNetwork::assume` exploits — but not this fold's
-induction:** the coefficient grows, roughly `(2m−1)c/m`, instead of
-cancelling. So the pairs must be clean and the floor must be
+which `recover_am1_from_pairs` folds by cases on the members with no
+reason of its own. A member's branch then cannot propagate the others
+inactive without the reason's literals, so the fold does not close. It
+would close if the fold were stated under the reason, but then it could
+not be kept. So the pairs must be clean and the floor must be
 reason-free. It is the duration's **declared** lower bound, a model
 fact, as one cached RUP per task cited by every bridge; the non-strict
 zero-length escape is pinned false the same way, by the model's own
@@ -1682,11 +1686,12 @@ Four things are worth carrying away:
   1D's they carry the reason. That is what
   `ComparatorNetwork::assume_with_guarded_separations` is for (#982):
   the guard rides a **clause at coefficient one** and a **row at
-  `big()`**, and a clause must carry the *whole* guard, since every
-  goal the network derives offers the whole of it. Each pair's
-  refutations bring in only that pair's literals, so the rest are
-  weakened in with literal axioms, which add a term without moving the
-  degree.
+  `big()`**. Each pair's refutations bring in only that pair's
+  literals, and every goal the network derives offers the whole guard.
+  That used to mean weakening the rest in with literal axioms, since the
+  network's case splits cancelled each half against the negated goal;
+  now that they are `cases` steps, a half carrying fewer guard literals
+  is just a stronger line, and the clause is left as it is.
 - **State both time-axis bounds tightly**, at `t − size + 1` and `t`,
   rather than at the rectangle's own bounds. Not only is that a better
   nogood: it is what makes each refutation cancel to degree exactly
@@ -1772,13 +1777,14 @@ twice and in their pair's clause at coefficient two, the shape #1039
 folded once per variable in 1D. Nothing asks for that here.
 
 Two mutation lanes show both halves are load-bearing:
-`skip_presence_guard` (route B, on `sharp` with presences fixed to 1)
-and `skip_presence_conjunct` (route A, rejected at the pair clause's
-RUP). The second needs presences that are really undecided when a row is
-derived: over a presence fixed to 1 by its domain, unit propagation
-falsifies the clause's presence disjuncts without the conjunct, so that
-lane enumerates five unit squares in a box of four, branching on
-presences first.
+`skip_presence_guard` (route B, on `sharp`) and `skip_presence_conjunct`
+(route A, rejected at the pair clause's RUP). Both need presences that
+are really undecided when a row is derived: over a presence fixed to 1 by
+its domain, unit propagation falsifies the clause's presence disjuncts
+without the guard or the conjunct. So both branch on presences first,
+the conjunct's lane over five unit squares in a box of four. Route B's
+lane had presences fixed to 1 until the comparator network's gaps were
+concluded by `cases`, after which its corrupted proof verified.
 
 **What it does not reach.** The endgame lands on a statement about the
 *mandatory* set with no activity flags in it, which is exactly enough
@@ -1815,8 +1821,9 @@ zero-duration wire sits at `window_hi`, so the tie is with a task
 ending there too and the gap holds anyway. Parking is carried through
 every comparator by the same case split positivity was, so the issue's
 expected extra muxed flag per output is not needed. The gap lemma is
-then four halves (selector polarity × separation direction) in one `pbc`
-subproof. The pinned-duration mode is unchanged and byte-identical.
+then four halves (selector polarity × separation direction) and one
+[`cases`](veripb-facts.md#the-cases-rule) line over the selector and the
+separation's two flags. The pinned-duration mode is unchanged and byte-identical.
 
 Three things that went wrong on the way, so they are not rediscovered:
 
@@ -1831,8 +1838,8 @@ Three things that went wrong on the way, so they are not rediscovered:
   B's per-firing certificate at a node with a tighter window. The two
   coexist.
 - **Parking makes the constants quadratic in the window (#1082).** The
-  parking rows carry `K` on every duration bit, and their case splits
-  divide by `(1 + K)·span`, which for a window from zero is about
+  parking rows carry `K` on every duration bit, and the arithmetic over
+  them reaches about `(1 + K)·span`, which for a window from zero is about
   `2^(2·width)`. The members' 40-bit gate, which is sized for the
   pinned-duration network time-tabling uses (linear in `span`), let
   through windows this overflowed from 2^31 on, and `Integer` threw

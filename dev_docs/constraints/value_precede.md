@@ -19,8 +19,8 @@ before it. With a two-value chain it is `value_precede`; with a longer one it is
 `value_precede_chain`. It is the standard symmetry-breaking constraint for
 interchangeable values, and [`seq_precede_chain`](seq_precede_chain.md)
 installs nothing but this. One propagator per consecutive pair, a proof-only
-first-occurrence index per chain value in the encoding, and per inference a
-stated helper line and a RUP.
+first-occurrence index per chain value in the encoding, and per inference one
+`cases` line on whether the later value is absent.
 
 Three things to know before touching it.
 
@@ -30,11 +30,11 @@ Three things to know before touching it.
   fixed to `t` and only one earlier position can still hold `s`, it fixes that
   position to `s` (#1145). A chain is propagated pair by pair, which is weaker
   than GAC on the chain, and a repeated variable can defeat GAC on a pair.
-- **Each inference states a helper before its RUP.** The reasons are minimal,
+- **Each inference splits on the later value's absence.** The reasons are minimal,
   the earlier positions' `≠ s` literals, and with a reason that small, unit
   propagation cannot always see that `x_i = t` switches the precede row on.
-  So every inference first states `x_i = t ⇒ ¬[pos[t] ≥ n]`; see
-  [Rule: t-without-earlier-s](#rule-t-without-earlier-s).
+  So every inference is one `cases` line on `t`'s absent flag
+  `[pos[t] ≥ n]`; see [Rule: t-without-earlier-s](#rule-t-without-earlier-s).
 - **Its encoding is linear in the array per chain value.** Each chain value
   gets a proof-only index, `n` reified flags, up to `n` upper-bound rows and
   `n` existence rows of at most three terms each. That matches `cake_pb_cp`
@@ -175,8 +175,8 @@ of domain width**, and mentions only the `x_i = v` literals of chain values.
 ### Labels
 
 The labels are `cake_pb_cp`'s, value-keyed since #604 so that no two rows share
-one. No rule cites a row by label: every inference is a RUP, after at most one
-RUP helper line.
+one. No rule cites a row by label: every inference is a RUP or a one-variable
+`cases` line.
 
 ### Cake conformity
 
@@ -198,7 +198,7 @@ that section `none`. The `pos[v] ≤ n` row exists because cake added it upstrea
 - **At the root:** nothing emitted by the family.
 - **Lazily:** the `pos[v] ≥ k` atoms beyond the reified flags are introduced in
   the proof on first use, as for any proof-only integer variable.
-- **Deleted:** each inference's helper line, which is temporary.
+- **Deleted:** nothing per inference: each is one line at the inference's level.
 - **Naming:** `pos[v]`'s bits are `v[id][<v>_<b>][pos]` and its flags
   `v[id][<v>_<k>][pge]`, cake's value-keyed names, so an external tool finds
   them by the constraint ID and the value.
@@ -213,7 +213,7 @@ that section `none`. The `pos[v] ≤ n` row exists because cake added it upstrea
 
 `prepare()` returns whether the chain has two values. `define_proof_model()`
 builds the encoding above, and keeps each chain value's `[pos[v] ≥ n]` flag for
-the propagators' helper lines. There is no initialiser; nothing is computed
+the propagators' case splits. There is no initialiser; nothing is computed
 once at the root.
 
 ### Propagator inventory
@@ -347,8 +347,8 @@ refuses a view offset outside it. Probes:
    proof will read them, so with proofs off they cost nothing. With proofs on,
    a call that removes `t` from `α + 1` positions builds `O(α²)` literals,
    which is what the proof lines it writes contain.
-3. **The proof side.** Per inference, one helper line and one RUP. No second
-   form, so no gate.
+3. **The proof side.** Per inference, one `cases` line (before PR #421, one
+   helper line and one RUP). No second form, so no gate.
 4. **The audit lane.** One row, `ValuePrecede`, pinned `Clean`:
    `ValuePrecede{1, 2, wide(p, 4)}`, four plain variables over `0..10⁹`. It
    does not vary holes, chain length,
@@ -372,8 +372,9 @@ chain of the facts in
 [`justification-techniques.md`](../justification-techniques.md): the inference
 stated under its reason (Theorem 2.6), opposing bounds on one bit sum
 (Theorem 2.7), and a bound crossing a difference row with `B = 1`
-(Theorem 2.9). Rules 1 and 2 state one helper line first, by Theorem 2.7, which
-unit propagation cannot find for itself; rule 3 needs none.
+(Theorem 2.9). Rules 1 and 2 are a `cases` step on `[pos[t] ≥ n]`, which unit
+propagation cannot settle for itself (they used to state one helper line first,
+by Theorem 2.7, and then RUP); rule 3 needs no split.
 
 **Each reason is minimal.** It names only the literals the RUP uses: the
 earlier positions' `x_{i'} ≠ s`, and for rule 2 the fixed `x_γ = t`. Until
@@ -387,10 +388,9 @@ rule 1).
 subhint. Measured on the probe enumerations: 63 annotations for a two-value
 chain over six variables in `0..3`, 64 for a three-value chain, all that form.
 
-**No justification reads `state`.** Rules 1 and 2 are `JustifyExplicitly` with
-`ThenRUP::Yes`, whose `emit` writes the helper line from the position and the
-value it was given; the reasons are built before the inference, from the
-decision's own scan.
+**No justification reads `state`.** Rules 1 and 2 are `JustifyUsingCases` over
+the pair's `[pos[t] ≥ n]` flag, built once at install; the reasons are built
+before the inference, from the decision's own scan.
 
 ### Rule: t-without-earlier-s
 
@@ -412,16 +412,17 @@ decision's own scan.
 - **Why it is true** — an occurrence of `t` at `i` needs an `s` at some
   `i' < i`, and no position before `α` can hold `s`. At `α` itself, "before"
   excludes `α`, so `t` there has no `s` before it either.
-- **Proof technique** — a helper line, then `RUP`, our own procedure, with these
-  preconditions: the reason fixes `x_{i'} ≠ s` for every `i' < i`, and the
-  encoding has the upper-bound, existence and precede rows above.
-  1. **Helper:** `x_i ≠ t ∨ ¬[pos[t] ≥ n]`, temporary. Under its negation the
-     upper-bound row for `t` at `i` gives `pos[t] ≤ i`, and the flag's
-     reification gives `pos[t] ≥ n`. Since `i < n`, these are opposing bounds
-     on one bit sum, so unit propagation refutes them (Theorem 2.7), and the
-     helper is RUP.
-  2. **The removal.** By Theorem 2.6 it is enough to refute `x_i = t` with the
-     reason assumed. The helper makes `[pos[t] ≥ n]` false, which switches on
+- **Proof technique** — one `cases` step on `[pos[t] ≥ n]`, our own procedure,
+  with these preconditions: the reason fixes `x_{i'} ≠ s` for every `i' < i`,
+  and the encoding has the upper-bound, existence and precede rows above. By
+  Theorem 2.6 it is enough to refute `x_i = t` with the reason assumed, in
+  each branch.
+  1. **`[pos[t] ≥ n]` true:** the upper-bound row for `t` at `i` gives
+     `pos[t] ≤ i`, and the flag's reification gives `pos[t] ≥ n`. Since
+     `i < n`, these are opposing bounds on one bit sum, so unit propagation
+     refutes them (Theorem 2.7). (Before PR #421 this branch was a helper
+     line, `x_i ≠ t ∨ ¬[pos[t] ≥ n]`, followed by a RUP.)
+  2. **`[pos[t] ≥ n]` false:** that switches on
      the precede row `pos[t] − pos[s] ≥ 1`. The upper-bound row for `t` gives
      `pos[t] ≤ i`. The existence rows for `s` at `0, …, i − 1` climb under the
      reason, each `x_{i'} = s` disjunct being false, to `[pos[s] ≥ i]`, and its
@@ -429,8 +430,9 @@ decision's own scan.
      difference row and the upper bound `pos[t] ≤ i` are Theorem 2.9's
      contradictory triple, with `B = 1`.
 
-  **Why the helper is needed.** Without it, nothing makes `[pos[t] ≥ n]`
-  false, and the precede row stays off. `pos[t] ≤ i` alone fixes no bit
+  **Why the split is needed.** Without it, nothing makes `[pos[t] ≥ n]`
+  false, and the precede row stays off; emptying the case list fails five
+  ValuePrecede and SeqPrecedeChain lanes. `pos[t] ≤ i` alone fixes no bit
   unless `i` sits just below a power of two, and Theorem 2.7 only bites once
   the flag is assumed true, which unit propagation never does. Until #1145
   the whole-scope reason hid this: it stated every earlier position's domain,
@@ -456,12 +458,13 @@ decision's own scan.
   six-variable probe.
 - **Hint** — `hints::ValuePrecede`: `originator`, the `ConstraintID`.
 - **Offline reconstructibility** — `offline`. The clause names the removed
-  literal, and the rest follows from the database once the helper is
-  restated. The helper is fixed by the removed literal and the pair: it is
+  literal, and the rest follows from the database once the split is
+  restated. The split is fixed by the removed literal and the pair: it is
   `¬[x_i = t]` together with `t`'s absent flag, which the value-keyed name
   `v[id][<t>_<n>][pge]` finds.
-- **Proof size** — three lines per removal (the helper, the RUP, the helper's
-  deletion). The RUP has `i + 1` literals and the helper two. Width-independent.
+- **Proof size** — one `cases` line per removal, of `i + 1` literals, split on
+  one flag. Width-independent. (Before PR #421, three lines: the helper, the
+  RUP, and the helper's deletion.)
 - **Gaps** — `None.`
 - **Tightness** — `Shown`, by hand: no lane. Each corruption below was run with
   `value_precede_test` over seeds 1, 2 and 3 (`tmp/vp1145`). Dropping the last
@@ -472,7 +475,9 @@ decision's own scan.
   five-position fixture also runs with its branching seed pinned to 10, so
   dropping the helper from removals alone is rejected on every seed (40 of
   seeds 1 to 40, against 4 of 40 without the pinned run): a lane for the
-  helper, though not a registered mutation lane.
+  helper, though not a registered mutation lane. These runs were of the helper
+  form, before PR #421; emptying the `cases` line's case list fails five
+  ValuePrecede and SeqPrecedeChain lanes.
 
 ### Rule: s-forced-before-fixed-t
 
@@ -491,11 +496,13 @@ decision's own scan.
   discharges the pair, so the propagator then disables itself.
 - **Why it is true** — `x_γ = t` needs an `s` at some position before `γ`,
   and of those only `α` can still hold it.
-- **Proof technique** — the same two steps as rule 1, about `γ`: the helper
-  `x_γ ≠ t ∨ ¬[pos[t] ≥ n]`, then a RUP of `x_α = s` under the reason. Under
+- **Proof technique** — the same `cases` step as rule 1, about `γ`: one line
+  on `[pos[t] ≥ n]` concluding `x_α = s` under the reason. Where the flag is
+  true, `x_γ = t` opposes it on `pos[t]`'s bits. Where it is false, under
   `x_α ≠ s` and the reason, the existence rows for `s` climb past every
   position before `γ` to `[pos[s] ≥ γ]`, and `x_γ = t` gives `pos[t] ≤ γ`
-  against the switched-on precede row, as before. (The reason does not say
+  against the switched-on precede row, as before. (Before PR #421, the helper
+  `x_γ ≠ t ∨ ¬[pos[t] ≥ n]`, then a RUP.) (The reason does not say
   that `x_γ ≠ s`, but `x_γ = t` does, so the climb can go one step further;
   that changes nothing, since a larger lower bound on `pos[s]` makes the
   triple more contradictory, not less.)
@@ -509,13 +516,13 @@ decision's own scan.
   ```
   (`tmp/vp1145/fam/rules.cc`, mode `force`.)
 - **Hint** — `hints::ValuePrecede`: `originator`.
-- **Offline reconstructibility** — `offline`, as rule 1: the helper is fixed
+- **Offline reconstructibility** — `offline`, as rule 1: the split is fixed
   by the clause's one negative `= t` literal.
-- **Proof size** — three lines, as rule 1, of `γ + 1` literals.
+- **Proof size** — one `cases` line, as rule 1, of `γ + 1` literals.
 - **Gaps** — `None.`
 - **Tightness** — `Shown`, by hand, as rule 1: dropping the helper, dropping
-  `x_γ = t` from the reason, and dropping an earlier position's `≠ s` are each
-  rejected on seeds 1, 2 and 3.
+  `x_γ = t` from the reason, and dropping an earlier position's `≠ s` were
+  each rejected on seeds 1, 2 and 3, in the helper form before PR #421.
 
 ### Rule: repeated-value-absent
 
@@ -530,7 +537,7 @@ decision's own scan.
 - **Why it is true** — the first occurrence of `s` would need an earlier `s`.
 - **Proof technique** — `RUP`, ours. Under `x_i = s`, the upper-bound row
   gives `pos[s] ≤ i < n`, against the `nos` row `pos[s] ≥ n` (Theorem 2.7). No
-  helper is needed: the `nos` row is unconditional.
+  split is needed: the `nos` row is unconditional.
 - **Reason** — empty. The derivation needs only the encoding.
 - **Assertion** — `x_i ≠ s`. Measured at `Inferences`, chain `(2, 2)` over
   two variables in `0..3`:
@@ -677,8 +684,9 @@ the fully-justified proof is 7,995 lines and verifies in 0.20 s, of which **293
 lines (3.7%) are this family's**. The rest is the enumeration's own. The OPB is
 433 rows at `n = 7`, and grows as `Θ(k·n)` rows and `Θ(k·n)` terms since #1413.
 
-**Since #1145** each inference is three lines, not one (the helper, the RUP,
-and the helper's deletion), but each is shorter. Measured with the chain
+**Since #1145** each inference was three lines, not one (the helper, the RUP,
+and the helper's deletion), but each was shorter; PR #421 made it one `cases`
+line, and the figures below were not re-measured. Measured with the chain
 `1..7` over seven variables (`tmp/vp1145/bench`, `spc_gcs.cc` mode `vp`, both
 verified `s VERIFIED`):
 
@@ -687,8 +695,8 @@ verified `s VERIFIED`):
 | first position first, smallest value | 7,995 | 325,907 | 0.20 s | 8,553 | 319,367 | 0.17 s |
 | last position first, largest value | 17,107 | 713,372 | 0.35 s | 10,810 | 379,795 | 0.20 s |
 
-Forwards there are still 293 inferences, now 879 lines (10.3%), and the proof
-is smaller in bytes. Backwards, the failures the forcing rule removes take
+Forwards there are still 293 inferences, 879 lines at #1145 (10.3%), and the
+proof is smaller in bytes. Backwards, the failures the forcing rule removes take
 their nogoods with them.
 
 **Assertion levels.** At `Off` every probe proof verifies (`probes/runfam.sh`:
@@ -711,7 +719,7 @@ array in one call).
 ### Proof-logging gaps
 
 `None.` Every inference is justified at `Off`, and the propagator is the same
-with proofs on or off. The helper lines are proof-only, and the reasons are
+with proofs on or off. The case splits are proof-only, and the reasons are
 built only when a proof reads them. (One probe proof fails at `Links`, in the shared literal
 layer, not in this family: see [Proof performance](#proof-performance).)
 
@@ -722,19 +730,14 @@ layer, not in this family: see [Proof performance](#proof-performance).)
   `{0, 1}, {0, 2, 3}, {2, 3}`.
 - **A repeated variable can defeat GAC on a pair,** since the two halves of
   Law and Lee reason about positions, not variables.
-- **Each inference costs three proof lines,** since the helper is stated and
-  deleted every time.
 
 ### Next steps
 
 1. **Chain GAC.** Pairwise GAC is what Gecode does too; a chain algorithm
    would be strictly stronger, and this audit did not confirm who first
    published one. No issue filed.
-2. **State each helper once.** `x_i = t ⇒ ¬[pos[t] ≥ n]` holds outright, so
-   it could be derived once per position and pair, at the top level, rather
-   than stated and deleted per inference. That would take a proof from three
-   lines per inference to about one. Small, and only worth it if this family's
-   share of a proof grows.
+2. **State each helper once.** Moot since PR #421: the helper is gone, and
+   each inference is already one `cases` line.
 
 (Until #1145 the first steps here were Law and Lee's forcing rule, minimal
 reasons, and emptying a repeated chain value in one call. #1426 did all

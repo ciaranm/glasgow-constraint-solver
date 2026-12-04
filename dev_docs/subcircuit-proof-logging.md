@@ -9,7 +9,7 @@ it is the right one anyway, because a subcircuit's propagators have to *count*
 the tour as well as walk it, and only an arithmetic labelling lets a proof do
 that in a bounded number of steps. The price is that every reachability inference
 has to perform an induction the checker will not do for itself: `n` layers of
-lemmas, each a plain RUP, chained by hand.
+lemmas, each one `cases` line over the candidates, chained by hand.
 
 ## What the constraint says
 
@@ -238,7 +238,8 @@ descent, unit propagation does not do induction, and it would have to case-split
 over which node is the parent. That is exactly this encoding, and exactly this
 problem. `Reachable` escaped it by writing a breadth-first unfolding instead;
 `SubCircuit` cannot, because it needs the labelling for `derive_tour_at_most`'s
-counting. So the induction is performed explicitly, and the case split written out.
+counting. So the induction is performed explicitly, and each layer's case split is
+one `cases` line.
 
 Forward, the fact derived at each layer `t` for each node `x` the anchor has not
 reached within `t` steps is
@@ -254,13 +255,15 @@ steps cannot point at `x`, or `x` would have been reached within `t` — that is
 the reason. A `q` it had not reached carries `E(t-1, q)`, so `q` at `t-1` is off
 the tour and cannot point at `x` either. At `t = 0` the step row asks for position
 `-1`, which the position variable's own lower bound refuses, so the first layer
-stands alone. `E(t, x)` is emitted at `ProofLevel::Current` so the next layer has
-it; that is how the layers chain.
+stands alone. `E(t, x)` is one `cases` line over the atoms `succ[q] = x` of the
+candidate predecessors, emitted at `ProofLevel::Current` so the next
+layer has it; that is how the layers chain.
 
 Backward is the same shape and the same length of induction with `t` running from
 `n-1` **down** to `0`, because there it is what `x`'s *successor* does that settles
 `x`. Each candidate `y` that also cannot reach the anchor is put at `t+1` by the
 step row, `G(t+1, y)` makes it a self loop, and value `y` is then taken twice.
+`G(t, x)` is one `cases` line over the atoms `succ[x] = y`.
 
 #### What is load-bearing, and what only looked it
 

@@ -521,8 +521,8 @@ are checked against the solver's own OPB (workflow 1), where they verify. The
   dead nodes and `¬g_dn` lemmas for terminals below the load's lower bound, at
   `ProofLevel::Current`, recorded in the backtrackable `DeadCache` so that a
   subtree writes each at most once (`:177–181`, `:1872–1874`), plus the
-  cap-exceeded, lower-bound, interior-hole and terminal `pol`s and RUPs at
-  `Temporary`.
+  cap-exceeded, lower-bound and interior-hole `pol`s and RUPs, and the
+  terminal `pol`s and `cases` lines, at `Temporary`.
 - **During search, Stages 2 and 4:** Stage 2 writes nothing but its
   conclusions. Stage 4 writes, at `Temporary` under the tracker's level, per
   bin whose row it uses one `pol`, preceded by one weakening RUP when some
@@ -546,7 +546,7 @@ are checked against the solver's own OPB (workflow 1), where they verify. The
   that fails (`:801`, `:838`) unwinds past `:842` the same way. This is
   `Knapsack`'s defect, by code reading: not unsound, since the lines are swept
   by the next forget of that level (normally the next propagator call at the
-  same depth), but it breaks the rule `inference_tracker.hh:700–715` states,
+  same depth), but it breaks the rule `inference_tracker.hh:782–794` states,
   that the code which opens a temporary level closes it, and leaves a failing
   call's lines live until then. `PerCall` and Stage 4 do not open a level of
   their own; the tracker's `JustifyExplicitly` path closes its level on a
@@ -1187,8 +1187,10 @@ procedures in turn, and one is guaranteed to succeed.
 - **Proof technique** — `PerCall`: as rule 7; the walk starts from the
   terminals the negated bound leaves, and the terminal lines rule out the rest.
   `Upfront`: per surviving terminal, a `pol` of the `_le` row with the
-  terminal's `≥` flag and its RUP `¬g_up ∨ loads[b] ≥ lo`, the mirror for `≤ hi`,
-  then the two bounds by RUP from the last layer's at-least-one; below the
+  terminal's `≥` flag, and the mirror for `≤ hi`; then each bound by one `cases`
+  line over the surviving terminals' `g_up` (or `g_dn`) flags, where the RUPs
+  `¬g_up ∨ loads[b] ≥ lo` per terminal and the two bounds by RUP used to be;
+  below the
   lower bound, the terminals are first killed by a `pol` against the `_ge` row
   and the load's bound and two `Current` lemmas (`:704–735`). That is
   `Knapsack`'s rule 5.
@@ -1201,8 +1203,8 @@ procedures in turn, and one is guaranteed to succeed.
   ```
 - **Hint** — `hints::BinPacking`.
 - **Offline reconstructibility** — `offline`.
-- **Proof size** — as rule 7 for `PerCall`; for `Upfront`, four lines per
-  surviving terminal and two more, each with the full reason.
+- **Proof size** — as rule 7 for `PerCall`; for `Upfront`, two `pol`s per
+  surviving terminal and two `cases` lines with the full reason.
 - **Gaps** — `None.`
 - **Tightness** — `Not shown` (see rule 7's hand-run lanes, which include a
   bound cut).

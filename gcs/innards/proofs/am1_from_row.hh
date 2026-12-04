@@ -77,8 +77,11 @@ namespace gcs::innards
      * over several resources needs. Nor is the result pinned with an `ia` step.
      * Every step here is sound whatever it is fed, so wrong demands land on a
      * weaker line and nothing objects until something says what the line is
-     * meant to be --- that pin belongs to whatever the caller finally claims,
-     * and both in-tree callers have one.
+     * meant to be --- that belongs to whatever the caller finally claims, and
+     * both in-tree callers say it: recover_am1_from_row with an `ia` pin, and
+     * the inferred disjunctive's recipe with the `cases` step of
+     * recover_am1_from_pairs(), whose members' branches fail to close on a
+     * line too weak to propagate.
      *
      * Returns the bound the line will carry. Throws if the members do not
      * overshoot the capacity: a set that fits has no bound to recover, and

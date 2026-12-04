@@ -297,8 +297,8 @@ auto main(int argc, char * argv[]) -> int
     expect(check_route_a(four, 4, 12, 12, "row_offset_too_strong", 1, false, comparator_network_mutation::None{}, false, 3),
         VeripbRejects{GCS_VERIPB_REJECTS_HINT}, "row_offset_too_strong");
     // Parking is what carries a zero duration through the gap lemma.
-    expect(check_route_a(four, 4, 12, 9, "drop_parking", 0, false, comparator_network_mutation::DropParking{}), VeripbRejects{GCS_VERIPB_REJECTS_PBC},
-        "drop_parking");
+    expect(check_route_a(four, 4, 12, 9, "drop_parking", 0, false, comparator_network_mutation::DropParking{}),
+        VeripbRejects{GCS_VERIPB_REJECTS_CASES}, "drop_parking");
 
     // A height equal to the wires' span: window [0, 7) is three bits, and a
     // rectangle of height 7 pinned at y = 0. Its upper-bound half degenerates

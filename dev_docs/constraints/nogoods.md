@@ -237,7 +237,7 @@ nogood would be one more literal in the clause.
   `Nogoods`).
 - **Engine coupling, which is most of this family:** `solve.cc` installs and
   grows the store and derives every learned clause in the proof
-  (`ProofLogger::emit_learned_nogood`, `proof_logger.cc:447-461`), and
+  (`ProofLogger::emit_learned_nogood`, `proof_logger.cc:495-509`), and
   `Stats::learned_nogoods` is the store's size at the end of the solve
   (`solve.cc:519-520`).
 

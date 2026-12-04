@@ -263,7 +263,7 @@ clique rows under the same ID; `opb/circuit_5.opb` against `circuit_gac_5.opb`).
 | `with_prune_root` | on | yes |
 | `with_prune_skip` | on | yes |
 | `with_fix_req` | on | yes |
-| `with_prove_am1_by_contradiction` | on | yes: at-most-ones by proof by contradiction (`pbc`), else by a clique of pairs |
+| `with_prove_am1_by_contradiction` | on | yes: at-most-ones by one `cases` line over the atoms (a `pbc` before PR #421), else by a clique of pairs |
 | `with_short_reasons` | on | yes: one reified flag stands for the reason |
 
 Three more, `with_prune_within`, `with_prove_using_dominance` and
@@ -279,8 +279,8 @@ propagation only.
 **`with_required_node()`**, `SubCircuit`, every algorithm: see
 [Semantics](#semantics). It changes which node anchors the encoding, so it
 can change the OPB. Under `Check` and `Prevent` it changes no propagation:
-the propagator receives the anchor only under `SCC` (`subcircuit.cc:1219`,
-`:1263–1267`), and the named node, its own index already gone, is an evidence
+the propagator receives the anchor only under `SCC` (`subcircuit.cc:1212`,
+`:1256–1260`), and the named node, its own index already gone, is an evidence
 node with or without the option; what changes is the certificate, since a
 closed cycle that misses the anchor becomes one telescoping `pol`
 (`subcircuit.cc:209–219`). Under `SCC` it also moves the walks' start. It
@@ -416,7 +416,7 @@ clamp), not growth with the width (`tmp/fd-graph/codex/circuit/searchwidth/`).
 `SubCircuit`'s does ([Interval efficiency](#interval-efficiency), point 3;
 #1326).
 
-**`SubCircuit`**, this solver's (`subcircuit.cc:1084–1208`). `pos[i]` over
+**`SubCircuit`**, this solver's (`subcircuit.cc:1077–1201`). `pos[i]` over
 `0..n-1` (`p[<k>_subpos]`), and `L = Σᵢ [succ[i] ≠ i]` the tour length as a sum
 of literals, not a variable:
 
@@ -437,7 +437,7 @@ unanchored:
 
 The anchor is `with_required_node()`'s node, else the lowest-numbered node
 whose own index is out of its successor's declared domain, else none
-(`subcircuit.cc:1068–1074`). Off-tour nodes sit at position zero, so the
+(`subcircuit.cc:1061–1067`). Off-tour nodes sit at position zero, so the
 positions are not a permutation and `pos[x] ≥ 1` means "on the tour"; the
 design note explains why that is load-bearing. **Definitional**, with one
 deliberate exception the note argues for: the unanchored wrap rows exist so
@@ -553,9 +553,12 @@ against the solver's own OPB.
 
 - **At the root:** nothing for `Prevent` or `SubCircuit`. `Circuit`'s `SCC`
   writes, the first time any of its justifications needs a precedence flag,
-  `Θ(n³)` lines recovering an all-different over the positions
-  (`prove_pos_alldiff_lines`): at-least-one and at-most-one rows over every
-  `pos[i] = j`, at `ProofLevel::Top`.
+  `Θ(n²)` lines of `Θ(n)` terms by default, recovering an all-different over the
+  positions (`prove_pos_alldiff_lines`): at-least-one and at-most-one rows
+  over every `pos[i] = j`, at `ProofLevel::Top`. Each at-least-one for
+  `j ≥ 1` is a `pol` over one `cases` line per `i`, split on `succ[i]`; each
+  at-most-one is one `cases` line over the atoms, or a clique of `Θ(n²)` pairs
+  without `with_prove_am1_by_contradiction`.
 - **Kept for the rest of the proof** (`ProofLevel::Top`, cached so as never to
   be re-derived): `Circuit`'s precedence flags `d[r][i]` ("`pos[r] > pos[i]`",
   defined by redundance with a subproof that the two positions differ; until
@@ -823,16 +826,16 @@ for propagation, not for every proof: a successor declared wide makes
    successor array (plus the size, for the tour-size rules), one literal per
    fixed variable and two bounds plus one per hole run otherwise, and found one
    step per run (#935). `Circuit` `SCC` snapshots it at the top of each call,
-   only when a proof will read it (`circuit_scc.cc:1233`; until #1438 on every
+   only when a proof will read it (`circuit_scc.cc:1217`; until #1438 on every
    call, unguarded by `want_reasons()` and with proofs off); everything else
    builds it at the inference site.
    Not minimal anywhere: see the rules.
 3. **The proof side.** Per value. `Circuit`'s position at-least-ones and
    at-most-ones are over values `0..n-1`. `SubCircuit`'s pigeonhole names
    every value deliberately (`large-domains.md` records the exception), on the
-   premise, in the comment at `subcircuit.cc:546–548`, that a successor's
+   premise, in the comment at `subcircuit.cc:529–534`, that a successor's
    definition range is the node set. **That premise is false for a successor
-   declared wide.** `need_value_at_least_one` (`subcircuit.cc:538–549`) takes
+   declared wide.** `need_value_at_least_one` (`subcircuit.cc:521–535`) takes
    each successor's at-least-one line, which has one term for every value of
    the **declared** range (`names_and_ids_tracker.cc:566–576`), each needing
    its own equality literal; `define_bound` has narrowed the domain but not
@@ -949,7 +952,7 @@ written; they are cited per rule as history, not as lanes.
 
 - **Infers** — a contradiction, at the root.
 - **Fires when** — the constructor finds the same non-constant variable in two
-  slots, in either class (`circuit.cc:50–65`, `subcircuit.cc:972–987`); the
+  slots, in either class (`circuit.cc:50–65`, `subcircuit.cc:958–973`); the
   root contradiction is installed instead of every propagator.
 - **Strength** — `GAC` on this shape: there is no solution.
 - **Algorithm** — sort a copy of the non-constant successors and look for
@@ -1094,7 +1097,7 @@ written; they are cited per rule as history, not as lanes.
   pruning can reduce a successor to one value after the value consistent pass
   has run, and `propagate_circuit_using_scc` then drops fixed variables from
   the unassigned list and calls the small-cycle pass without running that
-  pass again (`circuit_scc.cc:1071–1083`), so a closed short cycle reaches the
+  pass again (`circuit_scc.cc:1177–1187`), so a closed short cycle reaches the
   `j == j0` walk. The fact-check found it in 5 and 7 of 300 random-branching
   proofs at default settings, every one verifying; its reproducer
   (`tmp/fd-graph/factcheck/circuit/b/r6/rej.cc`, arguments `1 0 random
@@ -1124,9 +1127,9 @@ reached node, and that each reached node holds at most one of them; the sum
 is the pigeonhole. Positions relative to `w ≠ 0` are the thesis's
 `dist(w, i)`, defined as flags `q[w][i]ge<k>` / `eq<k>` over precedence flags
 `d[w][i]`, each introduced by redundance with a subproof that two positions
-differ, which needs the `Θ(n³)` position all-different of
-[Proof-time state](#proof-time-state). At-most-ones are by proof by contradiction
-(`pbc`, the default) or a clique of pairs. Per firing: `O(n · Σ|dom|)` lines in the
+differ, which needs the position all-different of
+[Proof-time state](#proof-time-state). At-most-ones are by one `cases` line over
+the atoms (the default; a `pbc` before PR #421) or a clique of pairs. Per firing: `O(n · Σ|dom|)` lines in the
 worst case (a layer per reached node, a lemma per edge out of it), each
 carrying the reason or `sr`; on the 12-node enumeration, 857 firings wrote
 9,474 `Next implies` lemmas and 7,316 layer sums.
@@ -1142,8 +1145,10 @@ carrying the reason or `sr`; on the 12-node enumeration, 857 firings wrote
 - **Why it is true** — the tour visits every node from every node, so there is
   one component; this one cannot reach the root.
 - **Proof technique** — `counting argument`, built as a `RUP sequence` of
-  layer lemmas summed by `pol`, over flags introduced by `redundance`, with
-  each at-most-one by `proof by contradiction` (the default) or a `pol` over
+  layer lemmas, each node's step to the next layer one `cases` line over its
+  successor's values, summed by `pol`, over flags introduced by `redundance`, with
+  each at-most-one by one `cases` line over its atoms (the default; it was a
+  `proof by contradiction` refuting each atom in turn) or a `pol` over
   pairs: JP 6.2, `ReachTooSmall` from the component's root. Thesis Chapter 6;
   McIlree, McCreesh and Nordström, CPAIOR 2024. The procedure's precondition
   is A1, a vertex whose reachable set in the reason's graph is smaller than
@@ -1232,7 +1237,7 @@ carrying the reason or `sr`; on the 12-node enumeration, 857 firings wrote
   skip a subtree aside, and no tour can use those (rules 11 and 12).
 - **Proof technique** — as rule 7, JP 6.16, `ReachTooSmall` under the
   assumption `succ[v] ≠ u`, run from `v`, the edge's tail
-  (`circuit_scc.cc:1023–1024`), where the thesis runs it from the subtree's
+  (`circuit_scc.cc:1125–1126`), where the thesis runs it from the subtree's
   root. **Like rule 8, its precondition is that skip edges are already
   pruned**, which the code met only with `with_prune_skip` on until #1367,
   and now meets in the proof either way (see rule 8). Before it, with prune
@@ -1258,7 +1263,7 @@ carrying the reason or `sr`; on the 12-node enumeration, 857 firings wrote
   line. At `Definitions`, `Links` and `Inferences`, **the bare unit**
   `a 1 i[_2][eq0] >= 1 ::circuit:((constraint_id _7));`
   (`fire/circuit_prune_root_test_inf.pbp`), because the assertion path passes
-  `NoReason` (`circuit_scc.cc:1029`). The clause is not a consequence of the
+  `NoReason` (`circuit_scc.cc:1131`). The clause is not a consequence of the
   model: over 40 random nine-node enumerations, 5 of the 400 `circuit`
   assertions were falsified by a later `solx` in the same proof, every one a
   positive equality, so every one from this rule; none of `Prevent`'s 441 was,
@@ -1293,9 +1298,9 @@ carrying the reason or `sr`; on the 12-node enumeration, 857 firings wrote
   assertion levels.
 - **Assertion** — at the assertion levels, the bare unit `a 1 ~i[_5][eq0] >= 1
   ::circuit:((constraint_id _8));` (`fire/circuit_prune_skip_test_inf.pbp`),
-  through `circuit_scc.cc:979`. Wrong in the same way as rule 10
-  (*assertion reasons*), from a call site of the same shape (`:979`, shared
-  with rule 12, against rule 10's `:1029`); the 40 enumerations above
+  through `circuit_scc.cc:1059`. Wrong in the same way as rule 10
+  (*assertion reasons*), from a call site of the same shape (`:1059`, shared
+  with rule 12, against rule 10's `:1131`); the 40 enumerations above
   produced only one or two of these units, and none was seen falsified.
 - **Hint** — `hints::Circuit`.
 - **Offline reconstructibility** — `search` once the reason is passed, as
@@ -1309,16 +1314,19 @@ carrying the reason or `sr`; on the 12-node enumeration, 857 firings wrote
 
 - **Infers** — `succ[v] ≠ w`, for an edge from a node `v` in the subtree being
   explored to a node `w` visited before the previous subtree began
-  (`circuit_scc.cc:963`): an edge that skips at least one subtree backwards.
+  (`circuit_scc.cc:1038`): an edge that skips at least one subtree backwards.
 - **Fires when** — as rule 11, for a target other than the root.
 - **Strength** — `partial`.
 - **Algorithm** — as rule 7.
 - **Why it is true** — taking the edge would require visiting the root both
   between `w` and the skipped subtree's root and between that root and `v`.
 - **Proof technique** — JP 6.15: two `ReachTooSmall`s under the assumed edge,
-  each under an ordering flag (`ord1`, `ord2`, defined by `redundance`), then a
-  `pol` combining the two with the position rows, and the conclusion by RUP
-  (`prove_skipped_subtree`).
+  each under an ordering flag (`ord1`, `ord2`, defined by `redundance`), then
+  two position clauses, each a `pol` and a RUP, and the conclusion by `cases`
+  on the two ordering flags: under either ordering a `ReachTooSmall` rules the
+  edge out, and under neither the position clauses do
+  (`prove_skipped_subtree`). The split is not load-bearing, since unit
+  propagation reaches the conclusion without it, but it states the argument.
 - **Reason** — as rule 10.
 - **Assertion** — at the assertion levels, the bare unit `a 1 ~i[_7][eq3] >= 1
   ::circuit:((constraint_id _8));` (`fire/circuit_prune_skip_test_inf.pbp`).
@@ -1360,7 +1368,7 @@ solver's, and their soundness is argued in **Why it is true** and in the note.
 - **Infers** — `succ[m] = m` for every node `m` off a closed cycle of two or
   more fixed edges, as one `infer_all`.
 - **Fires when** — the fixed-edge walk finds such a cycle, any algorithm
-  (`subcircuit.cc:879–895`).
+  (`subcircuit.cc:865–880`).
 - **Strength** — `partial`. Francis and Stuckey's *check*. With an anchor off
   the cycle, one of the literals is `succ[a] = a`, already false, so the rule
   is a contradiction.
@@ -1395,7 +1403,7 @@ solver's, and their soundness is argued in **Why it is true** and in the note.
   some node off the chain is known to be on the tour.
 - **Fires when** — `Prevent` and `SCC`; the evidence node is the
   lowest-numbered node off the chain whose own index has left its domain
-  (`subcircuit.cc:946–963`).
+  (`subcircuit.cc:931–949`).
 - **Strength** — `partial`. Francis and Stuckey's *prevent*.
 - **Algorithm** — `O(n)` per chain to find evidence, so `O(n²)` per call at
   worst.
@@ -1419,7 +1427,7 @@ solver's, and their soundness is argued in **Why it is true** and in the note.
 
 - **Infers** — `succ[m] = m` for every node the anchor cannot reach, as one
   `infer_all`.
-- **Fires when** — `SCC` with an anchor (`subcircuit.cc:902–907`).
+- **Fires when** — `SCC` with an anchor (`subcircuit.cc:891–896`).
 - **Strength** — `partial`, the forward half of Francis and Stuckey's rule for
   the component containing a required node.
 - **Algorithm** — `reachable_layers`: `n` layers, each a pass over the reached
@@ -1427,13 +1435,13 @@ solver's, and their soundness is argued in **Why it is true** and in the note.
   table.
 - **Why it is true** — the tour is a cycle through the anchor, so everything
   on it is reachable from the anchor.
-- **Proof technique** — `RUP sequence` with one `counting argument`, ours
-  (`derive_unreachable`): for each layer `t` and unreached `x`, the lemma
-  `pos[x] = t ⇒ succ[x] = x`, from one RUP per candidate predecessor and the
-  pigeonhole "somebody takes value `x`", derived once per value at
-  `ProofLevel::Top` (`need_value_at_least_one`, over `recover_am1_from_pairs`'
-  at-most-ones, each pinned by an `ia` step, with constants counted
-  separately, #812).
+- **Proof technique** — `cases`, one line per layer fact, with one
+  `counting argument`, ours (`derive_unreachable`): for each layer `t` and
+  unreached `x`, the lemma `pos[x] = t ⇒ succ[x] = x`, split on the atoms
+  `succ[q] = x` of the candidate predecessors `q`, against the pigeonhole
+  "somebody takes value `x`", derived once per value at `ProofLevel::Top`
+  (`need_value_at_least_one`, over `recover_am1_from_pairs`' at-most-ones,
+  each one `cases` line, with constants counted separately, #812).
 - **Reason** — the whole-scope reason, in every lemma.
 - **Assertion** — one line per forced node: `a 1 i[_1][eq0] 1 ~i[_1][ge0] 1
   i[_1][ge2] 1 ~i[_2][ge1] 1 i[_2][ge3] … >= 1
@@ -1441,10 +1449,10 @@ solver's, and their soundness is argued in **Why it is true** and in the note.
 - **Hint** — `hints::SubCircuit`.
 - **Offline reconstructibility** — `offline`: the walk is fixed by the reason
   and the anchor.
-- **Proof size** — up to `n²` layer facts with up to `n` candidate lemmas each,
-  so `O(n³)` lines, each carrying the reason. The pigeonhole is derived once
+- **Proof size** — up to `n²` layer facts, each one `cases` line carrying the
+  reason and up to `n` case atoms, so `O(n²)` lines. The pigeonhole is derived once
   per value and cached: each value's at-most-one is `m(m−1)/2` pairwise RUPs,
-  `m` the non-constant successors, plus `recover_am1_from_pairs`' induction,
+  `m` the non-constant successors, plus `recover_am1_from_pairs`' one `cases` line,
   and the first at-least-one pulls in `n − 1` of them, so `O(n²)` lines per
   value and `O(n³)` in all; only the final at-least-one `pol` has `O(n)`
   terms. The comment at `subcircuit_base.hh:71-74` says the same: it used to
@@ -1466,9 +1474,10 @@ solver's, and their soundness is argued in **Why it is true** and in the note.
 - **Algorithm** — `reaches_anchor`: a reverse graph and one backward search,
   `O(n + Σ|dom|)`.
 - **Why it is true** — everything on the tour reaches the anchor back.
-- **Proof technique** — `RUP sequence`, ours (`derive_cannot_reach_anchor`):
-  `pos[x] = t ⇒ succ[x] = x` for `t` from `n − 1` down, from one RUP per
-  candidate successor; every fact used is a model row, so no counting.
+- **Proof technique** — `cases`, one line per layer fact, ours
+  (`derive_cannot_reach_anchor`): `pos[x] = t ⇒ succ[x] = x` for `t` from
+  `n − 1` down, split on the atoms `succ[x] = y` of the candidate successors
+  `y`; every fact used is a model row, so no counting.
 - **Reason** — the whole-scope reason.
 - **Assertion** — `a 1 i[_1][eq0] 1 ~i[_1][ge0] 1 i[_1][ge2] … 1 ~i[_8][ge0] 1
   i[_8][ge12] … >= 1 ::subcircuit:((constraint_id …));`
@@ -1476,7 +1485,7 @@ solver's, and their soundness is argued in **Why it is true** and in the note.
   backward walk can fire).
 - **Hint** — `hints::SubCircuit`.
 - **Offline reconstructibility** — `offline`.
-- **Proof size** — `O(n³)` lines at worst, as rule 16, without the pigeonhole.
+- **Proof size** — `O(n²)` lines at worst, as rule 16, without the pigeonhole.
 - **Gaps** — `None.`
 - **Tightness** — `Not shown` as a lane; historically as rule 16.
 
@@ -1889,7 +1898,7 @@ different harness. They are not re-measured here.
   and with prune skip on the proofs are byte-identical to before.
 - **`SubCircuit`'s pigeonhole and a wide-declared successor.** Not a gap in
   what is justified, but a proof-size defect: under `subcircuit::SCC` the
-  pigeonhole (`subcircuit.cc:538–549`) writes one term per declared value of
+  pigeonhole (`subcircuit.cc:521–535`) writes one term per declared value of
   each successor, so the proof grows linearly in the declared width during
   search (500,257 lines at a declared width of 10,000 against 452 at the node
   range). Neither the guarded audit lane nor a root-level survey sees it.
@@ -1967,7 +1976,7 @@ different harness. They are not re-measured here.
 11. **Name only the node values in `SubCircuit`'s pigeonhole** (#1326): the
     counting needs every node value, not every declared value, so either the
     range `0..n-1` or #939's cover form keyed on the node
-    values. Small; when done, the comment at `subcircuit.cc:546–548` and
+    values. Small; when done, the comment at `subcircuit.cc:529–534` and
     `large-domains.md`'s `subcircuit` paragraph change with it, and a
     proof-size lane over a wide-declared successor under `subcircuit::SCC`,
     run through search, would pin it.

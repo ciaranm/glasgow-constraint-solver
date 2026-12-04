@@ -26,7 +26,8 @@
 
 Five PRs on 2026-10-08 fixed or decided everything this audit filed for the
 family except #1234. This pass brings the text into line with them at
-`0a5b4ec6`. Code citations are now at `0a5b4ec6`.
+`0a5b4ec6`. Code citations are now at `0a5b4ec6`, except those into files
+PR #421 changed, which were brought up to that PR's tree.
 
 | Issue | Fixed by | What changed here |
 |---|---|---|
@@ -253,7 +254,7 @@ frontend can reach it.
 (`gcs/constraints/innards/disjunctive_2d_mutations.hh`). It corrupts route A,
 route B or the projection's row certificate. All but one leave the inference
 alone. `EdgeFindingOneTooFar` infers a bound one unit further than the
-certificate reaches (`disjunctive_2d.cc:2220-2227`). So the header's claim that
+certificate reaches (`disjunctive_2d.cc:2209-2216`). So the header's claim that
 "none of them changes the inference" (`disjunctive_2d_mutations.hh:30`) is
 wrong at `0a5b4ec6`. #1265, a comments-only PR merged after it, corrects
 it.
@@ -266,7 +267,7 @@ Positions, sizes and presences are `IntegerVariableID`s, and so may be
 constants and views. The pairwise rule accepts all of them: its certificates
 cite order-literal definitions, which views have. What the relaxation admits
 is narrower, and is settled per rectangle and per axis in `prepare()`
-(`disjunctive_2d.cc:376-439`). Both positions and any variable size must be
+(`disjunctive_2d.cc:376-440`). Both positions and any variable size must be
 **plain variables**, because route B names their literals in a guard and
 weakens with them. The resource-axis position must be non-negative, with
 `ub + floor < 2⁴⁰`. The resource-axis size needs a declared floor of at
@@ -437,7 +438,7 @@ are derivable from cake's OPB as well as ours, though no suite lane says so.
   start-checkpoint `Cumulative` does (#1111), and a derived-line family per axis
   (`projx`, `projy`). That family derives the capacity row at `t` the first
   time something cites it and caches it at `Top`. **Both are published only at
-  `AssertionLevel::Off`** (`disjunctive_2d.cc:735`). See #1234
+  `AssertionLevel::Off`** (`disjunctive_2d.cc:736`). See #1234
   and [A projection as a presolver donor](#a-projection-as-a-presolver-donor)
   for what that does to a presolver.
 - **At `Temporary`:** every pairwise pol, route B's whole certificate
@@ -492,7 +493,7 @@ array is the root cost that does dominate on a wide time axis; see
   revisit pairs it has passed, so a push late in a pass can create work for an
   earlier pair. This audit did not build an instance showing a second call
   doing more.
-- **The projection wakes on presences** (`disjunctive_2d.cc:712-718`), as a
+- **The projection wakes on presences** (`disjunctive_2d.cc:713-719`), as a
   posted `Cumulative` does (`cumulative.cc:1212-1214`), because a task joins
   the profile only once present. At `7e1c4178` its triggers were the
   projected starts only, so an optional rectangle that became present was
@@ -550,7 +551,7 @@ too. The declarations are the triggers' own, and they tell the truth. So a
       `[3, 4]` at the root, where at `7e1c4178` it stayed `[0, 4]`
       (fact-check probe `pushz.cc`, re-run here, proof verified).
     - A push still skips a rectangle on the axis it would push when its
-      size's lower bound there is zero (`disjunctive_2d.cc:1154-1156`).
+      size's lower bound there is zero (`disjunctive_2d.cc:1163-1165`).
 
     At `7e1c4178` a zero-area rectangle had no mandatory box and the rule
     skipped it, leaving [zero-area-leaf](#rule-zero-area-leaf) to catch it
@@ -597,7 +598,7 @@ too. The declarations are the triggers' own, and they tell the truth. So a
   throws `IntegerOverflow` with a message naming the capacity, heights and
   horizon
   (`cumulative.cc:1493-1502`), through the projection too
-  (`disjunctive_2d.cc:722`): a clear error, by decision, rather than 128-bit
+  (`disjunctive_2d.cc:723`): a clear error, by decision, rather than 128-bit
   arithmetic. Through a projection the prefix sum needs a time-axis span
   above 2³², since the resource window is capped near 2³¹. At that span the
   horizon arrays exhaust memory first, so this audit could not reach #1223
@@ -716,9 +717,9 @@ Facts true of every rule:
 - **Fires when** — the main propagator's first pass finds two present
   rectangles that overlap on both axes in the forbidden-region sense: on an
   axis, neither can precede the other, `ub(pos_i) < lb(pos_j) + lb(size_j)`
-  and `ub(pos_j) < lb(pos_i) + lb(size_i)` (`disjunctive_2d.cc:1059-1060`).
+  and `ub(pos_j) < lb(pos_i) + lb(size_i)` (`disjunctive_2d.cc:1060-1061`).
   In non-strict mode both rectangles need every size's lower bound at least
-  1 (`:1049`, `:1057`). Since #1276; at `7e1c4178` both needed mandatory
+  1 (`:1050`, `:1058`). Since #1276; at `7e1c4178` both needed mandatory
   parts on each axis, `[ub(pos), lb(pos) + lb(size))`, and these had to
   intersect (#1250).
 - **Strength** — `partial`: pairwise, by forbidden regions. It is
@@ -794,10 +795,10 @@ Facts true of every rule:
   `blk_hi = lb(pos_j) + lb(size_j)` is the blocker's mandatory end.
 - **Fires when** — the main propagator's second pass: both rectangles
   present, they overlap on one axis (the forced axis) in `pairwise-overlap`'s
-  sense (`disjunctive_2d.cc:1270-1271`), the blocker `j` has a mandatory part
+  sense (`disjunctive_2d.cc:1279-1280`), the blocker `j` has a mandatory part
   on the other (free) axis, and `i` at its current lower bound would overlap
-  that part (`:1200`). In non-strict mode all four sizes need a lower bound
-  of at least 1 (`:1268`). An `i` whose free-axis size has lower bound 0,
+  that part (`:1209`). In non-strict mode all four sizes need a lower bound
+  of at least 1 (`:1277`). An `i` whose free-axis size has lower bound 0,
   and a constant `pos_i`, are skipped. At `7e1c4178` the forced axis needed
   both mandatory parts (#1250, fixed by #1276).
 - **Strength** — `partial`, as `pairwise-overlap`.
@@ -809,7 +810,7 @@ Facts true of every rule:
   - two refuting the forced axis's before flags, as in `pairwise-overlap`;
   - one refuting `before_{i,j}` on the free axis from `pos_i ≥ cur_lo`, a
     literal captured before the push lands, as every position and size
-    literal the pols cite is (`:1184-1188`);
+    literal the pols cite is (`:1193-1197`);
   - one folding `before_{j,i}` onto the target's definition row.
 
   Then the closing `RUP`. At `0a5b4ec6` the comments in `disjunctive_2d.cc`
@@ -853,7 +854,7 @@ Facts true of every rule:
 - **Infers** — a contradiction.
 - **Fires when** — strict mode only: a present, fully fixed rectangle with
   zero width or height, and a present, fully fixed other rectangle, are not
-  separated (`disjunctive_2d.cc:2233-2240`). **It is now mostly subsumed.**
+  separated (`disjunctive_2d.cc:2222-2231`). **It is now mostly subsumed.**
   For a fixed pair, `pairwise-overlap`'s test since #1276 is exactly that the
   separation clause is violated, and in strict mode it has no size gate, so
   the contradiction pass, which runs first in each call, refutes such a pair.
@@ -905,8 +906,11 @@ Facts true of every rule:
   - **Per pair:** two `pol` refutations of the time-axis before flags from the
     tight literals `pos ≥ t − len + 1` and `pos < t + 1`. These cancel to a
     clause because the literals are stated tightly. They are added to the pair's
-    `sepal1` clause and weakened with literal axioms up to the whole guard. That
-    gives the pair's resource-axis separation under the guard.
+    `sepal1` clause, which gives the pair's resource-axis separation under its
+    share of the guard. The network's goals are concluded by
+    [`cases`](../veripb-facts.md#the-cases-rule), so a clause carrying less of
+    the guard is just stronger. (It used to be weakened with literal axioms up
+    to the whole guard.)
   - **Then:** `ComparatorNetwork`, pinned-duration mode, with
     `assume_with_guarded_separations`. It sorts the set's resource positions
     and telescopes to "the window is at least as tall as its contents". Each
@@ -927,7 +931,7 @@ Facts true of every rule:
 - **Offline reconstructibility** — `search`: the reason gives the set, the
   axis, `t` and the window; the network is fixed by them.
 - **Proof size** — `O(|S|³)` lines per firing, at `Temporary`, plus two
-  pair-refutation `pol`s and a weakening per pair. That is logarithmic in the
+  pair-refutation `pol`s and the clause's `pol` per pair. That is logarithmic in the
   window, through the wire width. Not measured per firing here. (The design
   note's `1.4 KB·n³` is route A's flagged row, not this certificate.)
 - **Gaps** — `None.` Two were fixed since `7e1c4178`:
@@ -943,15 +947,21 @@ Facts true of every rule:
     axioms (`disjunctive_2d.cc:147-149`). The route A rows and the
     projection's rows use the same function. The `floor_row_bits` fixture
     pins it.
-- **Tightness** — Shown. `emit_nothing` (the control), `skip_refutation` and
-  `skip_guard_weakening` are each rejected on `sharp`. `skip_presence_guard` is
-  rejected on `sharp` with presences fixed to 1. `skip_resource_floor` and
+- **Tightness** — Shown. `emit_nothing` (the control) is rejected on `sharp`.
+  `skip_refutation` is rejected on `sharp_wide`, `sharp` widened on the time
+  axis to `x ∈ [7, 20]` at width 14: on `sharp`, whose positions are two bits
+  wide, unit propagation makes the skipped crossing itself once the network's
+  gaps are concluded by cases. `skip_presence_guard` is rejected on `sharp`
+  with every presence free and branched on first; over presences fixed to 1
+  by their domain, unit propagation falsifies the presence disjunct without
+  the guard. `skip_resource_floor` and
   `resource_skip_floor_escape_pins` are rejected on `sharp` with heights over
   `[h, h + 2]`.
   `skip_escape_pins` is rejected on a non-strict instance with two escapes in
   one firing; one escape, or a size whose bound forces a bit, passes and says
   nothing. All 23 registered lanes were re-run for this audit, and every one was
-  rejected.
+  rejected. `skip_guard_weakening` has since been deleted with the weakening it
+  corrupted, leaving 22.
 
 ### Rule: relaxation-push-lower
 
@@ -1118,8 +1128,8 @@ Facts true of every rule:
   `cumulative.md`'s catalogue, under `CumulativeRules`.
 - **Fires when** — `cumulative_projection` is set, the axis's window fits, and
   at least two of its members have a positive declared time-axis floor
-  (`disjunctive_2d.cc:494-500`). It wakes on the projected starts' bounds
-  and, since #1276, when a variable presence is decided (`:712-718`); at
+  (`disjunctive_2d.cc:495-501`). It wakes on the projected starts' bounds
+  and, since #1276, when a variable presence is decided (`:713-719`); at
   `7e1c4178` it woke on the starts only (#1252).
 - **Strength** — `partial`, as each `Cumulative` rule, over tasks of constant
   length and height (the declared floors) on a constant capacity `H`.
@@ -1236,8 +1246,10 @@ depends on the proof options.
   16 each. These enumerate against brute force and verify every proof.
   Fixtures added since `7e1c4178`: `floor_row_bits` (#1270), under the
   solver's own branching, and `size_is_position` (#1269).
-- **23 mutation lanes** (`disjunctive_2d_relaxation_mutation_*`), all rejected
-  when re-run for this audit, and again at `0a5b4ec6`. At `0a5b4ec6` the
+- **22 mutation lanes** (`disjunctive_2d_relaxation_mutation_*`). The 23 registered
+  then were all rejected when re-run for this audit, and again at
+  `0a5b4ec6`; `skip_guard_weakening` has since gone with the weakening it
+  corrupted. At `0a5b4ec6` the
   twelve `disjunctive_2d*` test lanes pass uncapped, each at one random
   seed, as do the three probe tests. `disjunctive_2d_presolver` covers the donors.
 - **Probes.**
@@ -1577,7 +1589,7 @@ is the table's two columns.
    proposed.
 3. **Settle the assertion-level behaviour with `cumulative.md`**
    (#1234). The same gate decides both, and
-   whichever fix lands there should cover `disjunctive_2d.cc:735`.
+   whichever fix lands there should cover `disjunctive_2d.cc:736`.
 4. **Add a subhint per rule.** Thirteen rules under one wire form make every
    rule `search`. A `(subhint …)` field would make them `hinted`. Cheap.
 5. **Give the large-domain audit a row with `cumulative_projection`** (and with

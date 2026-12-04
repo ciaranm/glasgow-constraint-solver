@@ -154,6 +154,21 @@ stated as a contradiction from two reason literals; a propagator that pushes a
 bound emits the same clause with one literal moved to the conclusion, which is
 the reified form Theorem 2.6 reduces back to the stated one.
 
+**A `cases` line is these facts applied per branch.** Where a rule splits on a
+selector or on a variable's values, it often concludes with one VeriPB
+[`cases`](veripb-facts.md#the-cases-rule) line (`JustifyUsingCases`, or
+`ProofLogger::emit_cases_proof_line_under_reason` at the end of a
+`JustifyExplicitly`) rather than one RUP per branch and a `pol` or collapse
+combining them. VeriPB checks that the conclusion follows under every
+assignment to the case variables: trivially, by syntactic implication from one
+database constraint, or by RUP with the branch's assignment taken as extra
+literals, which is the restriction Theorem 2.6 reduces a reified step to. So
+each branch is licensed by whatever licenses its RUP above, and the rule itself
+checks that the branches cover every assignment. A branch where every selector
+is false typically closes against the model's at-least-one over them. In the
+**Proof technique** field the name is `cases`; say what the case variables are
+and what each branch rests on.
+
 ### Where we depart from a published procedure
 
 Two families have a rule that no procedure covers.

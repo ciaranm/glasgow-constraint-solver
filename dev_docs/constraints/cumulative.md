@@ -529,7 +529,7 @@ What the proof contains, and how an external tool finds it.
     time any citer asks for `t`, reason-free at `Top`, and cached per
     constraint (`CheckpointRecoveryCache`). Since #1290 there are two
     derivations (`recover_cumulative_capacity_row`,
-    `checkpoint_recovery.cc:841-900`):
+    `checkpoint_recovery.cc:840-899`):
     - **a chain step** from `C_{t−1}` (`recover_by_chain`), a case split on
       which task, if any, starts at exactly `t`. It is taken when a recovered
       row, or a point no task can reach under a constant non-negative
@@ -981,11 +981,12 @@ Facts true of every rule:
   constraint (that is NP-hard), so every **Strength** is `partial`, with what
   the rule achieves said in words. `GAC`, `bounds(Z)` and the others are not
   claimed anywhere.
-- **Tightness.** 53 ctest lanes run a corrupted derivation and expect VeriPB to
-  reject it (41 at `7e1c4178`). Nine of them are twins on the `BothRecovering`
-  arm, and one
-  (`cumulative_overload_mutation_recover_wrong_checkpoint_recovering`) runs
-  only there. They are listed per rule. Two of the 53, added by #1290,
+- **Tightness.** 54 ctest lanes run a corrupted derivation and expect VeriPB to
+  reject it (41 at `7e1c4178`, 53 at `0a5b4ec6`). Nine of them are twins on
+  the `BothRecovering` arm, and `cumulative_overload_mutation_recover_wrong`
+  has its own twin there
+  (`cumulative_overload_mutation_recover_wrong_checkpoint_recovering`). They
+  are listed per rule. Two of the 54, added by #1290,
   corrupt the recovery's chain step under the overload certificate, and are
   listed under `overload`. **Seven lanes were deleted at the encoding flip**
   (2026-09-12), because under the shipped encoding the corrupted step is no
@@ -1287,7 +1288,9 @@ New since the audit (#1284, for #1239).
 - **Tightness** — `cumulative_overload_mutation_{energy, capacity, window}`
   (overstate a task's window energy; omit the last capacity line; derive the
   lemma one point short). All are twinned onto the recovering arm.
-  `cumulative_overload_mutation_recover_wrong_checkpoint_recovering` corrupts the recovery under it,
+  `cumulative_overload_mutation_recover_wrong` and its
+  `_checkpoint_recovering` twin corrupt the recovery under it, rejected at the
+  scan finish's `cases` line,
   and since #1290 `cumulative_overload_mutation_chain_{drop_previous,
   started_by}` corrupt the recovery's chain step (shipped encoding only; see
   [Tests](#tests)).
@@ -1880,13 +1883,16 @@ the part a reader of the presolver documents needs.
     not counting the example's `cumulative_encoding_both_recovering`
     (counted with the example below). Twenty-nine are twins of a bare lane of
     the same name, `derived_cumulative_recovering` among them;
-    `cumulative_overload_mutation_recover_wrong_checkpoint_recovering` has no
-    bare partner. Ten of
+    `cumulative_overload_mutation_recover_wrong_checkpoint_recovering` had no
+    bare partner then. It has one now, `cumulative_overload_mutation_recover_wrong`,
+    since the recovery's finishes became `cases` lines that reject the wrong
+    checkpoint under the shipped encoding too. Ten of
     the 30 are also among the 53 mutation lanes below: the nine mutation
     twins, and `cumulative_overload_mutation_recover_wrong_checkpoint_recovering`;
   - **53 mutation lanes** (`run_test_and_expect_verify_failure.bash`), listed
     per rule above. Nine are `BothRecovering` twins and one,
-    `cumulative_overload_mutation_recover_wrong_checkpoint_recovering`, runs only on that arm.
+    `cumulative_overload_mutation_recover_wrong_checkpoint_recovering`, ran
+    only on that arm (54 now, with its bare twin).
     New since `7e1c4178`: the height rule's three and the run steps' two
     (#1284, #1285), each with a twin, and #1290's
     `cumulative_overload_mutation_chain_{drop_previous, started_by}`, which

@@ -408,11 +408,12 @@ carries the search's `solx`, backtracking and deletions, the root's RUPs, the
 literal definitions (`pol` and `red` lines), and the range-literal RUPs this
 family's reasons cause.
 
-The table is the audit's. Since #1145 each of this family's inferences is
-three `Off` lines rather than one (a helper, the RUP, the helper's deletion),
-with a shorter reason: at `n = 7` the `Off` proof is 8,553 lines and 319 KB
-and verifies in 0.17 s, over the chain through `ValuePrecede` directly (see
-[`value_precede.md`](value_precede.md), Proof performance).
+The table is the audit's. #1145 made each of this family's inferences three
+`Off` lines rather than one (a helper, the RUP, the helper's deletion), with a
+shorter reason: at `n = 7` the `Off` proof was 8,553 lines and 319 KB and
+verified in 0.17 s, over the chain through `ValuePrecede` directly (see
+[`value_precede.md`](value_precede.md), Proof performance). PR #421 made each
+inference one `cases` line again; not re-measured.
 
 **Assertion levels.** On `x ∈ 0..4`, `n = 6`, `Off` verifies and `Definitions`,
 `Links` and `Inferences` are accepted under assertions. On `x ∈ −1..9`,

@@ -216,37 +216,34 @@ auto gcs::innards::enforce_equality(ProofLogger * const logger, const auto & v1,
         // Each contiguous removed interval is one ~[pruned in lo..hi] conclusion with
         // the matching reason `other not in [lo, hi]`. The conclusion is not RUP on
         // its own (a range literal asserts order atoms, never bits, so it cannot
-        // cross the bit-sum equality), so two bound-lemmas carry the bounds across
-        // first; each is RUP via the contradictory-binary-sums configuration. See
-        // justify_not_in_range_across_equality. Either operand may be a view: its
-        // range literals live on its own encoded variable, which is also the
-        // representation the model states this equality in, so the lemmas resolve
-        // against it directly.
+        // cross the bit-sum equality), so it is one `cases` step on other's two
+        // bound atoms, each branch closing via the contradictory-binary-sums
+        // configuration. See case_variables_across_equality. Either operand may
+        // be a view: its range literals live on its own encoded variable, which
+        // is also the representation the model states this equality in, so the
+        // split resolves against it directly.
         //
         // Hence the not_in_range subhint rather than the family's base hint: at
-        // AssertionLevel::Inferences the lemmas are not written, and a justifier
-        // reading only the annotation would otherwise see this three-line
-        // derivation and a one-line RUP pruning wearing the same wire form
-        // (issue #866).
+        // AssertionLevel::Inferences the `cases` line is not written, and a
+        // justifier reading only the annotation would otherwise see this split
+        // and a one-line RUP pruning wearing the same wire form (issue #866).
         auto omit_bridge_lemmas = std::holds_alternative<equals_proof_mutation::OmitBridgeLemmas>(mutation);
-        auto bridge = [logger, omit_bridge_lemmas](const auto & pruned, const auto & other, Integer lo, Integer hi, const ReasonLiterals & r) {
-            if (omit_bridge_lemmas)
-                return; // testing only: leaves the conclusion claiming to be RUP unaided
-            // Plain equality pruned = other, so the flag forces other into the same [lo, hi].
-            justify_not_in_range_across_equality(*logger, r, IntegerVariableID{pruned}, lo, hi, IntegerVariableID{other}, lo, hi);
-        };
 
         auto prune = [&](const auto & pruned, const auto & other, const IntervalSet<Integer> & pruned_set, const IntervalSet<Integer> & other_set) {
             for (auto [lo, hi] : pruned_set.each_interval_minus(other_set)) {
                 // ExplicitReason holds an immutable snapshot (the base reason plus
                 // the excluded interval), so the justification — which materialises
-                // it once per bridge lemma plus once for the conclusion — gets a
-                // fresh copy each time rather than an accumulating element.
+                // it for each line it writes — gets a fresh copy each time rather
+                // than an accumulating element.
                 ReasonLiterals not_in_range_reason = reason;
                 not_in_range_reason.emplace_back(not_in_range(IntegerVariableID{other}, lo, hi));
+                // Plain equality pruned = other, so other's side of the split is
+                // the same [lo, hi]. The mutation empties the list, testing only:
+                // it leaves the conclusion claiming to be RUP unaided.
+                auto cases =
+                    omit_bridge_lemmas ? std::vector<ProofLiteralOrFlag>{} : case_variables_across_equality(IntegerVariableID{other}, lo, hi);
                 inference.infer_not_in_range(logger, pruned, lo, hi,
-                    JustifyExplicitly{
-                        [=](const ReasonLiterals & r) { bridge(pruned, other, lo, hi, r); }, ThenRUP::Yes, hints::EqualsNotInRange{{owner}}},
+                    JustifyUsingCases{std::span<const ProofLiteralOrFlag>{cases}, hints::EqualsNotInRange{{owner}}},
                     ExplicitReason{std::move(not_in_range_reason)});
             }
         };

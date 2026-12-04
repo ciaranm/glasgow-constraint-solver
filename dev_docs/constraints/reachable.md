@@ -5,8 +5,9 @@
 > **Open issues** filed by this audit: #1305 (an empty node set in MiniZinc's
 > int spelling is a solver error rather than unsatisfiable, shared with `tree`
 > and `path`), #1316 (the directed forcing is a search per candidate root per
-> node and per edge on every call), #1312 (each open-root pinned lemma carries
-> the whole reason rather than its own piece's). Filed from the `dag` audit and
+> node and per edge on every call), #1312 (each open-root pinned lemma carried
+> the whole reason rather than its own piece's; the forcing has had no pinned
+> lemmas since it became one `cases` line). Filed from the `dag` audit and
 > touching this family: #1309 (installing a propagator was quadratic in its
 > trigger count; fixed by #1442). Already open and touching it: #833 (the large-domain policy; only the root can be
 > wide, and `define_bound` narrows it), #868 (cross-solver comparisons; this document gives one, by hand),
@@ -44,17 +45,19 @@ Four things to know before touching it.
   unreachable region for rule 6 and `O(n + |A|)` per piece holding a candidate
   for each forcing's reason: a bridge has at most two such pieces, a cut
   vertex up to its degree.
-- **A forcing made while the root is open costs a line per candidate root.**
-  With the root fixed, a cut vertex or a bridge is one RUP; with it open, unit
-  propagation cannot case-split over the root, so the proof pins one lemma per
-  candidate first. MiniZinc's `connected` leaves the root open and `hitori`
-  decides it last, so on `h11-1` 212,458 of the proof's 289,750 lines are
-  such lemmas, from 2,396 forcings, about 89 each, and they are 96.5% of its
-  673 MB. Most of each lemma is the border of its own piece, which the lemma
-  needs given that its reason is the closure's border (a smaller cut might
-  do); narrowing each to that (#1312) removes 23.5% of the bytes and leaves the
-  lemmas at 95.4%. `with_cut_forcing(false)` keeps the control: 80 MB, for 2.5
-  times the search.
+- **A forcing made while the root is open is a case split over the candidate
+  roots.** With the root fixed, a cut vertex or a bridge is one RUP; with it
+  open, unit propagation cannot case-split over the root, so the proof is one
+  `cases` line over the candidates' equality atoms, and the checker makes the
+  per-candidate propagations. MiniZinc's `connected` leaves the root open and
+  `hitori` decides it last, so nearly every forcing there is of this kind. At
+  `86caad24`, before the `cases` rule, the proof wrote one pinned lemma per
+  candidate instead: on `h11-1` 212,458 of the proof's 289,750 lines were
+  such lemmas, from 2,396 forcings, about 89 each, and they were 96.5% of its
+  673 MB. Most of each lemma was the border of its own piece; narrowing each
+  to that (#1312) removed 23.5% of the bytes and left the lemmas at 95.4%.
+  `with_cut_forcing(false)` keeps the control: 80 MB, for 2.5 times the
+  search.
 - **The directed forcing is a search per candidate root per node and per edge,
   on every call.** It is exact, and the only part of the family whose cost is
   super-linear in the graph whether or not anything is forced: on a 20-by-20
@@ -89,15 +92,15 @@ which is what `fzn_connected`'s `let { var index_set(ns): r }` does too
 
 - **The root may be declared wider than the node numbering.** `prepare()`
   defines its bounds as `0 .. n − 1` with `Propagators::define_bound`
-  (`reachable.cc:125–126`), which writes a row to the OPB where the declared
+  (`reachable.cc:128–129`), which writes a row to the OPB where the declared
   domain is wider and removes the rest at the root, with hint `initial_bound`.
   A root that is no node number is simply false, as in `fzn_dreachable`.
 - **No nodes:** `prepare()` throws `InvalidProblemDefinitionException`
-  ("Reachable needs at least one node", `reachable.cc:100–101`), where the
+  ("Reachable needs at least one node", `reachable.cc:103–104`), where the
   constraint is simply unsatisfiable. Through MiniZinc's int spelling that is a
   solver error; see [Robustness](#robustness-and-limits) and #1305.
 - **`ns` and `es` must lie in `0..1`**, else `prepare()` throws
-  (`reachable.cc:113–118`); one `es` per edge, and every endpoint a node
+  (`reachable.cc:116–121`); one `es` per edge, and every endpoint a node
   (`102–108`). The `.scp` reader and `fzn-glasgow` refuse a negative endpoint
   themselves (`scp_reader.cc:724–725`, `fzn_glasgow.cc:189–190`).
 - **No edges, one node, self loops, parallel edges** are all accepted and mean
@@ -237,7 +240,7 @@ forms abort.
   counting rows; this document owns everything the child does.
 - **Shares code:** none. `Reachable`, `Subgraph` and `Dag` each carry their own
   copy of the two subgraph rows per edge (`sgf<e>`, `sgt<e>`) and of the two
-  subgraph rules (here `reachable.cc:140–145`, `226–240`; `subgraph.cc:90–93`,
+  subgraph rules (here `reachable.cc:143–148`, `226–240`; `subgraph.cc:90–93`,
   `118–131`; `dag.cc`), and each family's document records its own copy;
   [`subgraph.md`](subgraph.md) and [`dag.md`](dag.md) own theirs. `Dag` also
   writes the unfolding idea with the root taken out, as its own code. The
@@ -283,7 +286,7 @@ proof concludes something from "the root is *somewhere*" whatever the root's
 own encoding is; it is a consequence of the flag definitions, kept because the
 open-root forcing's closing step needs it as a row.
 
-**Size.** Counted from `define_proof_model` (`reachable.cc:131–198`), the rows
+**Size.** Counted from `define_proof_model` (`reachable.cc:134–201`), the rows
 labelled with the constraint's ID number exactly
 
 ```
@@ -363,11 +366,11 @@ one that makes the inferences RUP.
 - **At the root:** nothing of this family's beyond the OPB, and the
   `initial_bound` RUPs that cut a wide root. Every flag above is in the OPB,
   created in `define_proof_model`, not introduced in the proof.
-- **During search:** one `rup` per inference, at `ProofLevel::Current`, so
-  deleted when search backtracks past it. The only lines at
-  `ProofLevel::Temporary` are the open-root forcing's pinned lemmas (rules 7 to
-  10), deleted by `del range` as soon as the inference is derived. Nothing a
-  later step depends on is deleted: no inference cites another's lines.
+- **During search:** one line per inference, a `rup`, or a `cases` line for
+  the open-root forcing (rules 7 to 10), at `ProofLevel::Current`, so deleted
+  when search backtracks past it. Nothing is written at
+  `ProofLevel::Temporary`. Nothing a later step depends on is deleted: no
+  inference cites another's lines.
 - **Naming:** the labels and flag names above.
 - **Proof-only auxiliaries determined on a solution:** yes. On a full
   assignment, the root flags follow from the root's equality literals, then
@@ -484,7 +487,7 @@ removed with the rest of the out-of-range values (`reachable_test`'s
 
 **Overflow.** Nothing to guard. No arithmetic is done on values: the root's
 values are compared with `0` and `n` and cast to a node index only when inside
-them (`reachable.cc:243–244`); the bounds `0` and `n − 1` are `size_t` counts.
+them (`reachable.cc:246–247`); the bounds `0` and `n − 1` are `size_t` counts.
 The root's declared domain is subject to #1214's `±(2⁶⁰ − 1)`, like any
 variable's.
 
@@ -495,7 +498,7 @@ is cut to the node numbers before any of this runs.
 
 1. **The propagation side.** `state.for_each_value_immutable(root, …)` once
    for rule 3, once per search in rule 5, once for rule 6's candidate list and
-   once for the forcing's (`reachable.cc:247`, `361`, `376`, `429`), plus `in_domain(root, σ)` for every
+   once for the forcing's (`reachable.cc:250`, `361`, `376`, `429`), plus `in_domain(root, σ)` for every
    node `σ` in the open-root forcing (`489`). All are bounded by the number of
    nodes, since the root's domain is inside `0..n−1`. Every other loop is over
    nodes, arcs or edges. The cost that matters is graph-shaped, not
@@ -508,18 +511,19 @@ is cut to the node numbers before any of this runs.
    (`ExplicitReason{lits}`), with proofs off too: `O(n + |A|)` for rules 5
    and 6 per search, and for a forcing `O(n + |A|)` **per piece** holding a
    candidate, since each search allocates `seen(n)` and each border scan walks
-   all `n` nodes whatever the piece's size (`reachable.cc:288`, `316–317`), plus
+   all `n` nodes whatever the piece's size (`reachable.cc:291`, `316–317`), plus
    an `O(n)` loop over the root's values. So a bridge costs `O(n + |A|)` (at
    most two pieces), a cut vertex `O(p · (n + |A|))` with `p ≤ min(deg v,
    |candidates|)`, and a directed forcing `O(|candidates| · (n + |A|))`, one
-   search per candidate (`reachable.cc:449–491`). On a star whose centre is
+   search per candidate (`reachable.cc:452–493`). On a star whose centre is
    forced with the root open over the leaves, the forcing's cost (open minus
    fixed root) roughly quadruples per doubling of the leaves: 30 and 116 ms at
    4,000 and 8,000 (the fact-check's `star.cc`, re-run;
    `tmp/fd-graph/factcheck2/reachable/`). That is a
    per-inference cost proportional to the graph, not to a width.
-3. **The proof side.** One `rup` line per inference; the open-root forcing adds
-   one pinned lemma per candidate root, a count of nodes. No form is chosen by
+3. **The proof side.** One line per inference: a `rup`, or for the open-root
+   forcing a `cases` line with one case atom per candidate root, a count of
+   nodes. No form is chosen by
    width or by kind. The one width effect is in the OPB: the root's bit-sum
    encoding is logarithmic in its declared width (see [OPB
    encoding](#opb-encoding)). What a line *costs to check* is proportional to the
@@ -547,7 +551,7 @@ is cut to the node numbers before any of this runs.
 Ten rules. Rules 1 and 2 are `subgraph`; 3 and 4 tie the root to `ns`; 5 and 6
 are the reachability removals; 7 and 8 are the undirected forcing, 9 and 10
 the directed one, all four only with `with_cut_forcing`. One propagator runs
-them all, in that order, per call (`reachable.cc:224–633`).
+them all, in that order, per call (`reachable.cc:227–639`).
 
 Five facts hold for all ten.
 
@@ -583,7 +587,7 @@ when `ns[v]` is fixed to 0, an arc when its edge is fixed to 0 or either
 endpoint is out. Every reason names, for each arc crossing the border of the
 region it is about, the literal that shut it: `es[e] = 0` if the edge is fixed
 out, else `ns[w] = 0` for the outside endpoint (`border_reason`,
-`reachable.cc:314–342`). That is sufficient, but not minimal: it is the border
+`reachable.cc:317–345`). That is sufficient, but not minimal: it is the border
 of the whole closure, not a minimum cut. The `border` mutation lane shows only
 that the last literal of one rule 6 reason on its fixture is needed.
 
@@ -596,7 +600,7 @@ time move apart here; see [Proof performance](#proof-performance).
 
 - **Infers** — `ns[u] = 1` and `ns[w] = 1` for a selected edge `(u, w)`.
 - **Fires when** — `es[e]` is fixed to 1 and an endpoint is not yet fixed to 1
-  (`reachable.cc:228–232`).
+  (`reachable.cc:231–235`).
 - **Strength** — `partial`: it and rule 2 make the `ns` and `es` of each edge
   consistent with its `sgf` / `sgt` rows; with the other rules of its spelling the
   propagator is `GAC`.
@@ -620,7 +624,7 @@ time move apart here; see [Proof performance](#proof-performance).
 
 - **Infers** — `es[e] = 0` for an undecided edge at an unselected node.
 - **Fires when** — `es[e]` is not fixed and an endpoint is fixed to 0
-  (`reachable.cc:233–239`).
+  (`reachable.cc:236–242`).
 - **Strength** — `partial`, as rule 1.
 - **Algorithm** — as rule 1, the same pass.
 - **Why it is true** — the contrapositive of rule 1.
@@ -641,7 +645,7 @@ time move apart here; see [Proof performance](#proof-performance).
 
 - **Infers** — `root ≠ ρ` for a node `ρ` fixed out.
 - **Fires when** — `ns[ρ]` is fixed to 0 and `ρ` is in the root's domain
-  (`reachable.cc:246–252`).
+  (`reachable.cc:249–255`).
 - **Strength** — `partial`: the root, against `ns` fixed to 0; with the other rules
   of its spelling the propagator is `GAC`.
 - **Algorithm** — one walk over the root's domain, at most `n` values.
@@ -664,7 +668,7 @@ time move apart here; see [Proof performance](#proof-performance).
 
 - **Infers** — `ns[r] = 1` once the root is fixed to `r`.
 - **Fires when** — the root is fixed to a node and `ns[r]` is not yet 1
-  (`reachable.cc:254–258`).
+  (`reachable.cc:257–261`).
 - **Strength** — `partial`: the root's `ns`, once the root is fixed; with the other
   rules of its spelling the propagator is `GAC`.
 - **Algorithm** — `O(1)`.
@@ -688,7 +692,7 @@ time move apart here; see [Proof performance](#proof-performance).
   selected node `m` cannot be reached.
 - **Fires when** — for each selected node `m`, a backwards search from `m`
   over the residual graph finds the nodes that can reach it; every candidate
-  outside that set is removed, all under one reason (`reachable.cc:347–372`).
+  outside that set is removed, all under one reason (`reachable.cc:350–375`).
   Undirected, the set is `m`'s component, so every other selected node in it is
   skipped as already covered; directed, every selected node gets its own search.
 - **Strength** — `partial`: with rules 3 and 6, every root value left has a
@@ -740,7 +744,7 @@ time move apart here; see [Proof performance](#proof-performance).
   reached nodes; for each unreached live node `v` not yet handled, a backwards
   search from `v` gives the region of nodes that can reach it, and every
   unreached live node in that region is ruled out under one reason
-  (`reachable.cc:374–411`).
+  (`reachable.cc:377–414`).
 - **Strength** — `partial`: with rules 1 to 3 and 5, every `ns = 1` and `es = 1`
   left has a support; `ns[v] = 1` is kept exactly when `v` is reachable from a surviving candidate, which
   reaches every selected node, so the union of paths supports it; `es[e] = 1`
@@ -760,7 +764,7 @@ time move apart here; see [Proof performance](#proof-performance).
 - **Reason** — the border literals of the region, plus `root ≠ w` for every node
   `w` in it (per node). The second half is what says none of the region's nodes
   is the root; it is the region's size, not the graph's, which is the point of
-  stating it per region (`reachable.cc:382–393`). Not minimal.
+  stating it per region (`reachable.cc:385–396`). Not minimal.
 - **Assertion** — `ns[u] = 0 ∨ ¬border ∨ ⋁_{w ∈ region} root = w`. Measured
   (case `rootreach`, after rule 5):
   ```
@@ -791,7 +795,7 @@ time move apart here; see [Proof performance](#proof-performance).
   articulation points, bridges, and per subtree the number of selected nodes and
   candidates below it. A live, unselected node `v` is forced if no piece of the
   component left by removing it holds every selected node and a candidate
-  (`reachable.cc:541–623`).
+  (`reachable.cc:547–629`).
 - **Strength** — `partial` on `ns`, alone; with rules 1 to 6 and 8 the
   undirected propagator is `GAC`.
   `ns[v] = 0` has a support exactly when the selected nodes lie in one component
@@ -816,21 +820,22 @@ time move apart here; see [Proof performance](#proof-performance).
     without `v` is sealed by its border literals and by `ns[v] = 0` itself
     (through `sgf` / `sgt`, then the arc flags), and a selected node `m` outside
     the piece fails `reached<m>`.
-  - **Root open:** `RUP sequence` of `c + 1` steps, where `c` is the number of
-    candidates other than `v`: one pinned lemma `goal ∨ root ≠ ρ` per
-    candidate, each an `extended reason` step (the same RUP as the fixed-root
-    form with `root = ρ` pinned), at `ProofLevel::Temporary`; then the
-    conclusion by RUP: the lemmas, the reason's `root ≠ σ` for every
-    non-candidate node, and `rootin<v>` under `ns[v] = 0` falsify every root
-    flag, against `root1ge` (`reachable.cc:479–497`). Unit propagation cannot
-    case-split over the root, which is why the lemmas are needed; the design
-    note checked that the single RUP is refused with the root open.
+  - **Root open:** `cases`, one line over the equality atoms `root = ρ` of
+    the `c` candidates other than `v` (`reachable.cc:495–503`). Each branch
+    `root = ρ` is the fixed-root form's RUP. In the branch where the root is
+    none of them, the reason's `root ≠ σ` for every non-candidate node and
+    `rootin<v>` under `ns[v] = 0` falsify every root flag, against
+    `root1ge`. Unit propagation cannot case-split over the root, which is why
+    the split is needed; the design note checked that the single RUP is
+    refused with the root open. Before the `cases` rule this was a `RUP
+    sequence` of a pinned lemma `goal ∨ root ≠ ρ` per candidate and a closing
+    RUP, which the measurements below at `86caad24` count.
 - **Reason** — for each piece reached from a candidate without `v` (one per
   piece undirected), its border literals and `ns[m] = 1` for one selected node
   outside it; plus `root = ρ` when the root is fixed, or `root ≠ σ` for every
   non-candidate node when it is open. Not minimal, and not deduplicated
   across pieces: `border_reason` deduplicates within one border, but an edge
-  fixed out between two pieces is named by both (`reachable.cc:452–472`).
+  fixed out between two pieces is named by both (`reachable.cc:455–475`).
   Its length is at most `|A|` border literals, since each arc leaves at most
   one piece, plus one `ns[m] = 1` per piece and at most `n − 1` root literals:
   `O(n + |E|)`, not `O(n)`.
@@ -843,12 +848,11 @@ time move apart here; see [Proof performance](#proof-performance).
   ```
   a 1 i[n1][b0] 1 ~i[n2][eq1] 1 ~i[n0][eq1] >= 1::reachable:((constraint_id _1));
   ```
-  and at `Off`, the open form's two pinned lemmas and conclusion:
+  and at `Off`, the open form's one `cases` line, from the same case written
+  as FlatZinc for `fzn-glasgow`, whose Boolean `ns` give `b0` names where the
+  C++ case has `eq1`:
   ```
-  rup 1 i[n1][b0] 1 ~i[root][eq0] 1 ~i[n2][eq1] 1 ~i[n0][eq1] >= 1;
-  rup 1 i[n1][b0] 1 ~i[root][eq2] 1 ~i[n2][eq1] 1 ~i[n0][eq1] >= 1;
-  rup 1 i[n1][b0] 1 ~i[n2][eq1] 1 ~i[n0][eq1] >= 1;
-  del range -3 -1;
+  cases 1 i[n1][b0] 1 ~i[n2][b0] 1 ~i[n0][b0] >= 1 : i[r][eq0] i[r][eq2] ;
   ```
 - **Hint** — `hints::Reachable`. The same for both forms.
 - **Offline reconstructibility** — `offline`, in both forms. Root fixed, the
@@ -862,17 +866,17 @@ time move apart here; see [Proof performance](#proof-performance).
 
   Each per-root RUP is guaranteed, from the rows and what the reason contains.
   Assume `¬C`, so the reason holds and `ns[v] = 0`. A node no longer in the
-  root's domain has `root ≠ u` in the reason (`reachable.cc:488–490`), which
+  root's domain has `root ≠ u` in the reason (`reachable.cc:491–493`), which
   falsifies `x[id][u][root]` through its reifying row. For `u = v`,
   `rootin<v>` does. For a candidate `ρ`, `root1le` falsifies every other root
   flag. The reason holds the border of the piece `ρ` reaches without `v`, and
   `ns[m] = 1` for a selected `m` outside it: the code adds both for every
-  candidate's piece (`reachable.cc:452–472`). Such an `m` exists because the
+  candidate's piece (`reachable.cc:455–475`). Such an `m` exists because the
   forcing fires only when no candidate's piece holds every selected node,
   which is also what makes it sound. `ns[v] = 0` falsifies every edge at `v`
   through `sgf` and `sgt`. So every arc leaving the piece is false at every
   level, and no node outside it is ever reached. `reached<m>` then conflicts.
-  That per-root RUP is the solver's own pinned lemma `C ∨ root ≠ ρ`, with the
+  That per-root RUP is the solver's own `cases` branch `root = ρ`, with the
   flag in place of the value literal. Once every flag is false, `root1ge`
   conflicts, which gives the closing step.
 
@@ -897,21 +901,23 @@ time move apart here; see [Proof performance](#proof-performance).
 
   The cost is `n` RUP lines of `|C| + 1` literals and a closing line of `|C|`,
   and each check propagates over up to `O(n(n + |A|))` rows. The solver's own
-  derivation is `c + 1` lines. The same procedure also succeeds on rules 1 to
+  derivation is one `cases` line. The same procedure also succeeds on rules 1 to
   6 and the fixed-root forms, because adding a hypothesis to a RUP leaves it
   RUP. A subhint saying "plain RUP" or "split" would only save lines; it adds
   no information.
 - **Proof size** — root fixed, one line of `O(n + |E|)` literals. Root open,
-  `c + 1` lines and a `del range`, `c` the number of candidates other than `v`,
-  shrinking as search narrows the root. Every lemma repeats the whole reason,
-  so a forcing writes `(c + 1)(|reason| + 2)` literal occurrences at most,
-  where each lemma needs only its own piece's border (#1312). That is
-  `O(c · (n + |E|))`, and so cubic in the nodes on a dense graph with `c`
-  near `n`. One family shows it. Take odd `n`: a centre adjacent to every
+  one `cases` line: the clause `C`, `|reason| + 1` literals, and `c` case
+  atoms, `c` the number of candidates other than `v`, shrinking as search
+  narrows the root. Before the `cases` rule it was `c + 1` lines and a
+  `del range`, every lemma repeating the whole reason, so a forcing wrote
+  `(c + 1)(|reason| + 2)` literal occurrences at most, where each lemma
+  needed only its own piece's border (#1312). That is `O(c · (n + |E|))`, and
+  so cubic in the nodes on a dense graph with `c` near `n`. One family showed
+  it. Take odd `n`: a centre adjacent to every
   node, between two cliques of `(n − 1)/2`. Keep the complete graph's edge
   list, with every cross-clique edge a singleton variable fixed to 0. Select
   one node in each clique and leave the root open over every node. The root
-  propagation forces the centre with `c = n − 1` lemmas, and each clique's
+  propagation forced the centre with `c = n − 1` lemmas, and each clique's
   border is the `((n − 1)/2)²` cross edges, named once per piece:
 
   | `n` | lemmas | closing clause literals (distinct) | occurrences, lemmas and closing |
@@ -922,8 +928,8 @@ time move apart here; see [Proof performance](#proof-performance).
 
   *`86caad24`, fataepyc-10, 2026-10-09 (`tmp/fd-graph/codex/reachable/family/`;
   each proof verifies).* The occurrences grow 7.6 times per doubling at the
-  top, close to cubic. On `hitori` `h5-1`, 18 forcings write 364 pinned
-  lemmas, 19 to 22 apiece; on `h11-1`, 2,396 forcings write 212,458, about 89
+  top, close to cubic. On `hitori` `h5-1`, 18 forcings wrote 364 pinned
+  lemmas, 19 to 22 apiece; on `h11-1`, 2,396 forcings wrote 212,458, about 89
   apiece at 152 literals each ([Proof performance](#proof-performance)).
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.` No lane corrupts a forcing; the `border` lane's
@@ -935,7 +941,7 @@ time move apart here; see [Proof performance](#proof-performance).
   use (undirected).
 - **Fires when** — as rule 7, from the same pass: an undecided bridge of the
   component whose removal leaves neither side holding every selected node and a
-  candidate (`reachable.cc:625–633`).
+  candidate (`reachable.cc:631–639`).
 - **Strength** — `partial` on `es`, alone; with rule 7 it completes the
   undirected propagator's `GAC`: `es[e] = 0` has a support exactly
   when the selected nodes lie in one component of the residual graph minus `e`
@@ -945,11 +951,11 @@ time move apart here; see [Proof performance](#proof-performance).
 - **Algorithm** — as rule 7.
 - **Why it is true** — as rule 7, for an edge.
 - **Proof technique** — as rule 7, both forms, with `es[e] = 0` as the
-  hypothesis: it falsifies the arc flags directly. No candidate is exempted from
-  the pinned lemmas, since removing an edge rules out no root.
+  hypothesis: it falsifies the arc flags directly. No candidate is left out of
+  the `cases` line, since removing an edge rules out no root.
 - **Reason** — as rule 7, with at most two pieces, one per side of the
   bridge. `e` itself is never named: the arc an undecided hypothesis stops is
-  left to the negated goal (`reachable.cc:324–337`).
+  left to the negated goal (`reachable.cc:327–340`).
 - **Assertion** — `es[e] = 1 ∨ ¬reason`. Measured (case `cutfixed`):
   ```
   a 1 i[e1][b0] 1 ~i[n2][eq1] 1 ~i[root][eq0] >= 1::reachable:((constraint_id _1));
@@ -964,8 +970,8 @@ time move apart here; see [Proof performance](#proof-performance).
 - **Proof size** — root fixed, one line of `O(n + |E|)` literals. Root open,
   as rule 7, with `c` counting every candidate, since none is exempted. There
   are at most two pieces, so the reason has at most `|A|` border literals, two
-  `ns[m] = 1`, and `n − c` root literals. A forcing writes `O(c · (n + |E|))`
-  literal occurrences.
+  `ns[m] = 1`, and `n − c` root literals. A forcing writes `O(n + |E|)`
+  literal occurrences, with the `c` case atoms.
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.`
 
@@ -977,7 +983,7 @@ time move apart here; see [Proof performance](#proof-performance).
   selected node and one candidate. For every live, unselected node `v`, the
   propagator removes `v` hypothetically and runs a forward search from each
   candidate root in turn, stopping at the first one that still reaches every
-  selected node; if none does, `v` is forced (`reachable.cc:500–529`).
+  selected node; if none does, `v` is forced (`reachable.cc:506–535`).
 - **Strength** — `partial` on `ns`, alone; with rules 1 to 6 and 10 the
   directed propagator is `GAC`.
   Checked by brute force with rule 7's sweep (10,000 instances up to five nodes,
@@ -1005,7 +1011,7 @@ time move apart here; see [Proof performance](#proof-performance).
   `ns[m] = 1` for one selected node it misses; plus the root literals as in
   rule 7. **Duplicated literals.** Each candidate's border is appended whole,
   with no sharing between candidates in the directed spelling
-  (`reachable.cc:452–472`). So a literal is named once for every candidate
+  (`reachable.cc:455–475`). So a literal is named once for every candidate
   whose reached set it seals, and two candidates missing the same `m` both
   push `ns[m] = 1`. Nothing deduplicates. Measured (case `dforce`, below),
   where `~i[n2][eq1]` appears twice. The checker accepts the duplicates, but
@@ -1024,11 +1030,14 @@ time move apart here; see [Proof performance](#proof-performance).
   carries for every candidate. `ns[v] = 0` seals `v` as in rule 7. In the
   replay above, all 157 open-root directed node forcings verify.
 - **Proof size** — root fixed, one line, with one candidate's border:
-  `O(n + |E|)` literals. Root open, `c + 1` lines, each carrying the whole
-  reason, so `(c + 1)(|reason| + 2)` literal occurrences, which is
-  `O(c² · (|E| + 1) + c · n)`. That is quartic in the nodes on a dense digraph
-  with `c` near `n`. In rule 7's family with both orientations of every edge,
-  each candidate's border is the `((n − 1)/2)²` arcs into the other clique:
+  `O(n + |E|)` literals. Root open, one `cases` line carrying the reason
+  once, so `O(c · (|E| + 1) + n)` literals besides the `c` case atoms, which
+  is cubic in the nodes on a dense digraph with `c` near `n`. Before the
+  `cases` rule it was `c + 1` lines, each carrying the whole reason, so
+  `(c + 1)(|reason| + 2)` literal occurrences, which is
+  `O(c² · (|E| + 1) + c · n)`, quartic. In rule 7's family with both
+  orientations of every edge, each candidate's border is the `((n − 1)/2)²`
+  arcs into the other clique:
 
   | `n` | lemmas | closing clause literals (distinct) | occurrences, lemmas and closing |
   |--:|--:|--:|--:|
@@ -1036,11 +1045,9 @@ time move apart here; see [Proof performance](#proof-performance).
   | 17 | 16 | 1,041 (131) | 17,713 |
   | 33 | 32 | 8,225 (515) | 271,457 |
 
-  *Same build and probe; each proof verifies.* The occurrences grow 15.3 times
-  per doubling at the top, close to quartic. Two changes would each remove one
-  factor of `c`. Deduplicating the reason makes it `O(n + |E|)`. Narrowing
-  each lemma to its own candidate's border, which #1312 tracks, makes a lemma
-  `O(n + |E|)` long.
+  *Same build and probe; each proof verifies.* The occurrences grew 15.3 times
+  per doubling at the top, close to quartic. Deduplicating the reason would
+  make the line `O(n + |E|)` long.
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.`
 
@@ -1049,7 +1056,7 @@ time move apart here; see [Proof performance](#proof-performance).
 - **Infers** — `es[e] = 1`, for an undecided edge every remaining solution must
   use (directed).
 - **Fires when** — as rule 9, for every undecided edge, with the edge removed
-  hypothetically (`reachable.cc:531–533`).
+  hypothetically (`reachable.cc:537–539`).
 - **Strength** — `partial` on `es`, alone; with rule 9 it completes the
   directed propagator's `GAC`; checked with it.
 - **Algorithm** — as rule 9, `O(|E| · |candidates| · (n + |A|))` per call, and
@@ -1170,11 +1177,12 @@ one does.
   settings; `h14-1` and up for a fixed-time node rate. For the directed
   forcing, `gridprobe.cc` on a 20 × 20 grid, or `hitori` with `dconnected`
   (`hitori_d.mzn`, below).
-- **For proof verification:** `hitori` `h5-1`, which verifies in 0.14 s.
-  `h11-1` writes 673 MB with the forcing and verifies in 23 to 31 minutes;
-  nothing larger was run with proofs in this audit, and since the encoding
-  grows as `Θ(n(n + |E|))` and the lemma count with the search, larger instances
-  should not be run with proofs uncapped. `--connectivity none` at `h11-1`
+- **For proof verification:** `hitori` `h5-1`, which verified in 0.14 s at
+  `86caad24`. `h11-1` then wrote 673 MB with the forcing, most of it the
+  pinned lemmas that the `cases` line has since replaced, and verified in 23
+  to 31 minutes; nothing larger was run with proofs in this audit, and since
+  the encoding grows as `Θ(n(n + |E|))` and the proof with the search, larger
+  instances should not be run with proofs uncapped. `--connectivity none` at `h11-1`
   writes 9.65 GB (the design note's figure; not re-run).
 
 ### CPU performance
@@ -1285,6 +1293,10 @@ check times are two runs each under different and uneven loads, and differ
 from each other by up to 34%; see the note under their table for which
 comparisons they support.*
 
+These figures predate the `cases` rule and were not re-taken: the pinned
+lemmas they count are now one `cases` line per open-root forcing (see
+[rule 7](#rule-cut-vertex)).
+
 **`hitori` `h5-1`**, through `examples/hitori`, at `Off` (fully justified) and
 `Inferences` (`GCS_ASSERTION_LEVEL=inferences`): the `.opb` is 649,792 bytes and
 6,117 rows either way, of which the unfolding is most (`proof/`).
@@ -1387,9 +1399,9 @@ generic failure other families' documents report, not this family's.
 reason, and the propagator is the same with proofs on or off: the forcing's
 switch is the caller's, not the proof logger's.
 
-The one proof-side defect is a cost, not a gap: the open-root forcing's pinned
-lemmas, a line per candidate root, each carrying the whole reason (#1312), on
-a database of `Θ(n(n + |E|))` rows. It is a label-groups candidate in
+The one proof-side defect is a cost, not a gap: every line, the open-root
+forcing's `cases` lines included, is checked against a database of
+`Θ(n(n + |E|))` rows. It is a label-groups candidate in
 [`proof-benchmarks.md`](../proof-benchmarks.md).
 
 The SCC propagator's bare unit assertions at the assertion levels, which the
@@ -1401,8 +1413,9 @@ counterpart here: every `reachable` assertion carries its reason.
 - **Its proofs are slow to check on large graphs**, because every proof line is
   checked against an encoding of `Θ(nodes × (nodes + edges))` rows: 136,395
   rows for an 11-by-11 grid.
-- **A forcing made before search has decided the root costs a proof line per
-  candidate root.** `connected` leaves the root open; on `hitori` that makes the
+- **A forcing made before search has decided the root is a case split over
+  the candidate roots.** `connected` leaves the root open; on `hitori` at
+  `86caad24`, when the split was a pinned lemma per candidate, that made the
   default proof several times the size of the no-cuts one.
 - **The directed spelling's forcing gets expensive on large graphs**, even when
   it forces nothing; `with_cut_forcing(false)` turns it off at the cost of GAC.
@@ -1422,7 +1435,9 @@ counterpart here: every `reachable` assertion carries its reason.
    MiniZinc; copying `dag`'s and `subgraph`'s `then true` guard into the rooted
    `_enum` overrides would turn their accidental-but-right UNSAT into a wrong
    SAT. Filed as #1305, with `tree` and `path`.
-2. **Narrow the pinned lemmas' reasons.** Each open-root lemma needs only its
+2. **Narrow the pinned lemmas' reasons.** Overtaken: the open-root forcing is
+   now one `cases` line, with no pinned lemmas to narrow, so #1312 no longer
+   applies as filed. As found at the audit: each open-root lemma needed only its
    own piece's border and the selected node that piece misses; the non-candidate
    root literals and the other pieces' borders are needed by the closing step
    alone. Small, and built: the experiment cuts `h11-1`'s proof by 23.5% and
@@ -1473,7 +1488,7 @@ counterpart here: every `reachable` assertion carries its reason.
      Corrected by #1396.
    - `reachable_test.cc:180` says the mutation fixture is "six free nodes"; it
      has seven (`208–217`). Corrected by #1396.
-   - The comment at `reachable.cc:154–155` and `connectivity-proofs.md`'s
+   - The comment at `reachable.cc:157–158` and `connectivity-proofs.md`'s
      statements of the size (lines 14, 234, 315, 378 and 625) give it as
      `O(nodes × edges)`, which drops the `n²` term (see [OPB
      encoding](#opb-encoding)); [`tree.md`](tree.md) lists the same lines.

@@ -27,7 +27,7 @@ text into line with them at `0a5b4ec6`.
 
 | Issue | Fixed by | What changed here |
 |---|---|---|
-| #1137, `NotIf`'s must-hold scaffold under the wrong half of the condition | #1179 | `install_propagators` picks each verdict's scaffold literal from the reification kind (`lex.cc:580–597`), so under `NotIf` the must-hold scaffold is stated under `cond`; `If` and `Iff` get the same literals as before. The summary loses its bullet on it; the [OPB encoding](#opb-encoding)'s `NotIf` note, rule 5's **Proof technique** and **Gaps**, [Tests](#tests) (`NotIf` and `MustNotHold` now run), [Proof-logging gaps](#proof-logging-gaps), [Known limitations](#known-limitations) and [Next steps](#next-steps) item 0 follow |
+| #1137, `NotIf`'s must-hold scaffold under the wrong half of the condition | #1179 | `install_propagators` picks each verdict's scaffold literal from the reification kind (`lex.cc:598–606`), so under `NotIf` the must-hold scaffold is stated under `cond`; `If` and `Iff` get the same literals as before. The summary loses its bullet on it; the [OPB encoding](#opb-encoding)'s `NotIf` note, rule 5's **Proof technique** and **Gaps**, [Tests](#tests) (`NotIf` and `MustNotHold` now run), [Proof-logging gaps](#proof-logging-gaps), [Known limitations](#known-limitations) and [Next steps](#next-steps) item 0 follow |
 | #1138, `LexSmartTable` ignored the lengths | #1183 | `prepare` adds an equal-common-prefix row when `vars_1` is the longer (`lex_smart_table.cc:63–72`), and the header now gives `LexGreaterThan`'s meaning (`lex_smart_table.hh:16–18`). The summary loses its bullet on it; [Semantics](#semantics), [Cake conformity](#cake-conformity) (two chain cases), [the `LexSmartTable` section](#lexsmarttable) (its table re-measured), [Tests](#tests), [Known limitations](#known-limitations) and [Next steps](#next-steps) item 4 follow |
 | #1121, `LexSmartTable`'s hints said `unnamed` | #1182 | `prepare` passes its ID to the child (`lex_smart_table.cc:78`); [the `LexSmartTable` section](#lexsmarttable) and [Tests](#tests) |
 
@@ -35,7 +35,7 @@ text into line with them at `0a5b4ec6`.
 was brought into line with it on 2026-10-05 and is not touched here. One more
 change to `lex.cc` since `c9ceea25` is #1215's: the constructor checks the
 reification condition's value against the bounded range
-(`innards::require_bounded`, `lex.cc:477`); [Semantics](#semantics) now says
+(`innards::require_bounded`, `lex.cc:481`); [Semantics](#semantics) now says
 so.
 
 **What was measured again**, at `0a5b4ec6` on fataepyc-10, pinned to cores
@@ -67,9 +67,10 @@ forms swap their arguments first. One stateful propagator maintains the
 leftmost position `α` that is not yet fixed equal, and it is Frisch, Hnich,
 Kızıltan, Miguel and Walsh's algorithm on bounds. The proof is a
 flag-per-position encoding that matches `cake_pb_cp`'s, and each inference is
-a short sequence of RUP lemmas. `LexSmartTable`, the other class here, is the
-same constraint written as a [`SmartTable`](smart_table.md) and kept for
-benchmarking.
+one or two `cases` lines over those flags, except that inferring a reified
+form's condition is a short sequence of RUP lemmas. `LexSmartTable`, the other
+class here, is the same constraint written as a [`SmartTable`](smart_table.md)
+and kept for benchmarking.
 
 Three things to know before touching it.
 
@@ -79,10 +80,12 @@ Three things to know before touching it.
   whether or not anything read it. Now the reason is deferred and built only
   when a proof will read it, which proves `mqueens` 2014 (`n11`) optimal on the
   identical tree in 14.4 s rather than 54.8 s.
-- **Its proofs are quadratic in the array length per inference.** Each
-  justification writes `O(n)` lemmas, and each lemma carries the whole-scope
-  reason of `O(n)` literals. At `n = 200`, 211 inferences make a 654 MB proof.
-  `opd` posts arrays of 350.
+- **Every proof line carries the whole-scope reason, of `O(n)` literals.**
+  Since PR #421 the enforcing rules (1 to 4) write one or two `cases` lines
+  per inference, so `O(n)` literals. Inferring the condition (rules 5 and 6)
+  still writes `n + 1` lemmas, so `O(n²)`. Before PR #421 every inference was
+  quadratic: at `n = 200`, 211 inferences made a 654 MB proof. `opd` posts
+  arrays of 350.
 - **A repeated variable weakens it, and a variable shared at one position can
   cost the width of its domain.** Repeats within one array, sharing at one
   position, and sharing across positions all lose generalised arc consistency.
@@ -111,7 +114,7 @@ The reification condition is any `IntegerVariableCondition`: `If{cond}` means
 `MustNotHold` and `NotIf`, which no named class exposes. Since #1215 the
 condition's value (both ends, for a range condition) must lie in
 `±(2⁶⁰ − 1)`, or one past the top, since `x ≤ v` is stored as `x < v + 1`;
-otherwise the constructor throws `IntegerOverflow` (`lex.cc:477`,
+otherwise the constructor throws `IntegerOverflow` (`lex.cc:481`,
 `require_bounded.cc:44–54`).
 
 - **Empty arrays:** `[] ≥_lex []` holds, `[] >_lex []` does not, `[x] >_lex []`
@@ -276,9 +279,10 @@ equal-prefix row.
 ### Proof-time state
 
 - **At the root:** nothing.
-- **During search:** each inference's lemmas, at `ProofLevel::Temporary`, so
-  deleted when the inference is done. Nothing a later step depends on is
-  deleted: every lemma is re-derived when it is next needed.
+- **During search:** rules 1 and 2's `cases` lines and rules 5 and 6's
+  lemmas, at `ProofLevel::Temporary`, so deleted when the inference is done.
+  Rules 3 and 4's `cases` line is the contradiction itself. Nothing a later
+  step depends on is deleted: every line is re-derived when it is next needed.
 - **Naming:** the flags as above.
 - **Proof-only auxiliaries determined on a solution:** yes. On a full
   assignment with `c` true, each `pref[i]` is forced by the equalities it
@@ -447,9 +451,11 @@ touch the alias convention for consistency claims. Probe:
    value, built only when a proof will read it and materialised only at an
    inference (since #1141; until then it was materialised on every call,
    unguarded, which is the per-call cost measured below, not a width cost).
-3. **The proof side.** Each inference writes `O(n)` lemmas of `O(n)` literals
-   each: **quadratic in the array length**, and independent of width. See
-   [Proof performance](#proof-performance).
+3. **The proof side.** Every line carries the `O(n)`-literal reason. Rules 1
+   to 4 write one or two `cases` lines per inference, so **linear in the array
+   length**; rules 5 and 6 write `n + 1` lemmas, so quadratic. Both are
+   independent of width. See [Proof performance](#proof-performance), measured
+   before PR #421, when every rule was quadratic.
 4. **The audit lane.** Two rows. `LexCompareGreaterThanOrMaybeEqual`, pinned
    `Clean`: `LexGreaterEqual` over two arrays of three distinct plain variables
    in `0..10⁹`. It varies neither a shared variable (the one width hazard here,
@@ -466,10 +472,12 @@ condition.
 
 Four facts hold for all six.
 
-**Each is a `RUP sequence`, and the procedure is ours.** No published
-justification procedure covers lexicographic ordering. Every rule emits some
-lemmas at `ProofLevel::Temporary`, each a RUP under the rule's reason, and then
-closes with the conclusion by RUP (`JustifyExplicitly` with `ThenRUP::Yes`).
+**Each is a case split, and the procedure is ours.** No published
+justification procedure covers lexicographic ordering. Rules 1 to 4 are `cases`
+lines over the `pref` and `dec` flags (rules 1 and 2 at `ProofLevel::Temporary`
+under the rule's reason, closed by RUP with `ThenRUP::Yes`; rules 3 and 4 as
+`JustifyUsingCases`). Rules 5 and 6 still emit RUP lemmas and then close by RUP.
+Before PR #421 rules 1 to 4 were lemma sequences too, one lemma per position.
 The lemmas say that flags are false: `¬dec[k]` for positions that cannot decide
 the comparison, and `¬pref[k+1]` (or a bound `∨ ¬pref[k+1]`) for prefixes that
 cannot be equal. With all of them in place, the negated conclusion leaves the
@@ -484,9 +492,9 @@ operand (two literals, or one if fixed), plus the condition literal. It is
 enough, and it is not minimal: rule 1 needs only the fixed-equal prefix and one
 bound at `α`.
 
-**Each lemma carries the whole reason**
-(`emit_rup_proof_line_under_reason`), which is what makes a rule's proof
-quadratic in the array.
+**Each line carries the whole reason**, which made a rule's proof quadratic in
+the array while it was one lemma per position (#1142). As `cases` lines, rules
+1 to 4 write one or two lines per inference, so `O(n)` literals.
 
 **Two wire forms.** `hints::Lex`, `(constraint_id <id>)`, for rules 1–4, and
 `hints::LexUnsatScaffold`, `(constraint_id <id>) (subhint unsat_scaffold)`,
@@ -512,15 +520,17 @@ the condition is decided before branching, as in `probes/lexreif.cc`.
 - **Algorithm** — two bound pushes at `α`. `O(1)`, after the `O(n)` scan.
 - **Why it is true** — every position before `α` is fixed equal, so the
   comparison is decided at `α` or later; either way `vars_1[α] ≥ vars_2[α]`.
-- **Proof technique** — `RUP sequence`, ours. `α` lemmas `¬dec[k]`, `k < α`
-  (each RUP: `dec[k]` would need `vars_1[k] > vars_2[k]`, and both are fixed
-  equal); then, for every `k ≥ α`, two lemmas
-  `vars_1[α] ≥ L ∨ ¬pref[k+1]` and `vars_2[α] ≤ U ∨ ¬pref[k+1]` (each RUP:
-  `pref[k+1]` implies `pref[α+1]` down the chain, which implies equality at `α`,
-  and the other side's bound crosses it). The closing RUP: under the negated
-  conclusion every `pref[k+1]`, `k ≥ α`, is false, so every `dec[k]`, `k > α`,
-  is false through `dec[k] ⇒ pref[k]`; `dec[α]` is false because the
-  comparison at `α` cannot be won; and the `¬dec[k]` lemmas cover `k < α`.
+- **Proof technique** — `cases`, ours: one line per pushed bound, split on
+  `pref[α+1]`. If it holds, equality at `α` and the other side's bound cross
+  the negated conclusion (Theorem 2.9). If not, the chain falsifies every
+  `pref[k+1]`, `k ≥ α`, and so every `dec[k]`, `k > α`, through
+  `dec[k] ⇒ pref[k]`; every `dec[k]`, `k < α`, is false because both operands
+  are fixed equal, which pins their bits; and the at-least-one row then forces
+  `dec[α]`, whose comparison row crosses the negated conclusion. Then the
+  conclusion by RUP. Emptying the case list is rejected. Before, this was
+  `α` lemmas `¬dec[k]` and, for every `k ≥ α`, two lemmas
+  `vars_1[α] ≥ L ∨ ¬pref[k+1]` and `vars_2[α] ≤ U ∨ ¬pref[k+1]`, each there only
+  to settle a flag unit propagation could not choose.
 - **Reason** — the whole-scope bounds reason, plus the condition. Not minimal.
 - **Assertion** — one clause per pushed bound, `pushed literal ∨ ¬reason`.
   Measured at `Inferences`, `[x] >_lex [2]` under `cond`:
@@ -531,8 +541,9 @@ the condition is decided before branching, as in `probes/lexreif.cc`.
 - **Offline reconstructibility** — `offline`. `α` is readable off the reason
   (the positions fixed equal from the front), the flags are named, and the
   procedure is fixed by the clause.
-- **Proof size** — `α + 2(n − α)` lemmas, each carrying the `O(n)` reason, plus
-  the conclusion: **`O(n)` lines and `O(n²)` literals per inference.**
+- **Proof size** — two `cases` lines carrying the `O(n)` reason, plus the
+  conclusion. (Before, `α + 2(n − α)` lemmas: `O(n)` lines and `O(n²)`
+  literals per inference, #1142.)
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.` No mutation lane.
 
@@ -550,19 +561,22 @@ the condition is decided before branching, as in `probes/lexreif.cc`.
 - **Why it is true** — the comparison cannot be decided after `α` in
   `vars_1`'s favour, and falling through to the end, or to the blocked position,
   loses; so it must be decided at `α`.
-- **Proof technique** — `RUP sequence`, ours. `n − 1` lemmas `¬dec[k]`,
-  `k ≠ α`, and, when the equal prefix would otherwise satisfy but a later
-  position blocks it, one lemma `¬pref[b+1]` at the blocking position `b`.
-  Then the conclusion by RUP: only `dec[α]` is left in the at-least-one row,
-  and the negated conclusion falsifies it.
+- **Proof technique** — `cases`, ours: one line per pushed bound over every
+  `dec[k]` and, when the equal prefix would otherwise satisfy but a later
+  position blocks it, `pref[b+1]` at the blocking position `b`. Each `dec[k]`,
+  `k ≠ α`, and `pref[b+1]` closes on its own (fixed-equal bits, bounds that
+  admit no win at `k`, the block's disjoint bounds), and with them false the
+  at-least-one row leaves only `dec[α]`, which the negated conclusion
+  falsifies. Then the conclusion by RUP. Before, the same flags were `n − 1`
+  RUP lemmas plus `¬pref[b+1]`.
 - **Reason** — the whole-scope bounds reason. Not minimal.
 - **Assertion** — `pushed literal ∨ ¬reason`, per pushed bound.
 - **Hint** — `hints::Lex`.
 - **Offline reconstructibility** — `offline`: the blocking position is readable
   off the reason's bounds.
-- **Proof size** — `O(n)` lemmas of `O(n)` literals.
+- **Proof size** — two `cases` lines of `O(n)` literals (before, `O(n)` lemmas).
 - **Gaps** — `None.`
-- **Tightness** — `Not shown.`
+- **Tightness** — emptying the case list fails the lex lanes.
 
 ### Rule: contradiction-equal-prefix
 
@@ -573,13 +587,15 @@ the condition is decided before branching, as in `probes/lexreif.cc`.
 - **Strength** — part of `GAC`, with the others.
 - **Algorithm** — the `α` advance. `O(n)` at worst.
 - **Why it is true** — nothing is left to decide the comparison.
-- **Proof technique** — `RUP sequence`: `n` lemmas `¬dec[k]`, then the
-  at-least-one row has no true term.
+- **Proof technique** — `cases` over the `dec[k]` (`JustifyUsingCases`): each
+  closes on its own against its position's fixed-equal operands, and with all
+  of them false the at-least-one row has no true term. (Before, `n` lemmas
+  `¬dec[k]`.)
 - **Reason** — the whole-scope bounds reason.
 - **Assertion** — `¬reason`, from `contradiction()`.
 - **Hint** — `hints::Lex`.
 - **Offline reconstructibility** — `offline`.
-- **Proof size** — `n` lemmas of `O(n)` literals.
+- **Proof size** — one `cases` line.
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.`
 
@@ -592,8 +608,9 @@ the condition is decided before branching, as in `probes/lexreif.cc`.
 - **Algorithm** — as rule 2.
 - **Why it is true** — no position can decide the comparison for `vars_1`, and
   the fall-through loses.
-- **Proof technique** — `RUP sequence`: `n` lemmas `¬dec[k]`, plus `¬pref[b+1]`
-  when a block is what rules out the fall-through.
+- **Proof technique** — `cases` (`JustifyUsingCases`) over every `dec[k]`,
+  plus `pref[b+1]` when a block is what rules out the fall-through, as rule 2.
+  (Before, `n` lemmas `¬dec[k]` plus `¬pref[b+1]`.)
 - **Reason** — the whole-scope bounds reason.
 - **Assertion** — `¬reason`. Measured at `Inferences`, `[x] >_lex [2]` once
   rule 1 has pushed `x ≥ 2`:
@@ -602,7 +619,7 @@ the condition is decided before branching, as in `probes/lexreif.cc`.
   ```
 - **Hint** — `hints::Lex`.
 - **Offline reconstructibility** — `offline`.
-- **Proof size** — `n` lemmas of `O(n)` literals.
+- **Proof size** — one `cases` line (before, `n` lemmas of `O(n)` literals).
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.`
 
@@ -1023,7 +1040,10 @@ rejected.** Kept as history; the present tense below describes `c9ceea25`.
    (the fixed-equal prefix and the bounds it uses), and check which lemmas the
    closing RUP actually needs: the `2(n − α)` bound lemmas of rule 1 may reduce
    to one `¬pref[α+1]`. Per the arc's standing rule, which lemmas are needed is
-   an empirical question. Filed as #1142, with the table above.
+   an empirical question. Filed as #1142, with the table above. **Partly done
+   by PR #421:** rules 1 to 4 are now one or two `cases` lines per inference,
+   so `O(n)` literals; rules 1 and 2 still carry the whole-scope reason, and
+   rules 5 and 6 are still lemma sequences.
 4. **Fix `LexSmartTable`'s lengths.** **Done by #1183,** which took the first
    option: it adds the equal-prefix row when `|vars_1| > |vars_2|`, as cake
    does, and tests unequal lengths. There is still no non-strict reading.
@@ -1050,8 +1070,9 @@ propagator purely as the proof procedure for domain-consistent inferences found
 by a different algorithm, which could in principle justify this propagator's
 equal-length, unreified inferences through the decomposition instead. That is a
 route, not a published justification of this propagator. What is this family's
-own is the dedicated propagator's flag-per-position justification, the lemma
-sequences of rules 1 to 6, which as far as this audit knows is unpublished.
+own is the dedicated propagator's flag-per-position justification, the `cases`
+splits of rules 1 to 4 and the lemma sequences of rules 5 and 6, which as far
+as this audit knows is unpublished.
 
 ## Further reading
 

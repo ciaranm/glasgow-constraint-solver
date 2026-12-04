@@ -30,8 +30,9 @@ namespace gcs::innards
      * \brief Under consistency::Auto, constraints tabulate when the enumeration
      * tree (the product of the enumerated variables' domain sizes, leaving out
      * a functionally determined variable's skipped level) is no bigger than
-     * this. The proof derivation emits a line per tree node, so this bounds
-     * both the work and the proof size.
+     * this. The proof derivation is a case split over the tree (VeriPB branches
+     * about once per node checking it), so this bounds both the work and the
+     * checking.
      *
      * The built-in default is a guess, to be benchmarked properly as a
      * follow-up to issue #444; to make that easy (say, from an autotuner), the
@@ -58,9 +59,9 @@ namespace gcs::innards
      *
      * A returned candidate is still checked against the current domain and
      * the acceptance test, so a wrong value() cannot inject a bad tuple; and
-     * a candidate it wrongly misses fails proof verification at the parent
-     * backtrack line, so mistakes are caught rather than silently dropping
-     * solutions.
+     * a candidate it wrongly misses fails proof verification at the
+     * enclosing `cases` line (or backtrack line), so mistakes are caught
+     * rather than silently dropping solutions.
      *
      * \ingroup Innards
      * \sa gcs::innards::build_table_in_proof()
@@ -120,22 +121,27 @@ namespace gcs::innards
      * encoding: the structural encoding stays whatever the constraint defines,
      * and the table is derived in-proof. With proof logging active, each
      * accepted tuple's selector literals are introduced via a pair of RED
-     * lines, and every fully-explored subtree is closed with a RUP backtrack
-     * line. Those backtrack lines are only verifiable if any complete
-     * assignment that accept() rejects unit-propagates to a contradiction
-     * against the owning constraint's structural OPB encoding; a caller must
-     * make sure its encoding is strong enough for this before using tabulation.
+     * lines, and then the tree is closed by `cases` lines over the variables'
+     * value atoms, in branching order: every complete assignment either
+     * selects its tuple through the tuple's reverse implication, or is
+     * rejected. One line covers each largest subtree of at most 8,192 leaves
+     * (VeriPB gives up beyond 65,536 branches); a node above those is closed
+     * by a RUP backtrack line over its children's lines. All of this is only
+     * verifiable if any complete assignment that accept() rejects
+     * unit-propagates to a contradiction against the owning constraint's
+     * structural OPB encoding; a caller must make sure its encoding is strong
+     * enough for this before using tabulation. (Before PR #421 every node had
+     * its own backtrack line, each carrying every selector recorded so far.)
      *
-     * The derivation emits a line per enumeration tree node, so the branching
-     * order matters: variables are enumerated smallest domain first, which
-     * minimises the number of internal nodes.
+     * The checker branches about once per tree node, so the branching order
+     * matters: variables are enumerated smallest domain first, which minimises
+     * the number of internal nodes.
      *
      * Better still is skipping a level outright, which is what determined_vars
      * buys: whichever of them has the largest domain is branched on last, and
      * its entire level of the enumeration tree is replaced by a single call to
-     * its DeterminedVariable::value(), with no backtrack line emitted per
-     * value. The parent's backtrack line is still RUP because unit propagation
-     * pins the variable, and then either the accepted tuple's selector must
+     * its DeterminedVariable::value(), with no branch per value. The `cases`
+     * line still closes there because unit propagation pins the variable, and then either the accepted tuple's selector must
      * hold, or the pinned complete assignment refutes just like any other
      * rejected leaf. Only one level can be skipped this way: higher up the
      * tree, the variables below are unassigned, so being determined by all

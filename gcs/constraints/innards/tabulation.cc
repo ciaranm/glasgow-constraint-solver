@@ -57,11 +57,11 @@ auto gcs::innards::build_table_in_proof(const vector<IntegerVariableID> & vars, 
         reification_pos = static_cast<size_t>(where - vars.begin());
     }
 
-    // the proof derivation emits a line per enumeration tree node, so branch
+    // the proof's case split branches once per enumeration tree node, so branch
     // on small domains first to minimise the internal node count. If a
     // functionally determined variable is available, the largest-domained one
     // goes last instead, and its whole level of the tree is skipped: the
-    // header explains why its parents' backtrack lines are still RUP.
+    // header explains why the case split still closes there.
     optional<size_t> determined_last;
     const DeterminedVariable * determined_choice = nullptr;
     for (const auto & d : determined_vars) {
@@ -92,6 +92,29 @@ auto gcs::innards::build_table_in_proof(const vector<IntegerVariableID> & vars, 
     size_t depth = 0;
 
     auto future_var_id = state.what_variable_id_will_be_created_next();
+
+    // How many leaves the enumeration tree has below a node at this depth,
+    // capped: the product of the remaining variables' domain sizes. A `cases`
+    // line over a subtree branches about once per node of it, and VeriPB gives
+    // up beyond 65,536 branches, so a subtree bigger than this is split at its
+    // root by RUP instead.
+    constexpr unsigned long long max_cases_leaves = 8192;
+    auto leaves_below = [&](size_t from_depth) -> unsigned long long {
+        unsigned long long leaves = 1;
+        for (size_t idx = from_depth; idx < order.size(); ++idx) {
+            leaves *= state.domain_size(vars[order[idx]]).raw_value;
+            if (leaves > max_cases_leaves)
+                return max_cases_leaves + 1;
+        }
+        return leaves;
+    };
+
+    // Whether any branch has enumerated the determined variable's level rather
+    // than skipping it (an Iff's negated side does). Until one has, the
+    // determined variable stays out of the `cases` lists: unit propagation
+    // pins it in every branch, and listing it would name an equality atom for
+    // every value of its domain, two definition lines each, for nothing.
+    bool determined_enumerated = false;
 
     WPBSum trail;
     auto record = [&](ProofLogger * const logger, size_t n_assigned) {
@@ -128,11 +151,10 @@ auto gcs::innards::build_table_in_proof(const vector<IntegerVariableID> & vars, 
         }
         else if (determined_last && depth == vars.size() - 1 && TabulationBranch::Holds == branch) {
             // the one remaining variable is functionally determined by the
-            // assigned prefix: no iteration over its domain, and no per-value
-            // backtrack lines. The candidate is still checked against the
-            // domain and the acceptance test, so a wrong value() cannot
-            // inject a bad tuple; a wrongly missed one fails verification at
-            // the parent's backtrack line.
+            // assigned prefix: no iteration over its domain. The candidate is
+            // still checked against the domain and the acceptance test, so a
+            // wrong value() cannot inject a bad tuple; a wrongly missed one
+            // fails verification at the enclosing `cases` line.
             if (auto val = determined_choice->value(assignment); val && state.in_domain(vars[order[depth]], *val)) {
                 assignment[order[depth]] = *val;
                 if (accept(assignment))
@@ -140,6 +162,8 @@ auto gcs::innards::build_table_in_proof(const vector<IntegerVariableID> & vars, 
             }
         }
         else {
+            if (determined_last && depth == vars.size() - 1)
+                determined_enumerated = true;
             for (auto val : state.each_value_mutable(vars[order[depth]])) {
                 assignment[order[depth]] = val;
                 auto child_branch = branch;
@@ -149,8 +173,8 @@ auto gcs::innards::build_table_in_proof(const vector<IntegerVariableID> & vars, 
                         // every completion of this reification value is
                         // accepted: one tuple, wildcard everywhere else,
                         // covers the whole subtree, and its reverse
-                        // implication makes the enclosing backtrack line RUP
-                        // without the subtree ever being visited.
+                        // implication closes that branch of the enclosing
+                        // `cases` line without the subtree ever being visited.
                         record(logger, depth + 1);
                         continue;
                     }
@@ -161,12 +185,34 @@ auto gcs::innards::build_table_in_proof(const vector<IntegerVariableID> & vars, 
             }
         }
 
+        // The subtree below this node is a case split over the remaining
+        // variables' values: every complete assignment is either rejected by
+        // the encoding outright or selects its tuple through the tuple's
+        // reverse implication, and a determined variable is pinned by the
+        // rest. So the largest subtree small enough for VeriPB's branch limit
+        // is one `cases` line, and a node above it is RUP from its children's
+        // lines, as every node used to be.
         if (logger && logger->get_assertion_level() == AssertionLevel::Off) {
-            WPBSum backtrack = trail;
-            for (size_t idx = 0; idx < depth; ++idx)
-                backtrack += 1_i * (vars[order[idx]] != assignment[order[idx]]);
-
-            logger->emit_rup_proof_line(backtrack >= 1_i, ProofLevel::Current);
+            auto subtree_leaves = leaves_below(depth);
+            if (subtree_leaves <= max_cases_leaves && (0 == depth || leaves_below(depth - 1) > max_cases_leaves)) {
+                WPBSum backtrack = trail;
+                for (size_t idx = 0; idx < depth; ++idx)
+                    backtrack += 1_i * (vars[order[idx]] != assignment[order[idx]]);
+                vector<ProofLiteralOrFlag> remaining_values;
+                for (size_t idx = depth; idx < order.size(); ++idx) {
+                    if (determined_last && idx == order.size() - 1 && ! determined_enumerated)
+                        continue;
+                    for (auto val : state.each_value_mutable(vars[order[idx]]))
+                        remaining_values.emplace_back(ProofLiteral{vars[order[idx]] == val});
+                }
+                logger->emit_cases_proof_line_under_reason({}, move(backtrack) >= 1_i, remaining_values, ProofLevel::Current);
+            }
+            else if (subtree_leaves > max_cases_leaves) {
+                WPBSum backtrack = trail;
+                for (size_t idx = 0; idx < depth; ++idx)
+                    backtrack += 1_i * (vars[order[idx]] != assignment[order[idx]]);
+                logger->emit_rup_proof_line(backtrack >= 1_i, ProofLevel::Current);
+            }
         }
     };
 

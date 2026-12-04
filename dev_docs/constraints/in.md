@@ -96,14 +96,14 @@ Four things to know before touching it.
 constructors, `In(var, vars)` and `In(var, vals)`, leave one list empty.
 
 - **Both lists empty:** unsatisfiable. `prepare()` notes it
-  (`in.cc:103–109`), the OPB row degenerates to `0 ≥ 1`, and the propagator is
-  replaced by an initial contradiction (`in.cc:148–152`).
+  (`in.cc:105–111`), the OPB row degenerates to `0 ≥ 1`, and the propagator is
+  replaced by an initial contradiction (`in.cc:172–176`).
 - **Constants among `vars`:** a `ConstantIntegerVariableID` among the variable
-  candidates is moved into `vals` in `prepare()` (`in.cc:93–98`). A variable
+  candidates is moved into `vals` in `prepare()` (`in.cc:95–100`). A variable
   whose domain happens to be a single value is not folded, because the
   `.scp` still names it and `cake_pb_cp` gives it a flag triple (see [Cake
   conformity](#cake-conformity)).
-- **Duplicate constants** are removed (`in.cc:100–101`). Duplicate *variables*
+- **Duplicate constants** are removed (`in.cc:102–103`). Duplicate *variables*
   are kept, and so are candidates that are views of `var`. See
   [Robustness](#robustness-and-limits).
 - **`var` a constant** is accepted. `In{2, {x0, x1, x2}}` over `1..4`
@@ -187,10 +187,10 @@ through `State`, which resolves views.
 with channel rows ([`view-proof-logging.md`](../view-proof-logging.md)). The
 flag rows and the range literals are stated over that variable, which is what
 #904 made possible and #874 relied on. So a range conclusion or reason literal
-about a view names a literal that exists, and the bound lemmas cross the flag's
-equality on whichever encoding each operand resolves to (the comment at
-`in.cc:168–177`). Since #1208 that includes a view that a row names only
-through its literals: a constants-only `In` over `x + 3` writes its
+about a view names a literal that exists, and the bound lemmas and `cases`
+splits cross the flag's equality on whichever encoding each operand resolves
+to (the comment at `in.cc:199–208`). Since #1208 that includes a view that a
+row names only through its literals: a constants-only `In` over `x + 3` writes its
 at-least-one over the view's own `=` literals, `@c[_1][al1] 1
 p[0_view_of_x_plus_3][eq4] 1 p[0_view_of_x_plus_3][eq6] >= 1`, with two
 channel rows to `x` (`tmp/fd871-comments-1008/tables/probes/in_view.cc`, at
@@ -216,10 +216,13 @@ literals through `x`. The evidence:
 - **Child constraints:** none. (`GlobalCardinality` used to post child `In`s
   for its closed form; 76c8eeab replaced them with rows of its own.)
 - **Shares code:**
-  - `justify_not_in_range_across_equality` (`innards/justify_not_in_range`)
-    with `all_equal`, `equals` and `min_max` (`element` has its own). `In` is
-    the one caller that passes the `under` guard on both lemmas; see
-    [`large-domains.md`](../large-domains.md) around line 202.
+  - `justify_not_in_range_across_equality` (`innards/justify_not_in_range`).
+    `In` is now its only caller, and always passes the `under` guard on both
+    lemmas; see [`large-domains.md`](../large-domains.md) around line 202.
+    `element` has its own lemmas.
+  - `case_variables_across_equality`, from the same header, with `all_equal`,
+    `equals` and `min_max`: the bound atoms rule 4's last `cases` line splits
+    on.
   - The `IntervalSet` primitives (`each_interval_minus`, `erase_range`) and
     `State::domains_intersect`, which everyone uses.
 - **Presolvers:** none reads or writes it.
@@ -249,7 +252,7 @@ for i in 0 .. k-1:
 @c[id][al1]:   Σ_{c ∈ vals} [var = c]  +  Σ_i x[id][i][eq]  ≥ 1
 ```
 
-`define_proof_model()` at `in.cc:114–144`. A constant whose `[var = c]` is
+`define_proof_model()` at `in.cc:116–146`. A constant whose `[var = c]` is
 literally false is dropped from the sum, and one that is literally true is
 folded into the degree. Both happen only when `var` is itself a constant. A
 constant outside `var`'s bounds is kept, as `cake_pb_cp` keeps it.
@@ -274,7 +277,7 @@ posted.
 
 `cake_pb_cp`'s `in` is an equality-literal grid, then its count helper
 (`cencode_count_aux`, which is also what `Count` was conformed to in #354),
-then the `al1` row. (The comment at `in.cc:123–124` calls it literally the
+then the `al1` row. (The comment at `in.cc:125–126` calls it literally the
 count helper, which overstates it: the count helper is only the middle part.)
 Our flags were conformed to it in c347b153. The seven chain cases from the
 audit (two more, for a constant `var`, are below):
@@ -330,13 +333,14 @@ Checked beyond the suite, on 120 random models (`tmp/fd-small/in/chain/rnd/`,
   layer's own preamble cites the flag rows by label.) They are fully reified
   over bit sums, so a complete assignment of the bits determines each of them
   by unit propagation, as `solx` needs.
-- **Lazily:** each rule's bound lemmas and scaffolding lines are written at
-  `ProofLevel::Temporary` and deleted straight after the conclusion. A step-1
-  range removal over two candidates ends with `del range -7 -1`. Nothing a
-  later step needs is deleted.
+- **Lazily:** the bound lemmas and `cases` lines before a conclusion are
+  written at `ProofLevel::Temporary` and deleted straight after it. A step-1
+  range removal over two candidates ends with `del range -6 -1`. Rule 3's one
+  `cases` line is the conclusion itself, so it writes nothing temporary.
+  Nothing a later step needs is deleted.
 - **What a reconstructor needs to find:** the flags, by the names above, and
   the range and order literals, which the shared literal layer introduces the
-  first time a reason or lemma names them.
+  first time a reason, lemma or case list names them.
 - **Proof-only vectors:** `_selectors` holds the `eq` flags and is filled only
   in `define_proof_model()`. With proofs off it stays empty. The justification
   lambdas that index it run only with a logger, so nothing dangles.
@@ -347,7 +351,7 @@ Checked beyond the suite, on 120 random models (`tmp/fd-small/in/chain/rnd/`,
 
 `prepare()` folds constant candidates into `vals`, sorts and de-duplicates
 `vals`, and flags the empty case. `install_propagators()` builds `vals` once as
-an `IntervalSet` (`in.cc:164–166`). There is no initialiser.
+an `IntervalSet` (`in.cc:195–197`). There is no initialiser.
 
 ### Propagator inventory
 
@@ -387,7 +391,7 @@ A claim would be safe anyway, since the propagator machinery ignores claims
 when positions alias.
 
 **Self-disabling.** `DisableUntilBacktrack` when `var` is fixed to a value in
-`vals` (`in.cc:434–436`). The constants-only branch disables after every call
+`vals` (`in.cc:496–498`). The constants-only branch disables after every call
 whatever `var` is, since by then every value left is permitted and none can
 come back (#1161, by #1443). Before that it stayed live, at
 `O(|vals| + intervals)` per wake for nothing; see [Interval
@@ -435,7 +439,7 @@ when the variable or view is made.
   (`constraints_test_utils.hh:1391–1395`).
 - ***A repeated candidate blocks the single-support rule.*** Step 3 fires only
   when exactly one candidate intersects `dom(var)`, and the scan
-  (`in.cc:309–319`) counts positions, not variables. `In{x, {y, y}}` with
+  (`in.cc:372–381`) counts positions, not variables. `In{x, {y, y}}` with
   `x ∈ 1..2` and `y ∈ 1..10⁶` leaves `y` at all 10⁶ values, where only 1 and 2
   have support: not `bounds(Z)` (`probes/inwide.cc dupsrc`). Gecode's `member`
   removes duplicates at post (`x.unique()`).
@@ -506,7 +510,7 @@ the old widest `var` (`table_edges.cc wideS`, in the same directory).
 instead is the number of **intervals**, and there two things are not linear.
 
 1. **The propagation side.**
-   - *Constants-only step 1* (`in.cc:208–210`): `each_interval_minus` of
+   - *Constants-only step 1* (`in.cc:239–241`): `each_interval_minus` of
      `dom(var)` against the permitted set, a merge, `O(intervals(var) +
      |vals|)`.
    - *Variable step 1* erases the first 16 pieces (the permitted set's
@@ -543,39 +547,39 @@ instead is the number of **intervals**, and there two things are not linear.
        (`tmp/fd-codex-1005/small/factcheck/dropall.cc`). In `In{x, {y, z}}`
        with `x` over 30,000 even values and `y`, `z` over an interval covering
        them, `E = 2`, of which only `y`'s erase runs: it empties the copy, so
-       `z`'s is skipped (`in.cc:232–233`). `perf` puts 36% of a 1.73 s root
+       `z`'s is skipped (`in.cc:297–298`). `perf` puts 36% of a 1.73 s root
        in `erase_range`, which here is that shift (`indrop.cc`).
 
      Copying the candidates' domains, and applying the removals through the
      state layer, come on top (the state layer's scan starts at a binary
      search on a set of eight or more intervals since #1160).
    - *Step 1 stops early*: it stops copying candidates once nothing is left
-     unsupported (`in.cc:232–233`).
+     unsupported (`in.cc:297–298`).
    - *Step 2* uses `State::domains_intersect` per candidate
-     (`in.cc:310–319`), a merge that stops at the first common value. But
-     `const_supports` (`in.cc:322`) is an `any_of` over every constant calling
+     (`in.cc:372–381`), a merge that stops at the first common value. But
+     `const_supports` (`in.cc:385`) is an `any_of` over every constant calling
      `in_domain`, whose `contains` scans `dom(var)`'s intervals from the front:
      `O(|vals| · intervals(var))` per call at worst. Since #1162 it is asked
      only when exactly one candidate supports, which is when step 3 needs it;
      until #1161 it also ran in the constants-only branch, where nothing used
      it.
-   - *Step 3* (`in.cc:403`) is `each_interval_minus` of the candidate against
+   - *Step 3* (`in.cc:464`) is `each_interval_minus` of the candidate against
      `dom(var)`.
    - There is no `each_value`, `for_each_value` or value loop anywhere in
      `in.cc`.
 2. **The reason side.**
    - Step 1: one literal per candidate per run, `not_in_range(V, lo, hi)`,
-     guarded on `want_reasons()` (`in.cc:240–247`).
+     guarded on `want_reasons()` (`in.cc:308–313`).
    - Step 3: a `generic_reason(var)`, which is per run of `dom(var)`, plus one
      `not_in_range` per other candidate per interval of `dom(var)`, guarded
-     (`in.cc:353–364`).
+     (`in.cc:416–427`).
    - Finding the runs is a walk over intervals in both cases, never over
      values (#874 fixed the per-value spelling of step 3's reason and
      scaffolding).
 3. **The proof side.** Every line is per run or per interval. The form is
    picked by a **width test**: a run of one value takes the `≠` path, since
    `not_in_range` would canonicalise to the same literal and its lemmas would
-   be pure cost (`in.cc:276–281`); anything wider takes the range form. It is
+   be pure cost (`in.cc:342–347`); anything wider takes the range form. It is
    never picked by the kind of a variable.
 4. **The audit lane.** Three rows, all `Clean`:
    - `In`: one variable over the wide range against `{1, 2, 3}`;
@@ -704,7 +708,7 @@ Facts shared by every rule:
   covers three derivations, and a reconstructor tells them apart from the
   baseline context, not from the hint.
 - **The justifications read no `state`** except one. Rule 4's and rule 5's
-  scaffolding asks `state.has_single_value(var)` (`in.cc:376`) to skip the
+  scaffolding asks `state.has_single_value(var)` (`in.cc:439`) to skip the
   per-interval lines, which are redundant when `var` is fixed: the reason's
   `var = w` then gives `¬sel_j` directly. The reason is built from the same
   call's state, so the two agree. It is still a read of `state` inside a
@@ -719,7 +723,7 @@ Facts shared by every rule:
 - **Strength** — `GAC`. It is a unary constraint, and this is its domain
   intersection.
 - **Algorithm** — `each_interval_minus` of `dom(var)` against `vals`, one merge,
-  `O(intervals(var) + |vals|)`; one conclusion per run (`in.cc:188–211`).
+  `O(intervals(var) + |vals|)`; one conclusion per run (`in.cc:219–248`).
 - **Why it is true** — no value in the run is permitted, and there is no
   variable candidate.
 - **Proof technique** — `RUP`. Under `var ∈ [lo, hi]` the order literals
@@ -763,24 +767,32 @@ Facts shared by every rule:
     [Robustness](#robustness-and-limits).
 - **Algorithm** — the union of `vals` and every candidate's domain, erased from
   a copy of `dom(var)`, then one conclusion per remaining run
-  (`in.cc:228–274`). `O((I₀ + E)²)` for the union as written, scans and
+  (`in.cc:284–340`). `O((I₀ + E)²)` for the union as written, scans and
   vector shifts together, with `E` the permitted set's intervals plus the
   candidates' and `I₀` the intervals of `dom(var)`; see [Interval
   efficiency](#interval-efficiency).
 - **Why it is true** — if `var` were in the run it would equal a constant, and
   none is there, or a candidate, and each candidate is outside the run.
-- **Proof technique** — `RUP sequence`: per candidate `V_j`,
-  1. two bound lemmas, `var ≥ lo → V_j ≥ lo` and `V_j ≥ hi + 1 → var ≥ hi + 1`,
-     each guarded by `¬sel_j`;
-  2. the line `¬sel_j ∨ ¬[var ∈ lo..hi] ∨ [V_j ∈ lo..hi]`;
+- **Proof technique** — `RUP sequence`, then `cases`:
+  1. per candidate `V_j`, two bound lemmas, `var ≥ lo → V_j ≥ lo` and
+     `V_j ≥ hi + 1 → var ≥ hi + 1`, each guarded by `¬sel_j`;
+  2. one `cases` line deriving `¬[var ∈ lo..hi]`, split on the selectors.
+     Under `sel_j` the lemmas carry `var`'s range onto `V_j`, which the reason
+     excludes; with every selector false and every permitted constant outside
+     `[lo, hi]`, `@c[id][al1]` has nothing left;
 
-  then the conclusion by RUP against `@c[id][al1]`.
+  then the conclusion by RUP. Before PR #421, step 2 was one line per
+  candidate, `¬sel_j ∨ ¬[var ∈ lo..hi] ∨ [V_j ∈ lo..hi]`, and the conclusion
+  was RUP against `@c[id][al1]`.
   - *The lemmas.* Each is Theorem 2.9 across one of the flag's halves
     (`V_j − var ≥ 0` or `≤ 0`, so `B = 0`), with the guard and the reason
     assumed by Theorem 2.6. That is `justify_not_in_range_across_equality`
     with `under`.
   - *Why the lemmas.* The range literal asserts only order atoms, so without
-    them the conclusion cannot cross the flag's equality.
+    them the conclusion cannot cross the flag's equality. They stay lemmas
+    rather than joining the case list, because the atoms they fix matter only
+    under one selector; listed with the selectors, they would be split on in
+    every branch.
   - *When they are load-bearing.* Only when the candidate is missing the run
     through a **hole**. A run outside a candidate's declared bounds crosses
     without help ([`large-domains.md`](../large-domains.md), around line 213).
@@ -793,16 +805,19 @@ Facts shared by every rule:
   a 1 ~i[x][in4_7] 1 i[s0][in4_7] 1 i[s1][in4_7] >= 1::in:((constraint_id _3) (subhint not_in_range));
   ```
 - **Hint** — `hints::InNotInRange`: `originator`; the subhint names the
-  two-lemma shape.
+  range shape.
 - **Offline reconstructibility** — `hinted`.
-  - The lemmas are fixed by the run's endpoints and the flags' names, and the
-    subhint says to build them, as `equals`' range rule does.
+  - The lemmas and the case list are fixed by the run's endpoints and the
+    flags' names, and the subhint says to build them, as `equals`' range rule
+    does.
   - At `Inferences` they are absent from the proof, which is why the annotation
     has to carry the distinction.
-- **Proof size** — `3k + 1` lines for `k` candidates, plus one `del range`,
-  per run. That is per run and per candidate, never per value. Measured on a
-  root probe with `k = 2` (`probes/inrule.cc step1range`): six candidate
-  lines, the conclusion, and `del range -7 -1`.
+- **Proof size** — `2k + 2` lines for `k` candidates (the lemmas, the `cases`
+  line and the conclusion), plus one `del range`, per run. That is per run and
+  per candidate, never per value. With `k = 2` the run ends with
+  `del range -6 -1`. Before PR #421 it was `3k + 1` lines: measured on a root
+  probe with `k = 2` (`probes/inrule.cc step1range`), six candidate lines, the
+  conclusion, and `del range -7 -1`.
 - **Gaps** — `None.`
 - **Tightness** — shown by hand in #874, not by a lane.
   - Dropping the two lemmas is *rejected* on `in_test`'s three hole rows.
@@ -815,20 +830,21 @@ Facts shared by every rule:
   supports.
 - **Fires when** — as rule 2, for a width-one run.
 - **Strength** — as rule 2.
-- **Algorithm** — as rule 2; a width test picks the form (`in.cc:276–300`).
+- **Algorithm** — as rule 2; a width test picks the form (`in.cc:342–362`).
 - **Why it is true** — as rule 2, for a single value.
-- **Proof technique** — `RUP sequence`: per selector `¬sel_j ∨ var ≠ v` under
-  the reason, then the conclusion by RUP against `@c[id][al1]`.
-  - Each selector line is Theorem 2.8: under `var = v` and `sel_j`, the flag's
-    two halves fix `V_j`'s bits to `v`, against the reason's `V_j ≠ v`.
-  - The shape is JP 3.10's.
+- **Proof technique** — `cases` (`JustifyUsingCases`): one line deriving
+  `var ≠ v` under the reason, split on the selectors.
+  - Under `var = v` and `sel_j`, the flag's two halves fix `V_j`'s bits to `v`,
+    against the reason's `V_j ≠ v` (Theorem 2.8). With every selector false,
+    `@c[id][al1]` has nothing left.
+  - Before PR #421 it was one RUP per selector, `¬sel_j ∨ var ≠ v`, then the
+    conclusion against `@c[id][al1]`: JP 3.10's shape.
 - **Reason** — `V_j ≠ v` for every candidate. Minimal.
 - **Assertion** — `var ≠ v ∨ ⋁_j V_j = v`, e.g.
   `a 1 ~i[x][eq5] 1 i[s0][eq5] 1 i[s1][eq5] >= 1::in:((constraint_id _3));`.
 - **Hint** — `hints::In`: `originator`.
-- **Offline reconstructibility** — `offline`. The per-selector lines are fixed
-  by the literal and the flags.
-- **Proof size** — `k + 1` lines.
+- **Offline reconstructibility** — `offline`. The case list is the flags.
+- **Proof size** — one line.
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.`
 
@@ -841,20 +857,26 @@ Facts shared by every rule:
 - **Strength** — `GAC` on distinct variables, with rules 2, 3 and 5; see rule 2.
   Gecode's `member` has no counterpart: see [Prior art](#prior-art).
 - **Algorithm** — `each_interval_minus` of `dom(V)` against `dom(var)`
-  (`in.cc:403–421`).
+  (`in.cc:464–483`).
 - **Why it is true** — every other source is unavailable. No constant is in
   `dom(var)`, and every other candidate misses `dom(var)`. So the constraint
   forces `var = V`, and `V` cannot take a value `var` does not have.
-- **Proof technique** — `RUP sequence`. First, for every other candidate `V_j`
-  and every interval `[a, b]` of `dom(var)`:
-  - the two guarded bound lemmas, when `a < b`;
-  - the line `¬sel_j ∨ ¬[var ∈ a..b] ∨ [V_j ∈ a..b]`.
+- **Proof technique** — `RUP sequence` and `cases`. First, for every other
+  candidate `V_j`:
+  - the two guarded bound lemmas for every interval `[a, b]` of `dom(var)`
+    with `a < b`;
+  - one `cases` line deriving `¬sel_j`, split on the range literals
+    `[var ∈ a..b]` of `dom(var)`'s intervals (`case_variables_over_intervals`).
+    Under each, `sel_j` would carry the interval onto `V_j`, which the reason
+    excludes, and the reason's bounds and holes leave `var` nowhere else. With
+    `var` fixed the case list is empty, and the line is plain RUP.
 
-  Then comes `¬sel_j`, which is the collapse of Theorem 3.2: `var`'s interval
-  memberships, all ruled out under `sel_j`, empty `dom(var)` against the
-  reason's bounds and holes. After that, the conclusion's own two lemmas cross
-  `V = var` unguarded, since `@c[id][al1]` now forces `V`'s selector. The
-  conclusion is last, by RUP. `in.cc:371–401` and `:412–418`.
+  After that, `@c[id][al1]` forces `V`'s selector, and one `cases` line on
+  `var`'s two bound atoms, `[var ≥ lo]` and `[var ≥ hi + 1]`
+  (`case_variables_across_equality`), carries the run across `V = var`. The
+  conclusion is last, by RUP. `in.cc:434–462` and `:464–483`. Before PR #421,
+  `¬sel_j` came after one line `¬sel_j ∨ ¬[var ∈ a..b] ∨ [V_j ∈ a..b]` per
+  interval, and the crossing was two unguarded bound lemmas.
 - **Reason** — the same for every run:
   - `generic_reason(var)`: `var`'s bounds and one literal per hole;
   - `not_in_range(V_j, a, b)` for every other candidate and every interval of
@@ -874,13 +896,14 @@ Facts shared by every rule:
 - **Offline reconstructibility** — `hinted`, as rule 2. The supporting
   candidate is the one the asserted literal is about, and `dom(var)`'s
   intervals are in the reason.
-- **Proof size** — `(k − 1)(I + 2·I_w + 1) + 3` lines per run, for `k`
-  candidates, where `dom(var)` has `I` intervals of which `I_w` are wider than
-  one value. When `var` is fixed the per-interval lines are skipped, so it is
-  `(k − 1) + 3` (4 at `k = 2`, found by the fact-check). Plus the shared
-  layer's definitions for any range literal named for the first time. That is
-  10 lines on the probe with `k = 2`, `I = I_w = 2` (`probes/inrule.cc
-  step3range`). Before #874 this was per value of `dom(var)`; the survey read
+- **Proof size** — `(k − 1)(2·I_w + 1) + 2` lines per run, for `k`
+  candidates, where `I_w` of `dom(var)`'s intervals are wider than one value.
+  When `var` is fixed there are no lemmas, so it is `(k − 1) + 2`. Plus the
+  shared layer's definitions for any range literal named for the first time.
+  Before PR #421 it was `(k − 1)(I + 2·I_w + 1) + 3`, with `I` the number of
+  intervals: 10 lines on the probe with `k = 2`, `I = I_w = 2`
+  (`probes/inrule.cc step3range`), and 4 with `var` fixed at `k = 2`. Before
+  #874 this was per value of `dom(var)`; the survey read
   7,048 → 70,048 across a decade of width. The audit row now reads 93 steps,
   flat ([`large-domains.md`](../large-domains.md), around line 1232).
 - **Gaps** — `None.`
@@ -892,10 +915,10 @@ Facts shared by every rule:
   same condition as rule 4.
 - **Fires when** — as rule 4.
 - **Strength** — as rule 4.
-- **Algorithm** — as rule 4 (`in.cc:423–428`).
+- **Algorithm** — as rule 4 (`in.cc:485–490`).
 - **Why it is true** — as rule 4.
-- **Proof technique** — `RUP sequence`: the same ruling-out of the other
-  selectors as rule 4, then the conclusion by RUP. Once `sel_V` is forced,
+- **Proof technique** — `RUP sequence` and `cases`: the same ruling-out of the
+  other selectors as rule 4, then the conclusion by RUP. Once `sel_V` is forced,
   Theorem 2.8 carries `var ≠ v` (from the reason's description of `dom(var)`)
   across the equality. No bound lemmas are needed for a single value.
 - **Reason** — as rule 4, without the run literal.
@@ -904,7 +927,7 @@ Facts shared by every rule:
 - **Hint** — `hints::In`: `originator`.
 - **Offline reconstructibility** — `offline`. Everything the walk needs is in
   the reason.
-- **Proof size** — `(k − 1)(I + 2·I_w + 1) + 1` lines, or `(k − 1) + 1` when
+- **Proof size** — `(k − 1)(2·I_w + 1) + 1` lines, or `(k − 1) + 1` when
   `var` is fixed.
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.`

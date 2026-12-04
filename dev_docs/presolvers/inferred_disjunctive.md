@@ -191,7 +191,7 @@ the installed constraint runs.
   constants (`inferred_disjunctive.cc:145`), and a run also reports one
   `StatsLevel::Important` note in words only when a budget that dropped
   something has been moved off its default, judged by value
-  (`:820–830`). Passing the defaults explicitly, as `examples/rcpsp` does,
+  (`:818–828`). Passing the defaults explicitly, as `examples/rcpsp` does,
   counts as the default. At `7e1c4178` any drop raised it.
 - **`with_minimum_clique_size(k)`**, default 3. A two-member clique is a
   conflicting pair, which its witness already keeps apart. #707 measured
@@ -395,21 +395,21 @@ cover `t`:
      witness has a variable capacity, a converted height or a set-aside task,
      a `recover_constant_argument_row` `pol` comes first. That reduction is
      uncached, once per pair (#705 item 3).
-3. The merge induction (`recover_am1_from_pairs`), ending on an `ia` pin to
-   `Σ_{p ∈ K, active} cact_{p,t} ≤ 1` at `Top`.
+3. The merge (`recover_am1_from_pairs`): one `cases` line over the members,
+   deriving `Σ_{p ∈ K, active} cact_{p,t} ≤ 1` at `Top`.
 
 A time point with one member present emits a single RUP `cact ≤ 1` at `Top`
 instead, with no comment marker.
 
-**Deletion.** Everything but the pin is deleted when the scaffolding scope
-closes. The pin lives at `Top` for the rest of the proof, unless a later
+**Deletion.** Everything but the merged line is deleted when the scaffolding scope
+closes. The merged line lives at `Top` for the rest of the proof, unless a later
 stretch makes the install decline, in which case every row already derived
 for the constraint is deleted (`cumulative.md`).
 
 **Naming.** No derived row has a label. A reconstructor finds them by the
 comment markers and by position. The per-clique line `% presolve disjunctive:
 inferred a clique of k tasks, total duration L` is written after install.
-There is no comment listing which tasks are members; the pin's terms say so.
+There is no comment listing which tasks are members; the merged line's terms say so.
 
 **Hints-only content.** The derived constraint is installed under
 `CurrentlyUnnamedConstraint`. At an assertion level, its own inferences
@@ -418,7 +418,7 @@ were seen: `(subhint overload)` on the test file's family (k = 5, refuted at
 the root), and `(subhint makespan)` for the makespan push on `sample.dzn`.
 Both runs were under `GCS_CUMULATIVE_ENCODING=time-indexed`, where such
 proofs verify `UNDER ASSERTIONS`. Nothing in the hint says which clique, so a
-reconstructor has to match the asserted clause's literals against the pinned
+reconstructor has to match the asserted clause's literals against the derived
 rows. The recipe's own lines are never asserted.
 
 **Auxiliaries.** None of its own. Every flag cited is the donor's, defined by
@@ -442,7 +442,7 @@ are OPB rows, `sample.dzn` with the presolver verifies `UNDER ASSERTIONS` at
 `inferences`. Over a `Disjunctive2D` projection, the derived constraint
 declines above `Off` instead, so nothing is posted. Both symptoms are
 #1234. The recipe itself writes the same
-`pol`/`ia`/`rup` lines at every level: it never asserts.
+`pol`/`cases`/`rup` lines at every level: it never asserts.
 
 ## The implementation
 
@@ -522,10 +522,10 @@ recovered. At `7e1c4178` recovery was the scan, which derives the donor's
 pairwise order lemmas at `Top`, cubic in the donor's task count
 (`cumulative.md`). Since #1290 a row with no task able to run below it is a
 chain base, quadratic in the candidates, provided the donor's capacity is a
-non-negative constant (`checkpoint_recovery.cc:854–855`); with any other
+non-negative constant (`checkpoint_recovery.cc:853–854`); with any other
 capacity such a row is still the scan. A row with tasks just below it can
 chain up from a recovered row or a chain base up to one more than its
-candidate count below it (`:868–872`). The probe's capacities are constants, and its rows here were
+candidate count below it (`:867–871`). The probe's capacities are constants, and its rows here were
 all chain bases at `0a5b4ec6`. On the random shape (lengths uniform in 1..4), the lines
 emitted during the presolver's span, and the clique derivations among them:
 
@@ -597,7 +597,8 @@ is bounds.
 - **Degenerate shapes.** See [Semantics](#semantics). A donor posting one
   `(start, length)` at two positions keeps the first appearance only
   (`dropped_duplicate_appearance`). Without that, a conflict recorded on the
-  second would be pinned against the first's flags and the `ia` would fail.
+  second would be derived against the first's flags and the fold's `cases`
+  line would fail.
   Two resources giving one start different length variables keep the first
   (`dropped_disagreeing_length`).
 - **Proof errors.** A witness that has a row at `t` but no flags for one of
@@ -663,15 +664,17 @@ it enables is certified in the proof, and nothing it writes is an assertion.
 - **Proof technique** — per time point: `pol` (the pairwise at-most-one, by
   weakening, saturation and division by the margin `h_u + h_v − C`, per
   `build_am1_from_row`; one `pol` with the pair's bridges stacked on it), then
-  a `pol` sequence (the clique merge, the classical induction in
-  `am1_from_pairs.hh`), then `ia` (the pin). Where the two at-most-one demands
-  both exceed `C`, the line comes out at degree zero and is strictly
-  stronger; the induction still advances and the `ia` still passes
-  (`pair_both_over`). A single member present gives `RUP`. The procedure is
-  ours: the at-most-one recovery and the bridge are from this codebase. The
-  merge is textbook clique-from-pairs cutting planes. The preconditions are
-  that the members are pairwise distinct and that each pair line really is
-  that pair's at-most-one; the pin checks the conclusion's shape, not those.
+  one `cases` line over the members (the clique merge, in
+  `am1_from_pairs.hh`): where a member is active, its at-most-ones propagate
+  the others inactive. Where the two at-most-one demands both exceed `C`, the
+  pair line comes out at degree zero and is strictly stronger, which the
+  merge's branches accept just the same (`pair_both_over`). A single member
+  present gives `RUP`. The procedure is ours: the at-most-one recovery and the
+  bridge are from this codebase. The merge replaces textbook clique-from-pairs
+  cutting planes. The preconditions are that the members are pairwise distinct
+  and that each pair line propagates at least as strongly as that pair's
+  at-most-one; a member whose branch does not close is rejected at the
+  `cases` line.
 - **Neutral?** Time-table neutral, which is why time-tabling is off. A pair is
   already apart on its witness, so the derived profile adds nothing. The test
   asserts the same solution set and recursion count with energy rules off
@@ -682,8 +685,8 @@ it enables is certified in the proof, and nothing it writes is an assertion.
   so nothing is asserted to reconstruct. The derived constraint's *own*
   assertions carry `cumulative:((constraint_id unnamed) ...)`, since it is
   installed under `CurrentlyUnnamedConstraint`. A reconstructor has to find
-  its rows by the comment markers and the pin's terms. That makes it `search`
-  over the proof's pinned rows, cheap but unhinted. It is moot until
+  its rows by the comment markers and the merged lines' terms. That makes it
+  `search` over the proof's derived rows, cheap but unhinted. It is moot until
   #1234 is settled.
 - **Proof size** — per derived time point, quadratic in `k`, and how many
   bridges there are decides the constant. Each line is linear in its witness
@@ -744,10 +747,10 @@ it enables is certified in the proof, and nothing it writes is an assertion.
   installed under any encoding (#1234).
 - **Tightness** — `ClaimRhsZero`, `BridgeWrongTask` and
   `IncludeNonConflicting` (the camouflage task, compatible by exactly one
-  unit) are rejected at the `ia` pin ("not syntactically implied"). These
-  three corrupt the conclusion, since a conflict-shaped route forgives a
-  corrupted route. `ForgetPresence` corrupts the installed constraint rather
-  than its rows. The pin still holds, and the derived propagator's
+  unit) are rejected at the fold's `cases` line. These three corrupt the
+  conclusion, since a conflict-shaped route forgives a corrupted route.
+  `ForgetPresence` corrupts the installed constraint rather than its rows.
+  The fold still verifies, and the derived propagator's
   presence-free reasons then fail a later RUP. The
   camouflage fixture is the reusable part: a fourth task on a capacity-two
   resource, whose pairwise demands all sum to exactly two.
@@ -876,7 +879,7 @@ it enables is certified in the proof, and nothing it writes is an assertion.
   At `7e1c4178` #1257 applied, apart from its second fix item, which this
   presolver already had as `dropped_disagreeing_length`. **Since #1282 each
   of these spellings is reported**, by `General` notes from
-  `makespan_coverage_note` (`inferred_disjunctive.cc:784–797`) and one on
+  `makespan_coverage_note` (`inferred_disjunctive.cc:783–795`) and one on
   the dropped appearances (`:308–313`). On `pack008` at `0a5b4ec6` the
   canonical spelling gets none of them; shared one-value lengths get "of the
   14 tasks in the inferred constraints, 14 have a length that is not a
@@ -1009,7 +1012,7 @@ derived row with two or more members present. A row with one member has no
 marker. A recipe call that declines after writing its marker leaves the
 marker behind with no derivation after it. One was seen over a projection
 above `Off`: `% presolve disjunctive clique at time 0` as line 2 of `d2.cc`'s
-proof. So a marker is not proof that a row was derived; the pin is. The
+proof. So a marker is not proof that a row was derived; the merged line is. The
 summary's "posted Cumulatives" counts `Disjunctive2D` projections
 too.
 
@@ -1062,12 +1065,12 @@ never less than without the presolver. None were seen on Pack or on the
 generated sweep (above). Above `Off`, over a `Disjunctive2D` projection, it
 installs nothing at all (#1234).
 
-**The wrong line, soundly derived:** guarded by the `ia` pin at the end of
-every recipe call, which checks the conclusion is exactly
-`Σ_{p ∈ K} cact_{p,t} ≤ 1` over the members' home flags. The mutations above
-are what show it bites. A derivation reaching some other true line would fail
-there rather than silently giving the propagator a row it does not cancel
-against.
+**The wrong line, soundly derived:** guarded by the fold's `cases` line at
+the end of every recipe call, which states `Σ_{p ∈ K} cact_{p,t} ≤ 1` over
+the members' home flags and has to follow from the pairwise lines before it.
+The mutations above are what show it bites. Pairwise lines that reach some
+other true line fail there rather than silently giving the propagator a row
+it does not cancel against.
 
 ## Evidence
 
@@ -1262,8 +1265,8 @@ the cross-resource conflict graph, with capacity bound `L` and budgets `N_cover`
 and `N_out`. This audit did not survey earlier uses of conflict cliques as
 implied unary resources. It knows of no earlier certification of the
 inference. Here it is certified per time
-point in cutting planes, with the clique merge being the textbook induction
-from pairwise at-most-ones.
+point in cutting planes, with the clique merge, the textbook induction from
+pairwise at-most-ones, written as one `cases` step.
 
 ## Further reading
 

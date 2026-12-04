@@ -5,10 +5,11 @@ reason. Cumulative's edge-finding and energy justifications write about ten per
 inference, each restating a reason of 10–30 literals. A justification can
 instead ask for those lines to name a single flag that stands for the reason.
 That makes the proof smaller and quicker to write. On Cumulative it also makes
-the proof quicker to check, and on MinMax it leaves the check where it was. That
-does not hold everywhere, which is why this is opt-in. This note covers what is
-written, why the deletions are safe, the rules for a justification that opts
-in, and the measurements behind the current opt-ins.
+the proof quicker to check, and on MinMax, when its justifications were RUP
+lemmas, it left the check where it was. That does not hold everywhere, which is
+why this is opt-in. This note covers what is written, why the deletions are
+safe, the rules for a justification that opts in, and the measurements behind
+the current opt-ins.
 
 ## The call
 
@@ -37,6 +38,7 @@ an unhinted RUP, which reaches `f` through the reverse line.
 |---|---|
 | unhinted `rup`, `a`, at the guard's temporary level, under exactly its reason | names `f` |
 | hinted `rup`, same | names `f`. Its hints gain the root units the definition left out and the forward line, without which propagation cannot get from `f` to the reason's literals. They are put ahead of the line's own hints, but VeriPB uses the hints as a set, so only their presence matters. |
+| `cases`, at the guard's temporary level, under exactly its reason | names `f` if an earlier line has already defined it, but never defines it. A `cases` line is usually the guard's only line, and then the definition costs more than it saves: defining it for ArrayMinMax's union rule made `talent`'s proof 1% larger and 3% slower to check. |
 | `ia` | keeps the whole reason, because it is checked term by term against the line it cites, and that is usually a definition or a model row with no `f` in it |
 | current level, or a deeper temporary level | keeps the whole reason |
 | while `KeepAssumedReasonLiterals` is alive | keeps the whole reason |
@@ -165,6 +167,11 @@ So MinMax buys proof size, and the check stays where it was. That is enough
 to opt in. This table and the Cumulative one above come from separate check
 runs, so compare before and after within a table only: the same Cumulative-only
 arm checked `2011_cyclic-rcpsp` in 41.6 s in the first and 48.6 s here.
+
+Since PR #421, though, every line these three justifications write under the
+guard is a `cases` line, which never defines the flag (see the table under
+[The call](#the-call)), so the opt-in no longer changes MinMax's proofs. The
+table above measured the RUP lemmas the `cases` lines replaced.
 
 **Measured, but not opted in.** Element was measured the same way, opted in
 together with MinMax. Its proofs shrink, but its check is never faster, and
