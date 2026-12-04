@@ -67,9 +67,10 @@ forms swap their arguments first. One stateful propagator maintains the
 leftmost position `α` that is not yet fixed equal, and it is Frisch, Hnich,
 Kızıltan, Miguel and Walsh's algorithm on bounds. The proof is a
 flag-per-position encoding that matches `cake_pb_cp`'s, and each inference is
-a short sequence of RUP lemmas. `LexSmartTable`, the other class here, is the
-same constraint written as a [`SmartTable`](smart_table.md) and kept for
-benchmarking.
+one or two `cases` lines over those flags, except that inferring a reified
+form's condition is a short sequence of RUP lemmas. `LexSmartTable`, the other
+class here, is the same constraint written as a [`SmartTable`](smart_table.md)
+and kept for benchmarking.
 
 Three things to know before touching it.
 
@@ -79,10 +80,12 @@ Three things to know before touching it.
   whether or not anything read it. Now the reason is deferred and built only
   when a proof will read it, which proves `mqueens` 2014 (`n11`) optimal on the
   identical tree in 14.4 s rather than 54.8 s.
-- **Its proofs are quadratic in the array length per inference.** Each
-  justification writes `O(n)` lemmas, and each lemma carries the whole-scope
-  reason of `O(n)` literals. At `n = 200`, 211 inferences make a 654 MB proof.
-  `opd` posts arrays of 350.
+- **Every proof line carries the whole-scope reason, of `O(n)` literals.**
+  Since PR #421 the enforcing rules (1 to 4) write one or two `cases` lines
+  per inference, so `O(n)` literals. Inferring the condition (rules 5 and 6)
+  still writes `n + 1` lemmas, so `O(n²)`. Before PR #421 every inference was
+  quadratic: at `n = 200`, 211 inferences made a 654 MB proof. `opd` posts
+  arrays of 350.
 - **A repeated variable weakens it, and a variable shared at one position can
   cost the width of its domain.** Repeats within one array, sharing at one
   position, and sharing across positions all lose generalised arc consistency.
@@ -276,9 +279,10 @@ equal-prefix row.
 ### Proof-time state
 
 - **At the root:** nothing.
-- **During search:** each inference's lemmas, at `ProofLevel::Temporary`, so
-  deleted when the inference is done. Nothing a later step depends on is
-  deleted: every lemma is re-derived when it is next needed.
+- **During search:** rules 1 and 2's `cases` lines and rules 5 and 6's
+  lemmas, at `ProofLevel::Temporary`, so deleted when the inference is done.
+  Rules 3 and 4's `cases` line is the contradiction itself. Nothing a later
+  step depends on is deleted: every line is re-derived when it is next needed.
 - **Naming:** the flags as above.
 - **Proof-only auxiliaries determined on a solution:** yes. On a full
   assignment with `c` true, each `pref[i]` is forced by the equalities it
@@ -447,9 +451,11 @@ touch the alias convention for consistency claims. Probe:
    value, built only when a proof will read it and materialised only at an
    inference (since #1141; until then it was materialised on every call,
    unguarded, which is the per-call cost measured below, not a width cost).
-3. **The proof side.** Each inference writes `O(n)` lemmas of `O(n)` literals
-   each: **quadratic in the array length**, and independent of width. See
-   [Proof performance](#proof-performance).
+3. **The proof side.** Every line carries the `O(n)`-literal reason. Rules 1
+   to 4 write one or two `cases` lines per inference, so **linear in the array
+   length**; rules 5 and 6 write `n + 1` lemmas, so quadratic. Both are
+   independent of width. See [Proof performance](#proof-performance), measured
+   before PR #421, when every rule was quadratic.
 4. **The audit lane.** Two rows. `LexCompareGreaterThanOrMaybeEqual`, pinned
    `Clean`: `LexGreaterEqual` over two arrays of three distinct plain variables
    in `0..10⁹`. It varies neither a shared variable (the one width hazard here,
@@ -1064,8 +1070,9 @@ propagator purely as the proof procedure for domain-consistent inferences found
 by a different algorithm, which could in principle justify this propagator's
 equal-length, unreified inferences through the decomposition instead. That is a
 route, not a published justification of this propagator. What is this family's
-own is the dedicated propagator's flag-per-position justification, the lemma
-sequences of rules 1 to 6, which as far as this audit knows is unpublished.
+own is the dedicated propagator's flag-per-position justification, the `cases`
+splits of rules 1 to 4 and the lemma sequences of rules 5 and 6, which as far
+as this audit knows is unpublished.
 
 ## Further reading
 

@@ -51,9 +51,8 @@ namespace gcs::innards
     //
     // `under` is for a link that holds only under a guard, which is what an
     // equality that is one arm of a choice looks like: In's `V_i = var` holds
-    // only when V_i's selector is true, and so does ArrayMinMax's
-    // `result = var_i`. The guard rides along as one more `!flag` term on each
-    // lemma. That weakens both without disturbing what makes them RUP: the
+    // only when V_i's selector is true. The guard rides along as one more
+    // `!flag` term on each lemma. That weakens both without disturbing what makes them RUP: the
     // negation sets the flag, and the model's half-reified rows then supply the
     // same pair of opposing bounds --- across the same difference --- that the
     // unconditional case gets outright.

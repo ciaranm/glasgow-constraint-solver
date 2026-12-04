@@ -553,9 +553,12 @@ against the solver's own OPB.
 
 - **At the root:** nothing for `Prevent` or `SubCircuit`. `Circuit`'s `SCC`
   writes, the first time any of its justifications needs a precedence flag,
-  `Θ(n³)` lines recovering an all-different over the positions
-  (`prove_pos_alldiff_lines`): at-least-one and at-most-one rows over every
-  `pos[i] = j`, at `ProofLevel::Top`.
+  `Θ(n²)` lines of `Θ(n)` terms by default, recovering an all-different over the
+  positions (`prove_pos_alldiff_lines`): at-least-one and at-most-one rows
+  over every `pos[i] = j`, at `ProofLevel::Top`. Each at-least-one for
+  `j ≥ 1` is a `pol` over one `cases` line per `i`, split on `succ[i]`; each
+  at-most-one is one `cases` line over the atoms, or a clique of `Θ(n²)` pairs
+  without `with_prove_am1_by_contradiction`.
 - **Kept for the rest of the proof** (`ProofLevel::Top`, cached so as never to
   be re-derived): `Circuit`'s precedence flags `d[r][i]` ("`pos[r] > pos[i]`",
   defined by redundance with a subproof that the two positions differ; until
@@ -1124,7 +1127,7 @@ reached node, and that each reached node holds at most one of them; the sum
 is the pigeonhole. Positions relative to `w ≠ 0` are the thesis's
 `dist(w, i)`, defined as flags `q[w][i]ge<k>` / `eq<k>` over precedence flags
 `d[w][i]`, each introduced by redundance with a subproof that two positions
-differ, which needs the `Θ(n³)` position all-different of
+differ, which needs the position all-different of
 [Proof-time state](#proof-time-state). At-most-ones are by one `cases` line over
 the atoms (the default; a `pbc` before PR #421) or a clique of pairs. Per firing: `O(n · Σ|dom|)` lines in the
 worst case (a layer per reached node, a lemma per edge out of it), each
@@ -1142,7 +1145,8 @@ carrying the reason or `sr`; on the 12-node enumeration, 857 firings wrote
 - **Why it is true** — the tour visits every node from every node, so there is
   one component; this one cannot reach the root.
 - **Proof technique** — `counting argument`, built as a `RUP sequence` of
-  layer lemmas summed by `pol`, over flags introduced by `redundance`, with
+  layer lemmas, each node's step to the next layer one `cases` line over its
+  successor's values, summed by `pol`, over flags introduced by `redundance`, with
   each at-most-one by one `cases` line over its atoms (the default; it was a
   `proof by contradiction` refuting each atom in turn) or a `pol` over
   pairs: JP 6.2, `ReachTooSmall` from the component's root. Thesis Chapter 6;
@@ -1317,9 +1321,12 @@ carrying the reason or `sr`; on the 12-node enumeration, 857 firings wrote
 - **Why it is true** — taking the edge would require visiting the root both
   between `w` and the skipped subtree's root and between that root and `v`.
 - **Proof technique** — JP 6.15: two `ReachTooSmall`s under the assumed edge,
-  each under an ordering flag (`ord1`, `ord2`, defined by `redundance`), then a
-  `pol` combining the two with the position rows, and the conclusion by RUP
-  (`prove_skipped_subtree`).
+  each under an ordering flag (`ord1`, `ord2`, defined by `redundance`), then
+  two position clauses, each a `pol` and a RUP, and the conclusion by `cases`
+  on the two ordering flags: under either ordering a `ReachTooSmall` rules the
+  edge out, and under neither the position clauses do
+  (`prove_skipped_subtree`). The split is not load-bearing, since unit
+  propagation reaches the conclusion without it, but it states the argument.
 - **Reason** — as rule 10.
 - **Assertion** — at the assertion levels, the bare unit `a 1 ~i[_7][eq3] >= 1
   ::circuit:((constraint_id _8));` (`fire/circuit_prune_skip_test_inf.pbp`).
@@ -1428,13 +1435,13 @@ solver's, and their soundness is argued in **Why it is true** and in the note.
   table.
 - **Why it is true** — the tour is a cycle through the anchor, so everything
   on it is reachable from the anchor.
-- **Proof technique** — `RUP sequence` with one `counting argument`, ours
-  (`derive_unreachable`): for each layer `t` and unreached `x`, the lemma
-  `pos[x] = t ⇒ succ[x] = x`, from one RUP per candidate predecessor and the
-  pigeonhole "somebody takes value `x`", derived once per value at
-  `ProofLevel::Top` (`need_value_at_least_one`, over `recover_am1_from_pairs`'
-  at-most-ones, each pinned by an `ia` step, with constants counted
-  separately, #812).
+- **Proof technique** — `cases`, one line per layer fact, with one
+  `counting argument`, ours (`derive_unreachable`): for each layer `t` and
+  unreached `x`, the lemma `pos[x] = t ⇒ succ[x] = x`, split on the atoms
+  `succ[q] = x` of the candidate predecessors `q`, against the pigeonhole
+  "somebody takes value `x`", derived once per value at `ProofLevel::Top`
+  (`need_value_at_least_one`, over `recover_am1_from_pairs`' at-most-ones,
+  each one `cases` line, with constants counted separately, #812).
 - **Reason** — the whole-scope reason, in every lemma.
 - **Assertion** — one line per forced node: `a 1 i[_1][eq0] 1 ~i[_1][ge0] 1
   i[_1][ge2] 1 ~i[_2][ge1] 1 i[_2][ge3] … >= 1
@@ -1442,8 +1449,8 @@ solver's, and their soundness is argued in **Why it is true** and in the note.
 - **Hint** — `hints::SubCircuit`.
 - **Offline reconstructibility** — `offline`: the walk is fixed by the reason
   and the anchor.
-- **Proof size** — up to `n²` layer facts with up to `n` candidate lemmas each,
-  so `O(n³)` lines, each carrying the reason. The pigeonhole is derived once
+- **Proof size** — up to `n²` layer facts, each one `cases` line carrying the
+  reason and up to `n` case atoms, so `O(n²)` lines. The pigeonhole is derived once
   per value and cached: each value's at-most-one is `m(m−1)/2` pairwise RUPs,
   `m` the non-constant successors, plus `recover_am1_from_pairs`' one `cases` line,
   and the first at-least-one pulls in `n − 1` of them, so `O(n²)` lines per
@@ -1467,9 +1474,10 @@ solver's, and their soundness is argued in **Why it is true** and in the note.
 - **Algorithm** — `reaches_anchor`: a reverse graph and one backward search,
   `O(n + Σ|dom|)`.
 - **Why it is true** — everything on the tour reaches the anchor back.
-- **Proof technique** — `RUP sequence`, ours (`derive_cannot_reach_anchor`):
-  `pos[x] = t ⇒ succ[x] = x` for `t` from `n − 1` down, from one RUP per
-  candidate successor; every fact used is a model row, so no counting.
+- **Proof technique** — `cases`, one line per layer fact, ours
+  (`derive_cannot_reach_anchor`): `pos[x] = t ⇒ succ[x] = x` for `t` from
+  `n − 1` down, split on the atoms `succ[x] = y` of the candidate successors
+  `y`; every fact used is a model row, so no counting.
 - **Reason** — the whole-scope reason.
 - **Assertion** — `a 1 i[_1][eq0] 1 ~i[_1][ge0] 1 i[_1][ge2] … 1 ~i[_8][ge0] 1
   i[_8][ge12] … >= 1 ::subcircuit:((constraint_id …));`
@@ -1477,7 +1485,7 @@ solver's, and their soundness is argued in **Why it is true** and in the note.
   backward walk can fire).
 - **Hint** — `hints::SubCircuit`.
 - **Offline reconstructibility** — `offline`.
-- **Proof size** — `O(n³)` lines at worst, as rule 16, without the pigeonhole.
+- **Proof size** — `O(n²)` lines at worst, as rule 16, without the pigeonhole.
 - **Gaps** — `None.`
 - **Tightness** — `Not shown` as a lane; historically as rule 16.
 

@@ -233,7 +233,8 @@ library. For an introduction to *using* the solver, start with the top-level
   declarative `Reason` variant and lazy `materialise()` that replaced the eager
   `ReasonFunction` thunks. Read alongside `infer-redesign.md`.
 - [Infer rework (implementation notes)](infer-redesign.md) — the as-built
-  justification layer: `JustifyExplicitly` / `JustifyUsingRUP`, the mandatory
+  justification layer: `JustifyExplicitly` / `JustifyUsingRUP` (and
+  `JustifyUsingCases`, added later and described in `constraints.md`), the mandatory
   `ThenRUP` enum, the pay-for-use `SimpleInferenceTracker`, and the typed
   per-constraint assertion hints (`gcs::innards::hints`).
 - [Leaving root-fixed bounds out of reasons](assumed-root-bounds.md) — the

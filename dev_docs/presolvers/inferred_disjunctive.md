@@ -402,14 +402,14 @@ A time point with one member present emits a single RUP `cact ≤ 1` at `Top`
 instead, with no comment marker.
 
 **Deletion.** Everything but the merged line is deleted when the scaffolding scope
-closes. The pin lives at `Top` for the rest of the proof, unless a later
+closes. The merged line lives at `Top` for the rest of the proof, unless a later
 stretch makes the install decline, in which case every row already derived
 for the constraint is deleted (`cumulative.md`).
 
 **Naming.** No derived row has a label. A reconstructor finds them by the
 comment markers and by position. The per-clique line `% presolve disjunctive:
 inferred a clique of k tasks, total duration L` is written after install.
-There is no comment listing which tasks are members; the pin's terms say so.
+There is no comment listing which tasks are members; the merged line's terms say so.
 
 **Hints-only content.** The derived constraint is installed under
 `CurrentlyUnnamedConstraint`. At an assertion level, its own inferences
@@ -418,7 +418,7 @@ were seen: `(subhint overload)` on the test file's family (k = 5, refuted at
 the root), and `(subhint makespan)` for the makespan push on `sample.dzn`.
 Both runs were under `GCS_CUMULATIVE_ENCODING=time-indexed`, where such
 proofs verify `UNDER ASSERTIONS`. Nothing in the hint says which clique, so a
-reconstructor has to match the asserted clause's literals against the pinned
+reconstructor has to match the asserted clause's literals against the derived
 rows. The recipe's own lines are never asserted.
 
 **Auxiliaries.** None of its own. Every flag cited is the donor's, defined by
@@ -442,7 +442,7 @@ are OPB rows, `sample.dzn` with the presolver verifies `UNDER ASSERTIONS` at
 `inferences`. Over a `Disjunctive2D` projection, the derived constraint
 declines above `Off` instead, so nothing is posted. Both symptoms are
 #1234. The recipe itself writes the same
-`pol`/`ia`/`rup` lines at every level: it never asserts.
+`pol`/`cases`/`rup` lines at every level: it never asserts.
 
 ## The implementation
 
@@ -597,7 +597,8 @@ is bounds.
 - **Degenerate shapes.** See [Semantics](#semantics). A donor posting one
   `(start, length)` at two positions keeps the first appearance only
   (`dropped_duplicate_appearance`). Without that, a conflict recorded on the
-  second would be pinned against the first's flags and the `ia` would fail.
+  second would be derived against the first's flags and the fold's `cases`
+  line would fail.
   Two resources giving one start different length variables keep the first
   (`dropped_disagreeing_length`).
 - **Proof errors.** A witness that has a row at `t` but no flags for one of
@@ -684,8 +685,8 @@ it enables is certified in the proof, and nothing it writes is an assertion.
   so nothing is asserted to reconstruct. The derived constraint's *own*
   assertions carry `cumulative:((constraint_id unnamed) ...)`, since it is
   installed under `CurrentlyUnnamedConstraint`. A reconstructor has to find
-  its rows by the comment markers and the pin's terms. That makes it `search`
-  over the proof's pinned rows, cheap but unhinted. It is moot until
+  its rows by the comment markers and the merged lines' terms. That makes it
+  `search` over the proof's derived rows, cheap but unhinted. It is moot until
   #1234 is settled.
 - **Proof size** — per derived time point, quadratic in `k`, and how many
   bridges there are decides the constant. Each line is linear in its witness
@@ -746,10 +747,10 @@ it enables is certified in the proof, and nothing it writes is an assertion.
   installed under any encoding (#1234).
 - **Tightness** — `ClaimRhsZero`, `BridgeWrongTask` and
   `IncludeNonConflicting` (the camouflage task, compatible by exactly one
-  unit) are rejected at the `ia` pin ("not syntactically implied"). These
-  three corrupt the conclusion, since a conflict-shaped route forgives a
-  corrupted route. `ForgetPresence` corrupts the installed constraint rather
-  than its rows. The pin still holds, and the derived propagator's
+  unit) are rejected at the fold's `cases` line. These three corrupt the
+  conclusion, since a conflict-shaped route forgives a corrupted route.
+  `ForgetPresence` corrupts the installed constraint rather than its rows.
+  The fold still verifies, and the derived propagator's
   presence-free reasons then fail a later RUP. The
   camouflage fixture is the reusable part: a fourth task on a capacity-two
   resource, whose pairwise demands all sum to exactly two.
@@ -1011,7 +1012,7 @@ derived row with two or more members present. A row with one member has no
 marker. A recipe call that declines after writing its marker leaves the
 marker behind with no derivation after it. One was seen over a projection
 above `Off`: `% presolve disjunctive clique at time 0` as line 2 of `d2.cc`'s
-proof. So a marker is not proof that a row was derived; the pin is. The
+proof. So a marker is not proof that a row was derived; the merged line is. The
 summary's "posted Cumulatives" counts `Disjunctive2D` projections
 too.
 
@@ -1064,12 +1065,12 @@ never less than without the presolver. None were seen on Pack or on the
 generated sweep (above). Above `Off`, over a `Disjunctive2D` projection, it
 installs nothing at all (#1234).
 
-**The wrong line, soundly derived:** guarded by the `ia` pin at the end of
-every recipe call, which checks the conclusion is exactly
-`Σ_{p ∈ K} cact_{p,t} ≤ 1` over the members' home flags. The mutations above
-are what show it bites. A derivation reaching some other true line would fail
-there rather than silently giving the propagator a row it does not cancel
-against.
+**The wrong line, soundly derived:** guarded by the fold's `cases` line at
+the end of every recipe call, which states `Σ_{p ∈ K} cact_{p,t} ≤ 1` over
+the members' home flags and has to follow from the pairwise lines before it.
+The mutations above are what show it bites. Pairwise lines that reach some
+other true line fail there rather than silently giving the propagator a row
+it does not cancel against.
 
 ## Evidence
 

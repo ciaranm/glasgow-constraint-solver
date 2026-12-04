@@ -21,9 +21,9 @@ namespace gcs::innards::hints
      * the default `(constraint_id <originator>)` wire form.
      *
      * The bare form therefore means "one RUP against the equality rows" and
-     * nothing else. Every derivation in the family that needs lemmas emitted
-     * ahead of its conclusion names a subhint: EqualsNotInRange below for the
-     * interval bridge, EqualsNoOverlap for the disjointness walk.
+     * nothing else. Every derivation in the family that is more than that names
+     * a subhint: EqualsNotInRange below for the interval bridge's `cases` line,
+     * EqualsNoOverlap for the disjointness walk.
      *
      * \ingroup Innards
      */
@@ -38,17 +38,18 @@ namespace gcs::innards::hints
      *
      * The symmetric-difference rule's conclusion is a range literal, and a range
      * literal asserts only order atoms while the equality rows are a bit-sum, so
-     * the conclusion is not RUP on its own: two ge-layer bound lemmas have to
-     * carry its endpoints across first (justify_not_in_range_across_equality).
-     * That makes it a three-line derivation wearing, until issue #866, the same
-     * wire form as the family's one-line RUP prunings -- so the only way to tell
-     * them apart was to notice that the asserted literal was spelled as a range,
-     * which is keying off literal spelling, exactly what the hint vocabulary
-     * exists to avoid.
+     * the conclusion is not RUP on its own: it is one `cases` line that splits
+     * on the other operand's two bound atoms to carry its endpoints across
+     * (case_variables_across_equality). Until issue #866 (it was then two bound
+     * lemmas and the conclusion) it wore the same wire form as the family's
+     * one-line RUP prunings -- so the only way to tell them apart was to notice
+     * that the asserted literal was spelled as a range, which is keying off
+     * literal spelling, exactly what the hint vocabulary exists to avoid.
      *
-     * Nothing beyond the subhint: the emission is a lambda at the call site
-     * rather than an emit_justification here, and an external justifier gets the
-     * interval and the operands from the asserted literal and the reason.
+     * Nothing beyond the subhint: the emission is a JustifyUsingCases at the
+     * call site rather than an emit_justification here, and an external
+     * justifier gets the interval and the operands from the asserted literal
+     * and the reason.
      *
      * \ingroup Innards
      */

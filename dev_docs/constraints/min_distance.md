@@ -320,8 +320,9 @@ write round trip), and every proving test run reads its own `.scp` back
   neighbours, 4,821 of the 5,071 root `pol` lines for 2,418 literals at `n = 50`
   with 1,219 levels. The family writes no scaffolding of its own.
 - **During search:** each inference's lemmas at `ProofLevel::Temporary` (the
-  pair bound's per-value lines, the matching's pairwise clauses, clique folds
-  and sum), except the matching's at-least-ones. Those come from
+  matching's pairwise clauses, clique folds and sum; the pair bounds have
+  none, being one `cases` line each), except the matching's at-least-ones.
+  Those come from
   `need_constraint_saying_variable_takes_at_least_one_value_over_cover`, which
   the tracker emits once per variable (per distinct cover, in the cover form)
   and caches: at `TopAndCore` in the per-value form, at `Top` in the cover form
@@ -511,9 +512,10 @@ than `n`.
    of `x`, materialised by runs (#935) and only when a proof wants it, or a
    short `ExplicitReason`. Constructing one copies a variable list per
    inference even with proofs off; nothing calls `want_reasons()`.
-3. **The proof side.** Two sites emit a line per value, both bounded by `n`:
-   the pair bound's per-value lemmas over the smaller endpoint domain, and the
-   matching's pairwise clauses over the sites' literals. The matching's
+3. **The proof side.** Two sites emit something per value, both bounded by
+   `n`: the pair bound's `cases` line, a case atom per value of the smaller
+   endpoint domain, and the matching's pairwise clauses over the sites'
+   literals. The matching's
    at-least-one per position has **two forms, chosen by width**: the per-value
    at-least-one over the variable's whole definition range when that range is
    at most 100 values, and above that a cover of exactly the sites the
@@ -554,10 +556,10 @@ Facts that hold for every rule:
   `[x_i = a]` sets `u_a` by its reification, two `u`s fire a pair clause, and
   within `z` Theorem 3.3 carries a `[z ≤ D]` or `[z ≥ t]` to any weaker literal.
   Rule 5 is JP 3.9's shape (per-value lemmas, then a collapse by an
-  at-least-one) with a bound as the conclusion, and rule 8 is JP 3.16's Hall
+  at-least-one, here one `cases` line) with a bound as the conclusion, and rule 8 is JP 3.16's Hall
   pigeonhole with a guard literal riding through it.
-- **No hint.** Every rule passes `JustifyUsingRUP{}` or
-  `JustifyExplicitly{…}` with the default `NoHint`, so at the assertion levels
+- **No hint.** Every rule passes `JustifyUsingRUP{}`, `JustifyUsingCases{…}`
+  or `JustifyExplicitly{…}` with the default `NoHint`, so at the assertion levels
   its `a` line carries no `::` annotation at all: on the 5 × 5 grid with
   `p = 6` below, 16,475 of `PairSupportMatch`'s assertions at `Definitions`, all
   bare. A reconstructor must recognise the rule from the clause's shape. The
@@ -677,11 +679,13 @@ Facts that hold for every rule:
 - **Algorithm** — `O(|dom x_i| · |dom x_j|)` per pair.
 - **Why it is true** — whichever sites `x_i` and `x_j` take, their distance is
   at most `u_ij` or they break the requirement; either way `z ≤ u_ij`.
-- **Proof technique** — `RUP sequence`, ours, JP 3.9's shape: for each `a` in
-  the smaller endpoint domain, the lemma `¬[x_loop = a] ∨ [z ≤ u_ij]` by RUP
-  (every partner `b` dies by its pair clause once `z > u_ij`, or by the
-  requirement clause, and the partner's domain closes it); then the conclusion
-  by RUP from the lemmas and `x_loop`'s domain (`ThenRUP::Yes`).
+- **Proof technique** — `cases`, ours, JP 3.9's shape: one line concluding
+  `z ≤ u_ij`, split on `x_loop = a` for each in-range `a` in the smaller
+  endpoint domain. In the branch for `a`, every partner `b` dies by its pair
+  clause once `z > u_ij`, or by the requirement clause, and the partner's
+  domain closes it; the branch where `x_loop` takes none of them is closed by
+  its domain. Until the `cases` rule, each branch was a lemma
+  `¬[x_loop = a] ∨ [z ≤ u_ij]` by RUP, then the conclusion by RUP.
 - **Reason** — both endpoints' domains, `generic_reason({x_i, x_j})`, by runs.
   No `z` literal: negating the conclusion supplies it.
 - **Assertion** — `z ≤ u_ij ∨ ¬reason`. Measured at `Inferences`, the 3 × 3
@@ -692,8 +696,8 @@ Facts that hold for every rule:
 - **Hint** — none.
 - **Offline reconstructibility** — `offline`: the two positions, their
   domains and `u_ij` are in the clause, and either endpoint works as the loop.
-- **Proof size** — `|dom x_loop| + 1` lines, at most `n + 1`, each carrying the
-  two-domain reason.
+- **Proof size** — one `cases` line carrying the two-domain reason, with a
+  case atom per in-range value of `x_loop`, at most `n`.
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.`
 
@@ -706,8 +710,9 @@ Facts that hold for every rule:
 - **Algorithm** — as rule 5.
 - **Why it is true** — no choice of the two sites satisfies both the
   requirement and `z`'s lower bound.
-- **Proof technique** — `RUP sequence`, as rule 5, with lemmas `¬[x_loop = a]`
-  and a closing contradiction.
+- **Proof technique** — `cases`, as rule 5, concluding the contradiction:
+  each branch `x_loop = a` is refuted as the lemma `¬[x_loop = a]` was before
+  the `cases` rule.
 - **Reason** — both endpoints' domains, plus `z ≥ lb z` when some pair
   satisfies the requirement (so the `z` bound is what kills it).
 - **Assertion** — `¬reason`, an explicit `contradiction()`.
@@ -1164,8 +1169,9 @@ the same with proofs on or off.
    repeated-variable spec to `min_distance_test`.
 7. **Bring `min-distance-proofs.md` up to date:** its prototype certificate is
    "combined by 4 pol lines", and its cost `O(|M|)` pol lines, both from before
-   #805's shared fold (now 14 fold `pol`s, three `ia` pins and one sum on the
-   same instance, and a fold's worth of `pol`s per clique; corrected by
+   #805's shared fold (then 14 fold `pol`s, three `ia` pins and one sum on the
+   same instance, and a fold's worth of `pol`s per clique, until the fold
+   became one `cases` line; corrected by
    #1396); its at-least-one is now the tracker's cached one, a cover of the
    sites the at-most-ones name above 100 values of definition range (#939,
    #1362);

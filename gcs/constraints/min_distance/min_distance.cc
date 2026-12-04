@@ -723,8 +723,8 @@ auto MinDistance::install_matching_propagator(Propagators & propagators) -> void
                 // Per unordered pair emit ~l_r \/ ~l_s \/ g by RUP (cross-site via
                 // the pair clause + z order; same-site via the per-site count
                 // constraint + z order; same-position via the variable's at-most-one),
-                // then hand them to the shared clique fold, which carries g through
-                // the ceil-divisions with its coefficient tracking the degree:
+                // then hand them to the shared at-most-one recovery, one `cases`
+                // line over L whose guard term carries the degree as coefficient:
                 // Sum_{l in L} ~l + (|L|-1) g >= |L|-1. That (|L|-1) is what sum_c
                 // above counts, and what the final division cancels.
                 auto emit_am1 = [&](const vector<pair<std::size_t, Integer>> & lits) -> optional<ProofLine> {

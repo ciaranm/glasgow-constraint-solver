@@ -70,8 +70,9 @@ Three things to know before touching it.
 - **It is generalised arc consistent, and its proofs are the thesis's.** A
   brute-force check over 5,000 random tables, with holes, views in entries and
   in the scope, and repeated scope variables, found no unsupported value at any
-  search node. Each value removal is justified by one RUP step per tuple under
-  the reason, after a lemma for each filtering step of the tuple's trees; those
+  search node. Each value removal is justified by one `cases` line over the
+  tuple selectors under the reason, after a lemma for each filtering step of
+  the tuple's trees; those
   lemmas are what the thesis's Example 4.3 needs, and removing them makes VeriPB
   refuse it.
 - **The hints-only mode is wrong here.** At the `Definitions`, `Links` and
@@ -540,7 +541,8 @@ behind it.
    of missing values (#935), so per run. It is built eagerly and not guarded on
    `want_reasons()`, which costs well under 1% of a profile with proofs off.
    With short reasons, the `sr` row restates it once per call.
-3. **Proofs.** One justification per removed value, each `|T| + 1` RUP steps.
+3. **Proofs.** One justification per removed value, each one `cases` line
+   over the `|T|` row selectors.
    A `=` entry's filtering lemmas are one per discarded value, the order entries'
    one per side, `≠`'s one. There is no width gate anywhere. The encoding is
    constant per value entry and linear in a set entry's listed values
@@ -604,7 +606,7 @@ posted baseline's ID since #1182; before, it read `constraint_id unnamed`
 (#1121).
 
 **What licenses them.** Each removal and each contradiction is a `RUP
-sequence`:
+sequence` closed by a `cases` line:
 
 1. **Tree-filtering lemmas.** While filtering a live row's trees, each
    binary-entry step that narrows a domain copy logs `¬t_i ∨ conclusion`
@@ -612,11 +614,14 @@ sequence`:
    `min(a)`, this is `¬t_i ∨ [b ≥ min(a) + 1] ∨ ¬[a ≥ min(a)]`. Each is RUP
    from the entry's flag rows, by the equality and inequality procedures
    (JP 3.1, 3.2, 3.12).
-2. **One step per row**, `¬t_i ∨ conclusion` under the reason. With the
-   lemmas in place, unit propagation from the reason and `t_i` reproduces the
-   row's tree filtering, and so reaches a contradiction for every row that
-   does not support the value.
-3. **The conclusion by RUP** against `Σ t_i ≥ 1`.
+2. **The conclusion by cases on the row selectors**, one `cases` line under
+   the reason over every `t_i` (`JustifyUsingCases`). In the branch for
+   `t_i`, with the lemmas in place, unit propagation from the reason and `t_i`
+   reproduces the row's tree filtering, and so reaches a contradiction for
+   every row that does not support the value; the branch with every `t_i`
+   false contradicts `Σ t_i ≥ 1`. Before the `cases` rule this was one step
+   per row, `¬t_i ∨ conclusion` under the reason, then the conclusion by RUP
+   against `Σ t_i ≥ 1`.
 
 The thesis proves the sequence correct (the correctness proof of JP 4.1,
 resting on Theorem 3.2). Its precondition is that each row's binary entries
@@ -626,7 +631,8 @@ bounded by its root lines.
 
 **Why the lemmas are needed.** The thesis's Example 4.3: `W < X < Y < Z` over
 `−2..0`, one row. Unit propagation over the bit-sum encoding of `W < X` does
-not reach `X`'s bits, so the per-row step does not follow without the lemmas.
+not reach `X`'s bits, so the per-row step (now the row's branch of the
+`cases` line) does not follow without the lemmas.
 The build `tmp/fd-smarttable/mut/st_nolemma.cc` drops every lemma. With it,
 VeriPB refuses that instance at offsets `−2`, `0` and `3`, which the unmutated
 build verifies.
@@ -714,9 +720,11 @@ no search.
   values that appear in some solution of that tree. The trees of a row share no
   variable, so a value supported by every tree it appears in is supported by the
   row. A value supported by no row appears in no solution of the constraint.
-- **Proof technique** — `RUP sequence`: the tree-filtering lemmas written
-  while filtering, then `|T|` steps `¬t_i ∨ x ≠ v` under the reason, then
-  `x ≠ v` under the reason by RUP. The procedure is the thesis's JP 4.1
+- **Proof technique** — `RUP sequence` and `cases`: the tree-filtering lemmas
+  written while filtering, then `x ≠ v` under the reason as one `cases` line
+  over the `|T|` tuple selectors. Before, this was `|T|` steps `¬t_i ∨ x ≠ v`
+  under the reason, then `x ≠ v` under the reason by RUP. The procedure is the
+  thesis's JP 4.1
   (Section 4.2.2; the smart-table case is Section 4.1.2), and its precondition is a forest per row. It is also McIlree
   and McCreesh 2023.
 - **Reason** — `generic_reason(vars)`: every scope variable's bounds and its
@@ -740,12 +748,13 @@ no search.
 - **Hint** — `hints::SmartTable`: `originator` (`ConstraintID`).
 - **Offline reconstructibility** — `offline` once the assertion carries its
   reason, which is the fix (*assertion reasons*): JP 4.1 run on the reason's domains and the `.scp`'s rows rebuilds the
-  lemmas and the per-row steps, with nothing chosen. The clause the rule
+  lemmas and the split over the rows, with nothing chosen. The clause the rule
   **does** assert at `Definitions`, `Links` and `Inferences` is not implied by
   the model, so no
   derivation of it exists.
-- **Proof size** — per removed value: `|T|` per-row steps plus the conclusion,
-  each naming the reason (per run) or `sr`. Per call, with short reasons on:
+- **Proof size** — per removed value: one `cases` line over the `|T|`
+  selectors, naming the reason (per run) or `sr`. Per call, with short
+  reasons on:
   two `red` lines with the reason's literals. Per filtering call: the lemmas,
   of which a `=` entry writes one per discarded value. So values, not runs.
 - **Gaps** — at `Off`, `None.` At `Definitions`, `Links` and `Inferences`,
@@ -763,8 +772,10 @@ no search.
 - **Algorithm** — the first pass of rule 1.
 - **Why it is true** — no row can hold, and the constraint is their
   disjunction.
-- **Proof technique** — `RUP sequence`: the lemmas, `|T|` steps `¬t_i` under
-  the reason, then the contradiction by RUP against `Σ t_i ≥ 1`. JP 4.1's
+- **Proof technique** — `RUP sequence` and `cases`: the lemmas, then the
+  contradiction under the reason as one `cases` line over the `|T|` tuple
+  selectors, whose all-false branch contradicts `Σ t_i ≥ 1`. Before, `|T|`
+  steps `¬t_i` under the reason, then the contradiction by RUP. JP 4.1's
   infeasible branch.
 - **Reason** — as rule 1 at `Off` (the `sr` literal with short reasons); the
   full `generic_reason` at `Definitions`, `Links` and `Inferences`.
@@ -773,7 +784,7 @@ no search.
   reason.
 - **Hint** — `hints::SmartTable`.
 - **Offline reconstructibility** — `offline`, as rule 1.
-- **Proof size** — `|T| + 1` steps plus the lemmas.
+- **Proof size** — one `cases` line over `|T|` selectors, plus the lemmas.
 - **Gaps** — `None.`
 - **Tightness** — Example 4.3 is this rule, and the lemma mutation is refused
   there.

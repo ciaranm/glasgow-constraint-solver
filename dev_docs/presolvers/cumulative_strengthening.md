@@ -118,9 +118,10 @@ through. Five things to know before touching it:
     capacity of 213,259: a 767,000-line (155 MB) derivation that took VeriPB
     419 s and 1.1 GB, where the old budget's decline wrote 14,000 lines.
 - **A raise is one rule step whatever the capacity (#1242, fixed by
-  #1280).** Where the rest of the row overshoots `kappa`, each raised task
-  gets one `pbc` whose subproof is a `pol` and a `rup >= 1` (four lines of
-  text), after its at-most-ones. `knapsack_raise` emits one raise line per
+  #1280).** Each raised task gets one `cases` line on its flag, after its
+  at-most-ones. (From #1280 until the `cases` rule, where the rest of the row
+  overshot `kappa`, it was a `pbc` whose subproof was a `pol` and a
+  `rup >= 1`, four lines of text.) `knapsack_raise` emits one raise line per
   raised row at every scale from ×1 to ×1,000. Before #1280 it was a loop of
   `pol` steps, up to one per unit of `kappa`: 20, 200 and 2,000 steps at ×1,
   ×10 and ×100.
@@ -430,8 +431,7 @@ something cites:
     programme with three `ProofFlag`s per state (`ssge`, `ssle`, `sseq`), each
     defined by a `red` pair;
   - the pairwise at-most-ones;
-  - the raises: one line per raised task per row, a `red` with a two-step
-    subproof where the rest of the row overshoots `kappa` (#1280).
+  - the raises: one `cases` line per raised task per row (#1280).
 - **What stays.** One line per row is kept, at `ProofLevel::Top`: the `ia`
   restating the result as `Σ derived_h_i · active_{i,t} ≤ kappa` over the
   donor's flags. It survives for the solve. There is no extra deletion
@@ -1155,7 +1155,7 @@ A decline that is **mis-reported**, and a comment that is stale:
     and `3 · ⌊8/3⌋ ≠ 5`), and `BogusDivisor` on `pack`, on the division path;
   - `RaiseUnentitled` on `r1_control`;
   - `RaiseTooFast` on `knapsack_raise`, which since #1280 claims `kappa + 1`
-    inside the raise's `red` and is rejected at its closing RUP.
+    and is rejected at the raise's `cases` line.
   - Controls verify for `pack` and `knapsack_raise`. `r1_control`'s honest run
     has no derivation to control.
 - **Fuzz (this audit).** The scheduling fuzz harness
@@ -1364,7 +1364,7 @@ mode would have to decide what its rows become, and #1234 leaves that open.
    with the step helpers. The audit's hand check (`kappa = 8`, rest
    `4 + 4 + 4`, `tmp/fd-sched/cumulative_strengthening/pbc`) took the loop's
    six steps to one; #1280's body records a Fable consult against VeriPB
-   3.0.2's source.
+   3.0.2's source. The raise is now one `cases` line on the task's flag.
 4. **Fix #1234 (owned by `cumulative.md`),** then add an
    assertion-level lane to this test.
 5. **Report the all-full and all-loner declines truthfully,** and decide

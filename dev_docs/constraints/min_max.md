@@ -181,9 +181,10 @@ Any `IntegerVariableID`, in any position. The propagator reads domains through
 
 **The proof handles views** on distinct variables. Since #904 a registered
 view has its own range literals over its own encoded variable, and the model
-states its rows in that same representation. So the bound lemmas cross the
-rows directly (see [`large-domains.md`](../large-domains.md), "Getting a range
-removal past the checker"). The `view_mixed` lane runs every test shape with
+states its rows in that same representation. So the bound atoms the `cases`
+lines split on cross the rows directly (see
+[`large-domains.md`](../large-domains.md), "Getting a range removal past the
+checker"). The `view_mixed` lane runs every test shape with
 views wrapped around distinct variables. So do 3,000 random enumerations per
 direction, each position a `±` view with offset `−1..1` of its own variable,
 under the idempotence checker (`tmp/fd-small/min_max/idemv.cc`).
@@ -208,12 +209,13 @@ MiniZinc flattens `b <-> (max(x) = 3)`. No class is wanted.
     optional-variable decompositions;
   - XCSP3's `minimum`, `maximum`, and `min` / `max` inside `intension`.
 - **Child constraints:** none.
-- **Shares code:** the single-support rule calls
-  `justify_not_in_range_across_equality` (`innards/justify_not_in_range`),
-  without a guard. `equals`, `all_equal` and `in` also call it; `element`
-  writes the same argument inline (`element.cc:452`). The
-  result-in-union rule writes the same lemmas with a selector guard inline, not
-  through the helper's `under` argument.
+- **Shares code:** the single-support rule's bridge splits on
+  `case_variables_across_equality` (`innards/justify_not_in_range`), as
+  `equals`, `all_equal` and `in` do. `in` also calls
+  `justify_not_in_range_across_equality`, the older two-lemma form, with a
+  guard; `element` writes that lemma argument inline (`element.cc:474`). The
+  result-in-union rule chooses its own case variables, not through the
+  helper.
 - **Presolvers:** none recognises it. `AutoTable` tabulates whatever the
   variables it is given carry; see [`table.md`](table.md).
 - **Reachable directly:** yes, from every front end.
@@ -242,9 +244,9 @@ for each i:  ¬f_i ⇒ x_i − result ≥ 1             an unselected entry is s
 
 ### Labels
 
-`None.` No row is labelled, and no rule cites one. Every step is a RUP that
-finds its rows by propagation, and the selectors are named proof flags,
-`x[<constraint id>][<position>]`.
+`None.` No row is labelled, and no rule cites one. Every step is a RUP or a
+`cases` line that finds its rows by propagation, and the selectors are named
+proof flags, `x[<constraint id>][<position>]`.
 
 ### Cake conformity
 
@@ -271,19 +273,19 @@ only the labels and the order.
   introduced by `define_proof_model`, and each is fixed by unit propagation on
   a solution: the value of `x_i − result` decides which half-row can hold.
 - **Nothing is emitted at the root** as scaffolding.
-  - Every lemma is written at `ProofLevel::Temporary` and deleted with its
-    inference.
+  - Every `cases` line is written at `ProofLevel::Temporary` and deleted
+    with its inference.
   - Every conclusion is written at the current search level, and the shared
     backtrack machinery deletes it.
   - Nothing a later step needs is deleted.
 - **Abbreviated reasons.** Rules 3, 4 and 5 run their justifications under
-  `WithAbbreviatedReason`. A reason of four or more literals, once the
-  root-fixed ones are left out, is then defined as one flag `r` at the
-  justification's temporary level, and the lemmas name that flag instead of
-  restating the reason. The definition is deleted with the lemmas, and the
-  conclusion keeps the whole reason. See
-  [`abbreviated-reasons.md`](../abbreviated-reasons.md), which also has the
-  measurements.
+  `WithAbbreviatedReason`, but it no longer changes their proofs. Every line
+  those justifications write is a `cases` line, and a `cases` line names the
+  flag `r` only if an earlier line under the guard has already defined it; it
+  never defines it. So no flag is defined, and every line keeps the reason
+  (less its root-fixed literals). The opt-in was measured when the rules
+  wrote RUP lemmas, which did define it; see
+  [`abbreviated-reasons.md`](../abbreviated-reasons.md).
 - **Naming.** An external tool finds a selector by name, `x[<constraint
   id>][<position>]`, and the rows by the selectors and variables they mention.
 - **Proofs off.** `_selectors` stays empty when proofs are off, since
@@ -574,16 +576,20 @@ rest of the propagation is interval-level.
      #1181 the justification also copies the result's domain, per interval,
      once per removed value, with proofs on only.
 3. **The proof side.**
-   - **Result in union:** `3n + 1` lines per run, whatever its width.
-   - **Single support:** one lemma per other entry and per value of the
-     result, repeated for every run removed, plus the across-equality bridge
-     per run. At the root of `Max{x, y, r}` with `x ∈ 0..5`, `y ∈ 0..W` and
-     `r ∈ W/2..W`: 61 `rup` lines at `W = 100` and 511 at `W = 1,000`
+   - **Result in union:** two lines per run, a `cases` line and the
+     conclusion, whatever its width.
+   - **Single support:** `n + 1` lines per run removed, but each of the
+     `n − 1` selector lines splits on every value of the result, so their
+     length grows with its width. Before the `cases` lines (PR #421) it was
+     one lemma per other entry and per value of the result, repeated for every
+     run: at the root of `Max{x, y, r}` with `x ∈ 0..5`, `y ∈ 0..W` and
+     `r ∈ W/2..W`, 61 `rup` lines at `W = 100` and 511 at `W = 1,000`
      (`psize.cc`, mode `single`).
-   - **The entry pass: per removed value**, `(n + 1)` lemmas for every result
-     value beyond it. That is **quadratic in width** on a holey result:
-     `max(x, 0) = r`, with `x ∈ 0..W` and `r` over the even values, writes 674,
-     2,544 and 9,884 `rup` lines at `W = 40`, 80 and 160 (mode `quad`).
+   - **The entry pass: per removed value**, one `cases` line for every result
+     value beyond it. That is **quadratic in width** on a holey result. Before
+     PR #421 it was `(n + 1)` lemmas per such value: `max(x, 0) = r`, with
+     `x ∈ 0..W` and `r` over the even values, wrote 674, 2,544 and 9,884 `rup`
+     lines at `W = 40`, 80 and 160 (mode `quad`).
    - **No width gate** picks between forms anywhere.
 4. **The audit lane.** One row, `ArrayMinMax`, pinned `KnownTrip`: `ArrayMax`
    over three wide distinct variables into a fourth (`large_domain_audit_test.cc`,
@@ -690,20 +696,25 @@ The shapes below are for `max`; `min` mirrors them.
   time, `O((I₀ + E)²)`; see [Interval efficiency](#interval-efficiency).
 - **Why it is true** — the result equals some entry, and none can take a value
   in the run.
-- **Proof technique** — `RUP sequence`, ours: the guarded form of
-  `justify_not_in_range_across_equality` given in
-  [`large-domains.md`](../large-domains.md).
-  - **The lemmas, per entry, three:**
-    - a lower-bound lemma and an upper-bound lemma, each crossing one row.
-      The one crossing the half-reified row carries `¬f_i`: the lower-bound
-      lemma for `max`, and the upper-bound one for `min`;
-    - `¬f_i ∨ result ∉ [lo, hi] ∨ x_i ∈ [lo, hi]`.
-  - **Licences:** Theorem 2.9 with `B = 0` for each bound lemma, under Theorem
-    2.6 for the guarded one.
-  - **The conclusion:** RUP against the at-least-one row. The reason makes
-    every `x_i ∈ [lo, hi]` false, so every `f_i` falls.
+- **Proof technique** — `cases`, then `RUP`, ours. A reason literal
+  `x_i ∉ [lo, hi]` is a disjunction of two order atoms, which unit propagation
+  cannot split (see [`large-domains.md`](../large-domains.md)), so the
+  checker is asked to split on them.
+  - **The `cases` line** derives `result ∉ [lo, hi]` under the reason,
+    splitting on `[x_i ≥ lo]` for every entry and then on every selector
+    `f_i`. The atoms come first, because a selector's branches close only
+    once they are settled.
+  - **Why each branch closes,** for `max`: an entry above the range crosses
+    the unconditional row `result ≥ x_i` against `result ≤ hi`, and under
+    `f_i` an entry below the range crosses the half-reified row
+    `result ≤ x_i` against `result ≥ lo`. That is Theorem 2.9 with `B = 0`,
+    under Theorem 2.6 for the guarded one. So every selector falls, and the
+    at-least-one row fails. `min` is the mirror image.
+  - **The conclusion:** RUP from the `cases` line (`ThenRUP::Yes`).
   - **The precondition:** the rows are over each operand's own encoded
     variable, which since #904 holds for views too.
+  - **Before PR #421** this was a `RUP sequence` of three lemmas per entry (two
+    bound lemmas and a selector clause) and the conclusion, `3n + 1` lines.
 - **Reason** — `{x_i ∉ [lo, hi]}` for every entry: `n` literals per run,
   minimal given the run, unguarded.
 - **Assertion** — `result ∉ [lo, hi] ∨ ⋁_i x_i ∈ [lo, hi]`. Measured:
@@ -713,7 +724,8 @@ The shapes below are for `max`; `min` mirrors them.
 - **Hint** — `hints::MinMax`.
 - **Offline reconstructibility** — `offline`. The run and the entries are read
   off the clause, the selectors are found by name, and the procedure is fixed.
-- **Proof size** — `3n + 1` lines per run, **independent of width**.
+- **Proof size** — two lines per run, the `cases` line over `2n` case
+  variables and the conclusion, **independent of width**.
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.`
 
@@ -729,21 +741,28 @@ The shapes below are for `max`; `min` mirrors them.
   then `each_interval_minus`. Per interval.
 - **Why it is true** — the result equals some entry, only `x_s` can, so
   `x_s = result`.
-- **Proof technique** — `RUP sequence`, ours.
-  - **The per-value lemmas.** For every other entry `x_k` and every value `r`
-    of the result: `¬f_k ∨ result ≠ r`, by Theorem 2.8 (`f_k` makes `x_k`
-    equal the result, and the reason says `x_k ≠ r`). Then `¬f_k`, by Theorem
-    3.2's collapse over the result's domain.
-  - **The bridge.** With those, the at-least-one row forces `f_s`, and
-    `justify_not_in_range_across_equality` bridges `result ∉ [lo, hi]` across
-    the now-active equality: two lemmas by Theorem 2.9 with `B = 0`.
-  - **Where the values come from.** `rule_out_other_selectors` walks
+- **Proof technique** — `cases`, then `RUP`, ours.
+  - **The other selectors.** For every other entry `x_k`, one `cases` line
+    derives `¬f_k`, splitting on the result's equality atoms `[result = r]`,
+    one per value (`case_variables_over_values`). Under each, `f_k` would make
+    `x_k` equal `r`, which the reason excludes (Theorem 2.8); with every atom
+    false, the reason's `generic_reason(result)` leaves the result no value.
+  - **The bridge.** With those, the at-least-one row forces `f_s`, and one
+    `cases` line on the result's two bound atoms, `[result ≥ lo]` and
+    `[result ≥ hi + 1]` (`case_variables_across_equality`), carries
+    `result ∉ [lo, hi]` across the now-active equality to `x_s ∉ [lo, hi]`. In
+    each branch the bound crosses the equality by Theorem 2.9 with `B = 0`, or
+    the reason's range literal is falsified. Then the conclusion by RUP.
+  - **Where the values come from.** `rule_out_other_selectors` splits on
     `result_set`, the copy of the result's domain taken at the start of the
     rule, from which the reason's `x_k ≠ r` literals were also built
-    (`min_max.cc:241`, `:258`). Until #1181 it read `state` inside the
+    (`min_max.cc:265`, `:272`). Until #1181 it read `state` inside the
     justification, after the inference; see Gaps.
   - **Per run.** `rule_out_other_selectors` runs inside each run's
-    justification, so the per-value block is written again for every run.
+    justification, so the selector lines are written again for every run.
+  - **Before PR #421** each `¬f_k` was one RUP per value of the result and
+    then `¬f_k`, and the bridge was the two bound lemmas of
+    `justify_not_in_range_across_equality`.
 - **Reason** — **per value:** `generic_reason(result)` plus `x_k ≠ r` for every
   other entry and every value `r` of the result, plus `result ∉ [lo, hi]`.
   Guarded on `want_reasons()`. Not minimal: the per-value literals are often
@@ -757,12 +776,15 @@ The shapes below are for `max`; `min` mirrors them.
 - **Offline reconstructibility** — `offline`. The supporting entry is the one
   the clause removes from, the other entries and the result's values are read
   off the reason, and the selectors are named.
-- **Proof size** — **per value, per run:** `runs × ((n − 1)(|D(result)| + 1)
-  + 3)` lines. For `Max{x, y, r}` with `x ∈ 0..5`, `y ∈ 0..100` and
-  `|D(r)| = 22`, one run removed writes 23 selector lemmas and two runs write
-  46 (the fact-check's `sruns.cc`). The equality literals the reason
-  names also need defining. 61 `rup` and 1,288 lines in total at `W = 100`;
-  511 and 12,088 at `W = 1,000` (`psize.cc`, mode `single`).
+- **Proof size** — **per run:** `runs × (n + 1)` lines: `n − 1` selector
+  lines, the bridge and the conclusion. Each selector line lists one equality
+  atom per value of the result, and the reason names one literal per other
+  entry and value, so the lines' length is per value. The equality literals
+  also need defining. Before PR #421 it was `runs × ((n − 1)(|D(result)| + 1)
+  + 3)` lines: for `Max{x, y, r}` with `x ∈ 0..5`, `y ∈ 0..100` and
+  `|D(r)| = 22`, one run removed wrote 23 selector lemmas and two runs wrote
+  46 (the fact-check's `sruns.cc`); 61 `rup` and 1,288 lines in total at
+  `W = 100`, and 511 and 12,088 at `W = 1,000` (`psize.cc`, mode `single`).
 - **Gaps** — `None.` Until #1181, `rule_out_other_selectors` walked the
   result's current values, and when the support and the result shared a
   variable through views, the removal from the support had already taken
@@ -796,16 +818,17 @@ The shapes below are for `max`; `min` mirrors them.
     lower bound.
   - **So the maximum is `v`.** That needs `v ∈ D(result)` and every other entry
     at most `v`, and one of the two fails.
-- **Proof technique** — `RUP sequence`, ours. For each result value `r` beyond
-  `v`, in a copy of the result's domain taken before `infer_not_equal` (since
-  #1181, `min_max.cc:348–353`), the justification writes:
-  - `x_i ≠ v ∨ result ≠ r ∨ ¬f_k` for every `k`, by Theorem 2.8: `f_k` equates
-    `x_k` with the result, and either the reason excludes `r` from `x_k`, or
-    `k = i` and `x_i = v ≠ r`;
-  - then `x_i ≠ v ∨ result ≠ r`, against the at-least-one row.
+- **Proof technique** — `cases`, then `RUP`, ours. For each result value `r`
+  beyond `v`, in a copy of the result's domain taken before `infer_not_equal`
+  (since #1181, `min_max.cc:381–384`), the justification writes one `cases`
+  line deriving `x_i ≠ v ∨ result ≠ r`, split on the selectors. Under `f_k`,
+  `x_k` equals the result, and either the reason excludes `r` from `x_k`, or
+  `k = i` and `x_i = v ≠ r` (Theorem 2.8); with every selector false, the
+  at-least-one row fails.
 
   The conclusion is then RUP, by Theorem 3.2's collapse and the unconditional
-  row.
+  row. Before PR #421, each `r` was one RUP per selector and then
+  `x_i ≠ v ∨ result ≠ r`.
 - **Reason** — `generic_reason` over the whole scope, snapshotted before the
   inference, with proofs on only, once per removed value; per run within each
   domain. Not minimal.
@@ -817,11 +840,12 @@ The shapes below are for `max`; `min` mirrors them.
 - **Hint** — `hints::MinMax`.
 - **Offline reconstructibility** — `offline`. The removed value and the
   result's domain are read off the clause and the reason.
-- **Proof size** — **per removed value**, `(n + 1)` lemmas for every result
+- **Proof size** — **per removed value**, one `cases` line for every result
   value beyond it, plus the conclusion. That is **quadratic in width** on a
-  holey result. `max(x, 0) = r`, with `x ∈ 0..W` and `r` over the even values,
-  writes 674, 2,544 and 9,884 `rup` lines at `W = 40`, 80 and 160 (`psize.cc`,
-  mode `quad`), close to `3W²/8`.
+  holey result. Before PR #421 it was `(n + 1)` lemmas per such value:
+  `max(x, 0) = r`, with `x ∈ 0..W` and `r` over the even values, wrote 674,
+  2,544 and 9,884 `rup` lines at `W = 40`, 80 and 160 (`psize.cc`, mode
+  `quad`), close to `3W²/8`.
 - **Gaps** — `None.` Until #1181 the values it walked were the result's
   current ones, read after the tracker had applied the inference. So when
   `x_i` and the result shared a variable through a view, the removal had
@@ -1032,8 +1056,8 @@ with the first column for what the pass costs, allowing for layout noise.
 entries, all solutions, VeriPB 3.0.2 with `--force-checked-deletion`; one
 VeriPB run each.*
 
-These figures predate the abbreviated reasons, which make rule 3's lemmas
-shorter wherever its reason has four or more literals.
+These figures predate the abbreviated reasons, and the `cases` lines of PR
+#421, which replaced rule 3's `3n + 1` lines per run with two.
 
 | D | Solutions | Lines, `Off` | Bytes, `Off` | VeriPB, `Off` | This family's lines, `Off` | Firings | Lines, `Definitions` | VeriPB, `Definitions` |
 |---|---|---|---|---|---|---|---|---|
@@ -1125,7 +1149,7 @@ rules 4 and 5 and [Robustness](#robustness-and-limits).
    - **Proper:** do it by intervals. For `max`, `x_i` keeps
      `(D(result) ∩ [L₋ᵢ, ∞)) ∪ (−∞, E − 1]`, both computable by walking
      intervals, and `each_interval_minus` gives the runs to remove. Each run
-     then needs a range form of the lemma group, as rule 3 has.
+     then needs a range form of its `cases` line, as rule 3 has.
    - **What it buys:** the three challenge models above, and the audit row
      flipping to `Clean`.
    - **A later option:** offering the pass as optional interior pruning, which
@@ -1175,8 +1199,8 @@ obvious.
 ## Further reading
 
 - [`large-domains.md`](../large-domains.md), "Getting a range removal past the
-  checker": why a range removal needs the bound lemmas, with `ArrayMinMax` as
-  the worked example of a guarded equality.
+  checker": why a range removal needs a split that unit propagation cannot
+  make, with `ArrayMinMax` as the worked example of a guarded equality.
 - [`justification-techniques.md`](../justification-techniques.md): Theorems
   2.6, 2.8, 2.9 and 3.2, and JP 3.2, 3.9 and 3.10.
 - [`view-proof-logging.md`](../view-proof-logging.md): why a view's rows are

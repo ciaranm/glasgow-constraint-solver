@@ -156,10 +156,10 @@ justifies a class is open
 - **Decomposes into it:** MiniZinc's `all_equal` over `var bool`, through
   `bool2int`. Nothing in the solver posts an `AllEqual` of its own.
 - **Child constraints:** none.
-- **Shares code:** `justify_not_in_range_across_equality`
-  (`innards/justify_not_in_range.hh:59`), which `equals`, `in` and `min_max`
-  also call. It emits the two bound lemmas of [rule
-  4](#rule-range-removal). A change to it is a change to all four families.
+- **Shares code:** `case_variables_across_equality`
+  (`innards/justify_not_in_range.hh:77`), which `equals`, `in` and `min_max`
+  also call. It names the two bound atoms [rule 4](#rule-range-removal)'s
+  `cases` line splits on. A change to it is a change to all four families.
 - **Presolvers:** none reads it. Its rows are difference constraints with a
   zero offset, but the difference-logic presolver finds its donors by class,
   and this is not one of them.
@@ -215,12 +215,10 @@ its proof against the solver's own OPB; the chain was not re-run.
 
 Nothing is emitted at the root, and there is no proof-only auxiliary.
 
-A range removal (rule 4) writes two bound lemmas, then its conclusion, then
-`del range -3 -1`, which deletes the two lemmas and keeps the conclusion.
-Nothing later needs the lemmas: their conclusions name only order literals,
-which any later step can re-derive. Everything else the family writes is
-ordinary inference lines at the current level, deleted by the shared
-backtrack machinery.
+Everything the family writes is ordinary inference lines at the current
+level, deleted by the shared backtrack machinery. A range removal (rule 4) is
+one of them: a single `cases` line that concludes it directly. Before PR #421
+it wrote two bound lemmas, then its conclusion, then `del range -3 -1`.
 
 Besides the chain rows, the proof mentions only the variables' order, equality
 and range literals, which the shared literal layer introduces lazily the first
@@ -415,8 +413,8 @@ per-value iterators.
    10,000 variables add 632 allocations to 20,482, which the fact-check puts
    down to container growth without measuring it
    (`tmp/fd-small/factcheck/all_equal/probes/allocs.cc`).
-3. **The proof side.** One line per bound or value inference, and three lines
-   plus a `del` per removed interval, whatever its width. The form is chosen by
+3. **The proof side.** One line per bound or value inference, and one `cases`
+   line per removed interval, whatever its width. The form is chosen by
    the interval's width, one value against more, which is a width test, not a
    test on the variable's kind. Over narrow holey domains most removed
    intervals are single values. [`large-domains.md`](../large-domains.md)
@@ -596,16 +594,15 @@ literal in the clause names.
   is what `all_equal_test`'s `run_mixed_witness_test` reaches.
 - **Why it is true** — each variable in the witnessed part would force the
   witness into a range it holds no value of.
-- **Proof technique** — `RUP sequence`, through
-  `justify_not_in_range_across_equality`, then `del range -3 -1`. The
-  sequence:
-  - `v[i] ≥ l → witness ≥ l`;
-  - `witness ≥ u + 1 → v[i] ≥ u + 1`;
-  - the conclusion, by RUP once those two are in place.
-
-  Each lemma is written under the reason, and each is **Theorem 2.9** across
-  one equality half, as JP 3.2. That holds for an adjacent witness; further,
-  it is checked, as the preamble says.
+- **Proof technique** — `cases`: one line, under the reason, split on the
+  witness's two bound atoms `[witness ≥ l]` and `[witness ≥ u + 1]`
+  (`case_variables_across_equality`). In the branches with the witness below
+  `l` or above `u`, its bound and the negated conclusion's opposing bound on
+  `v[i]` are **Theorem 2.9** across one equality half, as JP 3.2. In the
+  third, the witness is in `[l, u]`, which the reason excludes. That holds for
+  an adjacent witness; further, it is checked, as the preamble says. Before
+  PR #421 it was a `RUP sequence` of two bound lemmas, the conclusion and a
+  `del`.
 - **Reason** — `{witness ∉ [l, u]}`, one range literal per part.
 - **Assertion** — `v[i] ∉ [l, u] ∨ ¬(witness ∉ [l, u])`. Measured, from the
   split path, where `x`'s run `5..14` is witnessed by `y` for `5..9` and by `z`
@@ -615,10 +612,10 @@ literal in the clause names.
   a 1 ~i[x][in10_14] 1 i[z][in10_14] >= 1::all_equal:((constraint_id _3));
   ```
 - **Hint** — `hints::AllEqual`: `originator`.
-- **Offline reconstructibility** — `offline`. The lemmas are determined by the
-  asserted clause's two variables and endpoints.
-- **Proof size** — four lines per part, whatever its width: three RUPs and a
-  `del`. The shared layer's cost is separate. At W = 10⁵, going from 10 to 100
+- **Offline reconstructibility** — `offline`. The case variables are
+  determined by the asserted clause's two variables and endpoints.
+- **Proof size** — one `cases` line per part, whatever its width. The shared
+  layer's cost is separate. At W = 10⁵, going from 10 to 100
   removed runs adds about 51 lines per run (14 `red`, 5 `pol`, 7 `rup` and
   25 `core`), for the range and order literals the rule names on its two
   variables (`probes/runs.cc`).
@@ -1011,8 +1008,7 @@ than proved.
 ## Further reading
 
 - [`equals.md`](equals.md): the binary case, the same equality row, and the
-  `justify_not_in_range_across_equality` helper this family's range rule
-  uses.
+  `case_variables_across_equality` split this family's range rule uses.
 - [`justification-techniques.md`](../justification-techniques.md): Theorems
   2.8 and 2.9, JP 3.2 and JP 3.12, and where 2.9 stops.
 - [`large-domains.md`](../large-domains.md): the interval rewrite of the hole

@@ -720,11 +720,12 @@ were not re-run for this re-audit.
   the `.scp`. Each pairwise clause is an unhinted RUP whichever rows it goes
   through, so nothing else about `Inverse` needs to be known.
 - **Proof size** — one `pol` per component and a RUP per deletion. The first
-  time each value's at-most-one is needed, `C(m, 2)` pairwise RUPs, `m − 2`
-  `pol` merges, a comment, the `ia` pin and a `del`, and never again (on
-  `black-hole`, each 52-member build is 1,326 RUPs, 50 `pol`s, one `ia`, one
-  `del` and a comment); values no Hall justification touches cost
-  nothing. Until #1089 every value paid that at the root.
+  time each value's at-most-one is needed, `C(m, 2)` pairwise RUPs, a comment
+  and one `cases` line, and never again (on `black-hole`, each 52-member build
+  is 1,326 RUPs, a comment and the `cases` line, which replaced the
+  induction's 50 `pol`s, one `ia` and one `del`); values no Hall
+  justification touches cost nothing. Until #1089 every value paid that at the
+  root.
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.`
 
@@ -902,16 +903,17 @@ only, as the one every caller uses (`innards/recover_am1.hh:17-35`), so
   negation do not.
 - **Strength** — `GAC`, in the trivial sense: the constraint has no solution,
   and the root says so.
-- **Algorithm** — the constructor's pair loop, then one RUP per value of the
+- **Algorithm** — the constructor's pair loop, then one `cases` line over the
   other array's index range.
 - **Why it is true** — a variable in two entries of `x` takes one value `j`,
   and then the two rows from `x` to `y` ask `y[j]` to name both entries. A
   repeat in `y` is the mirror, through the rows from `y` to `x`, which only
   the bijection form has.
-- **Proof technique** — `RUP sequence`, ours: one RUP of `var ≠ v` at
-  `Temporary` for each value `v` of the other array's index range, each through
-  the two rows that name it, and then the closing RUP of `>= 1`, since
-  `define_bound`'s rows confine the variable to that range.
+- **Proof technique** — `cases`, ours: one line concluding `>= 1`, split on
+  `var = v` for each value `v` of the other array's index range. Each branch
+  closes through the two rows that name `v`, and the branch where `var` takes
+  none of them through `define_bound`'s rows, which confine the variable to
+  that range.
 - **Reason** — none.
 - **Assertion** — the empty clause, `>= 1`, through `contradiction()`. Checked
   at `AssertionLevel::Inferences`: `a >= 1::inverse:((constraint_id _1));`.
@@ -919,14 +921,17 @@ only, as the one every caller uses (`innards/recover_am1.hh:17-35`), so
 - **Offline reconstructibility** — `hinted`. The assertion names nothing, so
   the constraint id is what leads to the `.scp`, and the repeat is visible in
   its lists. From there, each lemma is one RUP.
-- **Proof size** — one line per value of the other array's index range and the
-  justification's closing `rup >= 1`, then a `del range` of the temporaries, a
-  comment and the tracker's own `rup >= 1`, once. With `x = [a, a, c]` over
-  three values the justification is four lines and the footprint seven.
+- **Proof size** — one `cases` line with a case atom per value of the other
+  array's index range, then a comment and the tracker's own `rup >= 1`, once.
+  With `x = [a, a, c]` over three values the justification is
+  `cases >= 1 : i[a][eq0] i[a][eq1] i[a][eq2] ;` and the footprint three
+  lines.
 - **Gaps** — `None.` `scp_chain_inverse_aliased_unsat` takes it through the
   whole `cake_pb_cp` chain.
 - **Tightness** — `Not shown` by a lane. #1088's commit reports that the
-  per-value RUPs are load-bearing under mutation; not re-run here.
+  per-value RUPs were load-bearing under mutation, and the commit that made
+  them one `cases` line that the line is rejected with its case list emptied;
+  not re-run here.
 
 ## Evidence
 

@@ -618,7 +618,11 @@ never saw #1026.
   | 1,000 | 12,018 | **3,009,120** | **120 MB**; VeriPB 4 min 30 s |
 
   That is `3 · C(|S|, 2)` lines, doubled by the comments. With proofs off every
-  row is microseconds. No large-domain row varies `|S|`; see [Interval
+  row is microseconds. After that change, the same three shapes through
+  `fzn-glasgow` write 219, 1,299 and 12,099 proof lines (8 kB, 52 kB and
+  504 kB): three `cases` lines, and nearly all the rest the variables'
+  encoding. VeriPB checks the `|S| = 1,000` proof in about 6 s. No
+  large-domain row varies `|S|`; see [Interval
   efficiency](#interval-efficiency).
 - **`NValue`**: `prepare()` walks every value of every variable into a
   `map<Integer, list<IntegerVariableID>>`, for the encoding only (see above).
@@ -897,15 +901,17 @@ not ([Mutable state](#mutable-state-and-incrementality) has the `ptv` profile).
 **3. The proof side.** No class picks its form by a width gate, and no class
 picks by a variable's kind either.
 
-- **`Count`**'s justifications are per value of `y`'s domain. Rule 1 writes
-  `|D(y)| + 1` lines per variable that cannot meet `y`, and rules 6 and 7 write
-  per value, and rule 7 per value and variable. Rule 7 finds its runs by
+- **`Count`**'s justifications are per value of `y`'s domain. Rules 1, 6, 7
+  and 8 split on `y`'s value with `cases` lines over its equality atoms, one
+  atom per value: rule 1 writes one per variable that cannot meet `y`, rules 6
+  and 7 one each, and rule 8 one per pruning. Rule 7 also writes lines per value
+  and variable, and rule 8 per value and pruning. Rule 7 finds its runs by
   `each_interval_minus`, then expands them value by value. For a constant `y`
   all of this is one value.
-- **`Among`**: the root initialiser is `n · C(|S|, 2)` lines, in values of
-  `S`. Per firing, rule 9's at-least-ones name only the values of `S` each
-  variable still has, and rule 12 writes one line per value of `S` per removed
-  run. Nothing is per value of a domain.
+- **`Among`**: the root initialiser is `n` `cases` lines, each over a
+  variable's atoms for the values of `S`. Per firing, rule 9's at-least-ones
+  name only the values of `S` each variable still has, and rule 12 writes one
+  line per value of `S` per removed run. Nothing is per value of a domain.
 - **`NValue`**: two bare RUPs; the width cost is in the encoding.
 - **GCC**: the at-least-ones name the Hall values a variable still has (#939's
   per-firing cover). The at-most-ones are `recover_am1` over the Hall set per
@@ -937,8 +943,10 @@ And in `"Large domain proof sizes"`: `GlobalCardinality/confined` and
 - **`|S|` for `Among`, and `m` for GCC.** `Among`'s rows post two values; the
   GCC rows post one (`GlobalCardinality`, `/closed`) or two (`/hall`). Neither is
   a width axis in the template's sense, but both are where this family's real
-  costs are. `Among`'s root proof is quadratic in `|S|` (the table under
-  [Initialisation](#initialisation-and-global-data)). The bounds arm's Hall
+  costs are. `Among`'s root proof was quadratic in `|S|` until `recover_am1`
+  became a `cases` line (the table under
+  [Initialisation](#initialisation-and-global-data)); it is now `n` lines, each
+  over `|S|` case atoms. The bounds arm's Hall
   search is, per call, `O(m²)` runs, each classifying all `n` variables by
   walks of at most `|H| + 1` membership tests. That is `O(m³ · n)` tests in the
   worst case, quartic when `n ≈ m`. It is a worst case, not what every call
@@ -1067,9 +1075,11 @@ rule's **Strength** is what that rule contributes.
   intersections, each in intervals.
 - **Why it is true** — a variable whose domain shares nothing with `y`'s cannot
   equal `y`, so it contributes nothing to the count.
-- **Proof technique** — `RUP sequence`, ours. For each such variable, and for
-  each value `v` of `y`, `y ≠ v ∨ ¬eq_i` under the reason; then `¬eq_i` under the
-  reason. The final RUP against the sum row concludes.
+- **Proof technique** — `cases`, ours. For each such variable, one `cases`
+  line `¬eq_i` under the reason, over `y`'s equality atoms: with `y = v`, the
+  reason's `X_i ≠ v` zeroes `eq_i` by propagation. The final RUP against the
+  sum row concludes. Before, this was `y ≠ v ∨ ¬eq_i` per value `v` of `y`,
+  then `¬eq_i`.
 - **Reason** — the whole scope's `generic_reason`: every variable's domain,
   `y`'s and `n`'s. Not minimal: only the non-meeting variables' domains and
   `y`'s are needed. Per run; materialised before the push when a proof is
@@ -1078,8 +1088,9 @@ rule's **Strength** is what that rule contributes.
 - **Hint** — `hints::Count`: `originator`.
 - **Offline reconstructibility** — `hinted`. The variables to zero are exactly
   those whose domain in the reason misses `y`'s domain in the reason.
-- **Proof size** — `k · (|D(y)| + 1)` lines, then one RUP. In **values of
-  `y`**; one value when `y` is a constant.
+- **Proof size** — `k` `cases` lines, each over `|D(y)|` case atoms, then one
+  RUP. The case lists are in **values of `y`**; one value when `y` is a
+  constant.
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.`
 
@@ -1189,14 +1200,15 @@ rule's **Strength** is what that rule contributes.
 - **Algorithm** — the minimum is gathered in the rule 3 pass.
 - **Why it is true** — whichever value `y` takes, at least `must` of that
   value's variables are already fixed to it.
-- **Proof technique** — `RUP sequence`, ours: per value `v` of `y`,
-  `y ≠ v ∨ n ≥ lowest` under the reason, each RUP from the fixed variables'
-  flags; then the conclusion by RUP over `y`'s domain.
+- **Proof technique** — `cases`, ours: one `cases` line `n ≥ lowest` under the
+  reason, over `y`'s equality atoms; under each `y = v` the fixed variables'
+  flags give the bound by propagation. Then the conclusion by RUP. Before, this
+  was `y ≠ v ∨ n ≥ lowest` per value `v` of `y`.
 - **Reason** — the whole-scope `generic_reason`.
 - **Assertion** — `n ≥ lowest ∨ ¬reason`.
 - **Hint** — `hints::Count`.
 - **Offline reconstructibility** — `hinted`.
-- **Proof size** — `|D(y)|` lines, then one. In values of `y`.
+- **Proof size** — one `cases` line over `|D(y)|` case atoms, then one RUP.
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.`
 
@@ -1212,9 +1224,11 @@ rule's **Strength** is what that rule contributes.
   `each_interval_minus`, then walks those runs value by value.
 - **Why it is true** — whichever value `y` takes, at most `might` variables can
   equal it.
-- **Proof technique** — `RUP sequence`, ours. For each `(v, X_i)` with
-  `v ∈ D(y) \ D(X_i)`: `y ≠ v ∨ ¬eq_i` and `y ≠ v ∨ X_i ≠ v` under the reason.
-  Then per `v`, `y ≠ v ∨ n ≤ highest`, then the conclusion.
+- **Proof technique** — `RUP sequence` and `cases`, ours. For each `(v, X_i)`
+  with `v ∈ D(y) \ D(X_i)`: `y ≠ v ∨ ¬eq_i` and `y ≠ v ∨ X_i ≠ v` under the
+  reason. Then one `cases` line `n ≤ highest` under the reason, over `y`'s
+  equality atoms, after all of those so that each branch has them; then the
+  conclusion. Before, the split was `y ≠ v ∨ n ≤ highest` per `v`.
 - **Reason** — the whole-scope `generic_reason`.
 - **Assertion** — `n ≤ highest ∨ ¬reason`.
 - **Hint** — `hints::Count`.
@@ -1228,7 +1242,8 @@ rule's **Strength** is what that rule contributes.
   where this rule concludes `n ≤ 2`. In review, replacing that inference's 20
   supporting RUPs with tautologies made VeriPB reject its conclusion.
 - **Proof size** — two lines per `(value of y, variable lacking it)`, plus one
-  per value of `y`. In values; `O(|D(y)| · n)` worst case.
+  `cases` line over `|D(y)|` case atoms, then one RUP. In values;
+  `O(|D(y)| · n)` worst case.
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.`
 
@@ -1251,27 +1266,31 @@ rule's **Strength** is what that rule contributes.
   `contains_all_of(D(y))`, then `each_interval_minus` for the gaps. In
   intervals. When `n` shares a variable with `y` or a position, or `y` with a
   position, directly or through a view, the survivor bookkeeping is first
-  gathered again from the current state (`count.cc:427`, #1364): pushes made
+  gathered again from the current state (`count.cc:426`, #1364): pushes made
   after the per-value loop can have moved what it was read from. Whether to
   regather is decided once, at install time.
 - **Why it is true** — for `y = v`, a variable that can be `v` but is unfixed
   is supported at `v` iff `n` allows a count above `must(v)`, and at other
   values iff `n` allows one below `might(v)`. The two cases above are exactly
   where one side has no support for any `v`.
-- **Proof technique** — `RUP sequence`, ours, emitted once for the whole batch
-  (`infer_all`). Per value `v` of `y`, and per pruning: the conditional count
-  bounds `y ≠ v ∨ pruned ∨ n ≤ count_hi` and `… ∨ n ≥ count_lo`, when the count
-  falls in a hole rather than off an end, after zeroing the flags of the
-  variables lacking `v`; then, with `y` unfixed, `y ≠ v ∨ pruned`. The pruning
-  is then RUP over `y`'s domain.
+- **Proof technique** — `RUP sequence` and `cases`, ours, emitted once for the
+  whole batch (`infer_all`). Per value `v` of `y`, and per pruning: the
+  conditional count bounds `y ≠ v ∨ pruned ∨ n ≤ count_hi` and
+  `… ∨ n ≥ count_lo`, when the count falls in a hole rather than off an end,
+  after zeroing the flags of the variables lacking `v`. Then, with `y` unfixed,
+  one `cases` line per pruning, `pruned` under the reason over `y`'s equality
+  atoms. Each pruning is then RUP; with `y` fixed there is nothing to split and
+  the RUP does it alone. Before, the split was `y ≠ v ∨ pruned` per value and
+  pruning, and the RUP closed it over `y`'s domain.
 - **Reason** — the whole-scope `generic_reason`.
 - **Assertion** — one per pruned literal: `X_i ≠ c`, `X_i ∉ [lo, hi]` or
   `X_i = c`, each `∨ ¬reason`.
 - **Hint** — `hints::Count`.
 - **Offline reconstructibility** — `hinted`. Each assertion carries its own
   reason; the batching is an optimisation.
-- **Proof size** — per value of `y`, per pruning, up to three lines, plus the
-  flag zeroing once per value. `O(|D(y)| · (n + prunings))`.
+- **Proof size** — per value of `y`, per pruning, up to two lines, plus the
+  flag zeroing once per value; then, with `y` unfixed, one `cases` line per
+  pruning over `|D(y)|` case atoms. `O(|D(y)| · (n + prunings))`.
 - **Gaps** — `None.` Until #1364 the rule itself was wrong when `n` and `y`
   were one variable, directly or through views: the per-value loop's
   bookkeeping it decided from could be made stale by pushes after it was
@@ -1337,7 +1356,7 @@ rule's **Strength** is what that rule contributes.
   the per-variable at-most-ones itself. The ones in the proof are root lines
   known to the solver by number only.
 - **Proof size** — one `pol` over up to `n + 1` rows, one RUP, plus the root
-  initialiser's `n · C(|S|, 2)` once.
+  initialiser's `n` `cases` lines once.
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.`
 
@@ -2181,8 +2200,9 @@ are cake's encoding, so #1029 does not touch them.
 
 **`Among`'s root scaffolding** is the table under
 [Initialisation](#initialisation-and-global-data): 3,009,120 lines, 120 MB, at
-`|S| = 1,000` over three variables. It is quadratic in `|S|`, and doubled by a
-proof comment per pair.
+`|S| = 1,000` over three variables. It was quadratic in `|S|`, and doubled by a
+proof comment per pair; since `recover_am1` became a `cases` line it is one
+line per variable.
 
 **The test lanes at both assertion levels** (seed 1, every proof kept; at
 `347e2f8c`, and not re-measured; every lane here but `among_test` has gained
@@ -2264,8 +2284,6 @@ no `In` has been posted since `76c8eeab`, and it is the closed propagator
 - **`NValue` propagates weakly**: bounds on the count from the union of domains
   and the fixed values, and nothing on the array. It is unusable on wide domains
   even with proofs off (#843).
-- **`Among` writes a quadratic proof at the root**: `n · C(|S|, 2)` pairwise
-  lines, 120 MB and 4.5 minutes of VeriPB at `|S| = 1,000`.
 - **A value of interest with a wide domain** makes `Count` walk every value of
   it, on every call.
 - **No reified form** of any of the four.
@@ -2319,10 +2337,10 @@ Ranked by what they buy for what they cost.
    12.5% of the run and `memmove` 10.7%, but the profile does not say how much
    of the `memmove` is the scope copy and how much the reason's, so that is
    where the time goes, not what the fix would save. Then make the root
-   initialiser lazy, and drop its per-pair proof comment, which halves it.
-   Replacing the pairwise at-most-ones with something linear in `|S|` is
-   #944's question. `Among` is in no corpus model, so this is
-   low priority for all its size.
+   initialiser lazy: it writes one `cases` line per variable whether or not
+   rules 10 or 12 fire. (Its per-pair proof comments and pairwise at-most-ones
+   went when `recover_am1` became a `cases` line.) `Among` is in no corpus
+   model, so this is low priority.
 6. **`GlobalCardinality` tidying, unfiled.** Delete rules 22 and 24, or reduce
    each to a comment saying why it cannot happen, and correct the three stale
    comments under [Proof-logging gaps](#proof-logging-gaps) (done by #1396). Make rules 23 and 28 one `infer_all` per Hall set or cut instead of

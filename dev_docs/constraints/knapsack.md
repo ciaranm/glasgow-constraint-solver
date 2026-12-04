@@ -788,7 +788,7 @@ is non-negative (so a sum over the cap cannot come back down).
 | layer at-least-ones | per call, with per-state must-pick lines | once |
 | over-cap edge | `pol` (coordinate flag, the `_le` row, the total's bound) then two RUPs | `pol` then a `Current` `¬S` lemma, once per subtree |
 | dead state | `Temporary` `¬S` RUP | `Current` `¬S` RUP through the `Top` backward chains, once per subtree |
-| terminal bound lines | per terminal per row: two `pol`s, two RUPs; then two RUPs | the same |
+| terminal bound lines | per terminal per row: two `pol`s; then two `cases` lines over the terminals' coordinate flags | the same |
 
 **The reason** is `generic_reason` over every item and every total. It is
 enough and not minimal: an item prune does not need the bounds of items in
@@ -886,18 +886,19 @@ assertions are 62 to 72% of all the proof's assertions under either strategy
 - **Why it is true** — every reachable partial sum of the earlier items plus
   `v · coefficients[x][i]` already exceeds `ub(totals[x])` for some `x`, and
   every later term is non-negative.
-- **Proof technique** — `redundance` (`PerCall`'s flags), `pol` and `RUP
-  sequence` (`PerCall`: the transitions, then for
+- **Proof technique** — `redundance` (`PerCall`'s flags), `pol`, `RUP
+  sequence` and `cases` (`PerCall`: the transitions, then for
   each over-cap edge a `pol` of the successor's coordinate flag, the row's
   `_le` half and the literal axiom `totals[x] ≤ ub`, then `¬S_parent ∨
-  vars[i] ≠ v`; then the previous layer's at-least-one closes the conclusion).
-  `PerCall` also writes, for each live state `w` of the new layer, a RUP `¬S_w
-  ∨ vars[i] ≠ v` (`knapsack.cc:360–366`), which the conclusion should not need:
-  at layer 0 the eliminated lines are already `vars[i] ≠ v`, and later the
-  previous layer's at-least-one with the eliminated lines suffices. A scratch
-  build without them verifies all 400 of the sweep's `PerCall` proofs below
-  (200 plain, 200 with views and constants; `tmp/fd-dd/knapsack/exp-trim/`),
-  which is evidence, not a proof that no instance needs them. `Upfront`:
+  vars[i] ≠ v`; then the new layer's at-least-one, and the conclusion as one
+  `cases` line over the new layer's state flags, `JustifyUsingCases`). The
+  split is not load-bearing on `knapsack_test`'s fixtures: with the case list
+  emptied every sampled line still verifies, the removal being RUP once the
+  at-least-one is in place. It replaced a RUP `¬S_w ∨ vars[i] ≠ v` per live
+  state `w` of the new layer and a closing RUP; a scratch build without the
+  per-state RUPs had already verified all 400 of the sweep's `PerCall` proofs
+  (200 plain, 200 with views and constants; `tmp/fd-dd/knapsack/exp-trim/`).
+  `Upfront`:
   `chain scaffolding` (the `Top` forward chains and layer at-least-ones), the
   over-cap `pol` and a `Current` `¬S` lemma per newly dead state, then the
   conclusion by RUP. Both are Demirović et al.'s procedure.
@@ -911,7 +912,8 @@ assertions are 62 to 72% of all the proof's assertions under either strategy
 - **Offline reconstructibility** — `offline`, as in the preamble.
 - **Proof size** — `PerCall`: the call's diagram, shared by every inference of
   the call: `O(E · k)` lines for `E` edges, each RUP carrying the reason's
-  `O(n + k + h)` literals, plus `|layer|` redundant RUPs per unsupported value.
+  `O(n + k + h)` literals, plus one `cases` line per unsupported value, over
+  the new layer's state flags.
   `Upfront`: per newly dead state a `Current` `¬S` lemma, with a `pol` first
   for an over-cap one, each written once per subtree, and the conclusion.
   Measured per root call in [Proof
@@ -979,13 +981,16 @@ assertions are 62 to 72% of all the proof's assertions under either strategy
 - **Why it is true** — the terminal states that survive the filters are
   exactly the vectors of reachable sums that every total admits, so the
   total's value in any solution is one of their coordinates.
-- **Proof technique** — `pol` and `RUP sequence`: per row and per surviving
+- **Proof technique** — `pol` and `cases`: per row and per surviving
   terminal, a
   `pol` of the row's `_le` half with the state's `≥` coordinate flag, in which
-  the unfixed items' partial sum cancels exactly against the row, and its RUP
-  `¬flag ∨ totals[x] ≥ lo`; the mirror for `≤ hi`; then `totals[x] ≥ lo` and
-  `totals[x] ≤ hi` by RUP from the last layer's at-least-one; then the
-  `infer_all` conclusions.
+  the unfixed items' partial sum cancels exactly against the row, and the
+  mirror for `≤ hi`; then `totals[x] ≥ lo` by one `cases` line over the
+  surviving terminals' `≥` coordinate flags, and `totals[x] ≤ hi` by one over
+  their `≤` flags; then the `infer_all` conclusions. Under `Upfront`,
+  terminals that share a coordinate share its flags, and the case list names
+  each once. Before, each `pol` was followed by a RUP `¬flag ∨ totals[x] ≥ lo`
+  (or `≤ hi`), and the two bounds were RUP.
 - **Reason** — `generic_reason`.
 - **Assertion** — `bound ∨ ¬reason`, one per literal. Measured, `2x + 3y = t`
   with `t ∈ 1..9` (sums 0, 2, 3 and 5):
@@ -997,8 +1002,8 @@ assertions are 62 to 72% of all the proof's assertions under either strategy
   rule's two bound lines instead.
 - **Hint** — as rule 3.
 - **Offline reconstructibility** — `offline`.
-- **Proof size** — on top of the diagram, `4` lines per row per terminal
-  state and `2` per row.
+- **Proof size** — on top of the diagram, `2` lines per row per terminal
+  state and `2` `cases` lines per row.
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.`
 
@@ -1394,8 +1399,8 @@ not produced in practice, a filed issue rather than a gap in a derivation
    idempotence checker (#1056): on the bench, 907 of 1,783 calls change
    nothing, and whether those are the propagator re-running after its own
    change was not shown. Small; measure on a fixed tree. Not filed.
-9. **Trim `PerCall`'s proof** (#1070's always-true bounds; the redundant `¬S ∨
-   vars[i] ≠ v` lines under rule 3; materialise the reason once per call
+9. **Trim `PerCall`'s proof** (#1070's always-true bounds; materialise the
+   reason once per call
    rather than per line, and not at all with proofs off). Per the arc's rule,
    which lemmas the RUPs need is an empirical question. Not filed beyond
    #1070.

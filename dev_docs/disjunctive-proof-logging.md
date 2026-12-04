@@ -1821,8 +1821,9 @@ zero-duration wire sits at `window_hi`, so the tie is with a task
 ending there too and the gap holds anyway. Parking is carried through
 every comparator by the same case split positivity was, so the issue's
 expected extra muxed flag per output is not needed. The gap lemma is
-then four halves (selector polarity × separation direction) in one `pbc`
-subproof. The pinned-duration mode is unchanged and byte-identical.
+then four halves (selector polarity × separation direction) and one
+[`cases`](veripb-facts.md#the-cases-rule) line over the selector and the
+separation's two flags. The pinned-duration mode is unchanged and byte-identical.
 
 Three things that went wrong on the way, so they are not rediscovered:
 
@@ -1837,8 +1838,8 @@ Three things that went wrong on the way, so they are not rediscovered:
   B's per-firing certificate at a node with a tighter window. The two
   coexist.
 - **Parking makes the constants quadratic in the window (#1082).** The
-  parking rows carry `K` on every duration bit, and their case splits
-  divide by `(1 + K)·span`, which for a window from zero is about
+  parking rows carry `K` on every duration bit, and the arithmetic over
+  them reaches about `(1 + K)·span`, which for a window from zero is about
   `2^(2·width)`. The members' 40-bit gate, which is sized for the
   pinned-duration network time-tabling uses (linear in `span`), let
   through windows this overflowed from 2^31 on, and `Integer` threw

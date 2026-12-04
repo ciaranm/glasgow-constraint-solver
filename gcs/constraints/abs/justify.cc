@@ -103,10 +103,8 @@ auto gcs::innards::justify_abs_v2_le_big_m(ProofLogger & logger, IntegerVariable
     // post-#237), so the resolution only cancels v1's terms if the operand
     // bound is in that same encoding. A deviewed (underlying-variable) bound
     // wouldn't cancel against the view-form halves, leaving v1 terms behind
-    // and stranding the closing RUP. Unlike the other consequence-bound
-    // helpers -- whose final inference is on the *other* variable, so the
-    // auto-RUP closes via the view link regardless -- this bound is on v2 and
-    // needs both sign halves to resolve to a clean v2 bound.
+    // and stranding the closing RUP. This bound is on v2, so it needs both
+    // sign halves to resolve to a clean v2 bound.
     auto v1_upper = logger.emit_rup_proof_line_under_reason(reason, WPBSum{} + 1_i * v1 <= v1_ub, ProofLevel::Temporary);
     emit_resolution(logger, abs_nonneg_le, v1_upper, v2_ge_M_plus_1);
 

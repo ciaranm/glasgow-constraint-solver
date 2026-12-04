@@ -284,9 +284,10 @@ if(GCS_BUILD_TESTS)
     # need not be rejected with the recovered rows beside it. Nine have been
     # shown to, and are twinned: the height rule's three, the run steps' two,
     # the overload check's three and the optional tasks' one_too_far (all
-    # below). One more lane runs on the arm alone, registered by hand there
-    # (cumulative_overload_mutation_recover_wrong): it is a mutation *of the
-    # recovery*, which is what the arm is for.
+    # below). One more, registered by hand there
+    # (cumulative_overload_mutation_recover_wrong), is a mutation *of the
+    # recovery*, which is what the arm is for. It has a twin under the shipped
+    # encoding too, since the recovery's `cases` finish rejects it there.
     #
     # A `scp_chain_cumulative*` case never gets it, for a better reason: the
     # chain checks our proof against cake's OPB, which carries the

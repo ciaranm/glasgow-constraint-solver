@@ -206,10 +206,13 @@ somewhere to start. It starts at the root.
 * **Root still open** — not one RUP, because "the constraint is violated" is now
   quantified over the root: for candidates on one side of `j` the far selected
   node becomes unreachable, and for those on the other side the near one does, and
-  unit propagation cannot case-split to see it. The fix is the standard
-  extended-reason pinning — one line per candidate root reifying "the root is not
-  `ρ`" under the reason *plus* `ns[j] = 0`, then a closing RUP — so it costs
-  `O(|dom(root)|)` lines, shrinking to one as search narrows the root.
+  unit propagation cannot case-split to see it. The fix is to split on the root:
+  one `cases` line over the candidate roots' equality atoms, whose branch for
+  each candidate is the fixed-root RUP (see
+  [`veripb-facts.md`](veripb-facts.md#the-cases-rule)). Its case list shrinks
+  as search narrows the root. Before VeriPB had the `cases` rule the split was
+  written out: one extended-reason line per candidate root reifying "the root
+  is not `ρ`" under the reason *plus* `ns[j] = 0`, then a closing RUP.
 
 Note that this is an artefact of anchoring the encoding at a root, not of
 connectivity. A pairwise encoding has no root and would make both regimes one RUP;
@@ -227,8 +230,9 @@ pass, as the previous section says. Without it, the five rules in the inference
 table are still a checker at every leaf — a full assignment that violates the
 constraint is always caught — and enough to cut `hitori`'s search by three
 orders of magnitude. The proof for each forcing is a single RUP wherever the root
-is fixed, which is the common case; with the root open each forcing costs
-`O(|dom(root)|)` lines, and the `hitori` measurements below are that regime.
+is fixed, which is the common case; with the root open each forcing is a
+`cases` line over the candidate roots, and the `hitori` measurements below are
+that regime, from when it was a line per candidate root.
 
 ## The cost: encoding size
 
@@ -281,7 +285,8 @@ straight win on search — 24 nodes against 38 here, and 1 932 against 4 920 on
 (679 MB against 93.7 MB, and 1 485.3 s against 626.7 s to
 check). The reason is entirely the open-root case split of the previous section: `connected` leaves the root existentially quantified, hitori's
 branching decides it last, so essentially every forcing in this model is made in
-the expensive regime and pays a line per candidate root.
+the expensive regime, which then paid a line per candidate root (it is now one
+`cases` line).
 
 The forcing is nevertheless **on by default**, because a propagator's default
 should be what behaves best with proofs off, and there it is unambiguously better.
@@ -557,8 +562,8 @@ subgraph row rule its edge out between them.
 | the selected edges already hold a cycle | the same as the second rule, which infers a 1 to be 0 | 1 line |
 
 Every one is a plain `rup` whose whole content is its reason, with no case split
-anywhere — unlike `Reachable`, whose cut-vertex forcing costs a line per
-candidate root while the root is open. There is no root here to be open.
+anywhere — unlike `Reachable`, whose cut-vertex forcing is a `cases` line over
+the candidate roots while the root is open. There is no root here to be open.
 
 Unit propagation replays the second rule by walking the cycle: the reason fixes
 the path's edges, the subgraph rows select their endpoints, `lev[·][0]` follows,

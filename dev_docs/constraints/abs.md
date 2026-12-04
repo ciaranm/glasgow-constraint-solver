@@ -40,11 +40,16 @@ at `61112ed0`. A figure from the first pass is labelled with its commit.
 `Abs(v1, v2)` says `v2 = |v1|`. It is one class, with one initialiser and one
 propagator, and the propagator is generalised arc consistent: bounds both ways,
 then the values of `v2` with no preimage and the values of `v1` whose absolute
-value `v2` has lost. Its bound and range proofs resolve the model's two
-half-reified rows by `pol`, because unit propagation can neither split on
-`v1`'s sign nor cross the negative branch's row, which is a sum rather than a
-difference. Its single-value removals are RUP: plain for `v1`'s, and after one
-lemma for `v2`'s. Its range removals against a constant `v2` are plain RUP.
+value `v2` has lost. Most of its proofs are one `cases` line, because unit
+propagation cannot split on `v1`'s sign by itself: the bounds on `v1`,
+`v2 ≥ 0` and `v2`'s single-value removals split on that sign, and the range
+removals on order atoms (rule 6 on the sign and an atom at the run's end,
+rule 8 on one of `v2`'s). Where a bound has to cross the negative branch's
+row, which is a sum rather than a difference, in the direction unit
+propagation does not make, that crossing is a `pol` resolution: in `v2`'s
+upper bound, and in the negative branch of each range removal. A bound whose
+reason already fixes `v1`'s sign, `v1`'s single-value removals, and its range
+removals against a constant `v2` are plain RUP.
 
 Three things to know before touching it.
 
@@ -55,9 +60,10 @@ Three things to know before touching it.
   at the same node counts, and 21% and 18% less time. Re-measured at
   `61112ed0`: 5.61–5.66 s → 4.43–4.46 s on 2013, and 0.215 → 0.177 s on 2016.
 - **A constant `v2` is the one operand the range proofs cannot name, and it
-  needs none.** A constant has no order atom, so rule 8's `pol` derivation does
-  not apply. But with the constant folded into the model's rows, each half is
-  a bound on `v1` alone, and a run on one side of zero is plain RUP (#1080).
+  needs none.** A constant has no order atom, so rule 8's `cases` derivation,
+  which splits on one of `v2`'s, does not apply. But with the constant folded
+  into the model's rows, each half is a bound on `v1` alone, and a run on one
+  side of zero is plain RUP (#1080).
   Before that, `v1`'s interior `[−c + 1, c − 1]` went a value at a time, at
   about 13 lines each. That took 3.1 s at `c = 10⁷`, and 260,030 lines at
   `c = 10⁴` (`f28fdef8`). Now it is 86 lines and under 0.2 ms at every `c` up
@@ -229,17 +235,21 @@ description first noted the constant-`v2` one. Both are #1101, and no
 
 ### Proof-time state
 
-- **No proof flags and no proof-only variables.** Every derivation resolves the
-  four model rows against order-literal definitions, which the names-and-IDs
-  tracker introduces on demand (`need_pol_item_defining_literal`). An external
-  tool finds the rows by label and the literals by name.
-- **At the root**, the initialiser emits its four bounds (rules 1–4) with their
-  `pol`s at `ProofLevel::Temporary` and the conclusions at the root.
+- **No proof flags and no proof-only variables.** Every `pol` resolves a
+  model row against order-literal definitions, and every `cases` line splits
+  on order atoms; the names-and-IDs tracker introduces both kinds of atom on
+  demand (`need_pol_item_defining_literal`, and the `cases` line itself). An
+  external tool finds the rows by label and the literals by name.
+- **At the root**, the initialiser emits its four bounds (rules 1–4) as
+  conclusions at the root: rules 1, 3 and 4 as one `cases` line each, and
+  rule 2 after its lemmas and `pol`s at `ProofLevel::Temporary`.
 - **Lazily**, each propagator inference emits its lemmas at `Temporary`.
   Nothing is cached and nothing outlives its inference.
-- **Constant `v1`**: the five bound helpers return at once, and the inference
-  is a plain RUP, because the relevant half is then unreified in `v1` and closes
-  by itself. The range helpers are never reached with a constant operand.
+- **Constant `v1`**: rule 2's helper returns at once, and the sign atom the
+  `cases` rules split on folds to a constant and is dropped, leaving a `cases`
+  line with an empty case list. Either way the inference closes by
+  propagation, because the relevant half is then unreified in `v1`. The range
+  helpers are never reached with a constant operand.
 - **Constant `v2`**: the preimage range removal (rule 8's second form) calls no
   helper and is a plain RUP. Its reason is a range literal on the constant,
   which is true by construction, so the logged line is an unconditional unit:
@@ -379,12 +389,12 @@ was not isolated: on one instance we explore 4% fewer nodes, and on the other
 3. **Proofs.** Per run, not per value, and the form is chosen by width: a run of
    two or more values takes a range rule, a single value a value rule. The
    **kind** of an operand still matters in two places, and neither makes a
-   proof per value. In the preimage loop, two variables take rule 8's `pol`
-   derivation, and a constant `v2` takes its plain RUP form, because the `pol`
-   names an order atom of `v2` and a constant has none. The image loop keeps
-   its range rule for two variables, and a constant operand sends it to the
-   value rule. That is at most one value there: a constant `v2` is one value,
-   and under a constant `v1` the bound rules have already fixed `v2`. At
+   proof per value. In the preimage loop, two variables take rule 8's `cases`
+   derivation, and a constant `v2` takes its plain RUP form, because the `cases`
+   line splits on an order atom of `v2` and a constant has none. The image loop
+   keeps its range rule for two variables, and a constant operand sends it to
+   the value rule. That is at most one value there: a constant `v2` is one
+   value, and under a constant `v1` the bound rules have already fixed `v2`. At
    `f28fdef8` a constant operand took the value rule for every value, the
    shape #924 fixed in `Element` and #931 fixed for
    views here: 13 lines per removed value, so 260,030 lines at `c = 10⁴`,
@@ -429,21 +439,24 @@ either operand one of rules 6–9. Rules 1 and 5 share a shape, and are told
 apart by the bound: rule 1's is always 0, rule 5's always at least 1.
 
 **What licenses them.** The thesis gives the encoding (Encoding Procedure 3.3)
-and no justification procedure, so every derivation here is **ours**. Rules
-1–6, and rule 8 over two variables, share one shape. It is a `pol` that adds a
-model row to the defining items of the order atoms whose arithmetic it uses,
-and saturates. The operands' bit sums cancel, and what is left is a clause over
-order atoms, conditioned on `v1`'s sign; then the conclusion is RUP. Rules 7
-and 9 are RUP, rule 7 after one lemma, because a single value pins every bit.
-So is rule 8 against a constant `v2`, whose rows are then bounds on `v1` alone
-(Theorem 2.7 via Lemma 3.2). Two reasons keep the others off RUP. For the bound
-rules, `abs.cc` says that RUP cannot case-split on `v1 ≥ 0 ∨ v1 < 0`. For the
-range rule 6, `large-domains.md` records why the two-lemma RUP shape of
-**Theorem 2.9** fails. The non-negative row is a difference and would take it.
-The negative row is a sum, whose negation gives two lower bounds rather than a
-lower and an upper, and on `abs_test`'s own `v1 ∈ [−6, 8]`, `v2 ∈ [0, 15]`,
-nothing propagates (Proposition 2.1). `pol` does not care, and is used on both
-branches so that there is one shape.
+and no justification procedure, so every derivation here is **ours**. Unit
+propagation cannot split on `v1 ≥ 0 ∨ v1 < 0` by itself, so rules 1, 3, 4 and
+7 are one [`cases`](../veripb-facts.md#the-cases-rule) line on `[v1 ≥ 0]`.
+Rule 6 is a `cases` line on `[v1 ≥ 0]` and an order atom at the run's end,
+and rule 8 over two variables one on an order atom of `v2`, because its run
+already fixes the sign. Inside a branch, carrying a bound across a half is
+**Theorem 2.9**, and `large-domains.md` records which crossings unit
+propagation makes: those over the non-negative branch's difference rows
+(`B = 0`), and over `v2 ≥ −v1` read as `v2 − ~v1 ≥ 1` (`B = 1`). The other
+negative half, `v2 ≤ −v1`, is `B = −1`, and on `abs_test`'s own
+`v1 ∈ [−6, 8]`, `v2 ∈ [0, 15]`, nothing propagates (Proposition 2.1). That
+crossing is a `pol` that adds the row to the defining items of the two order
+atoms and saturates, so the operands' bit sums cancel and a clause over order
+atoms is left: one in rule 6, and one in rule 8 for a run below zero. Rule 2
+needs that crossing too, and keeps one `pol` per sign, then RUP. Rules 5 and 9
+are plain RUP: rule 5's reason fixes `v1`'s sign, and rule 9's single value
+pins every bit of `v1`. So is rule 8 against a constant `v2`, whose rows are
+then bounds on `v1` alone (Theorem 2.7 via Lemma 3.2).
 
 **Justifications do not read `state`.** Every helper takes the reason, the
 operands and the captured row numbers, and the bounds it needs are passed in
@@ -467,15 +480,18 @@ it as the reason to sabotage whole justifications rather than lines.
 - **Strength** — `partial`: part of `bounds(Z)` on `v2`.
 - **Algorithm** — `O(1)`.
 - **Why it is true** — an absolute value is never negative.
-- **Proof technique** — `pol` then `RUP`, ours: the `posle` row (`v2 ≥ v1` under
-  `v1 ≥ 0`) plus the definitions of `v1 ≥ 0` and `v2 < 0`, saturated. With `v1`
-  a constant, plain `RUP`.
+- **Proof technique** — `cases`, ours: one line on `[v1 ≥ 0]`. Each branch is
+  a contradiction between sign bits alone: under `v1 ≥ 0`, `v2 − v1 ≥ 0` with
+  `v2`'s sign bit set; under `v1 < 0`, `v2 + v1 ≥ 0` with both set. With `v1`
+  a constant the sign atom folds away, and the empty split closes by RUP
+  against the one unreified half. (Before PR #421, a `pol` of the `posle` row
+  and the definitions of `v1 ≥ 0` and `v2 < 0`, then RUP.)
 - **Reason** — none.
 - **Assertion** — `v2 ≥ 0`.
 - **Hint** — `hints::Abs`: `originator` (`ConstraintID`).
-- **Offline reconstructibility** — `hinted`: the derivation cites this
-  constraint's `posle` row, which the hint's constraint id and the label find.
-- **Proof size** — one `pol`, one RUP.
+- **Offline reconstructibility** — `hinted`: the split is on the sign of this
+  constraint's `v1`, which the hint's constraint id finds.
+- **Proof size** — one `cases` line.
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.`
 
@@ -512,14 +528,18 @@ it as the reason to sabotage whole justifications rather than lines.
 - **Strength** — `partial`: part of `bounds(Z)` on `v1`.
 - **Algorithm** — `O(1)`.
 - **Why it is true** — `v1 ≤ |v1| = v2`.
-- **Proof technique** — `RUP sequence` and `pol`, ours: a lemma for `v2 ≤ ub`
-  under the reason, then `posle` with it and the definition of `v1 > ub`, then
-  that definition against the one for `v1 < 0`, then RUP.
+- **Proof technique** — `cases`, ours: one line on `[v1 ≥ 0]`. Under
+  `v1 ≥ 0`, `v1 = v2`, and carrying `v2 ≤ ub` across that difference row is
+  Theorem 2.9 (`B = 0`); under `v1 < 0`, `v1` is below `ub(v2) ≥ 0` anyway.
+  For a negative constant `v2`, which only the propagator sees, each branch is
+  instead a bound on `v1` against its own sign (Theorem 2.7). Plain RUP is not
+  enough there, because the negated conclusion fixes no sign. (Before PR #421,
+  a lemma for `v2 ≤ ub`, two `pol`s and a RUP.)
 - **Reason** — `{v2 ≤ ub}`; none at the root.
 - **Assertion** — `v1 ≤ ub(v2) ∨ ¬reason`.
 - **Hint** — `hints::Abs`.
 - **Offline reconstructibility** — `hinted`.
-- **Proof size** — one lemma, two `pol`s, one RUP.
+- **Proof size** — one `cases` line.
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.`
 
@@ -533,8 +553,9 @@ it as the reason to sabotage whole justifications rather than lines.
 - **Strength** — `partial`, as rule 3.
 - **Algorithm** — `O(1)`.
 - **Why it is true** — `−v1 ≤ |v1| = v2`.
-- **Proof technique** — as rule 3, mirrored through `negle` and the definition of
-  `v1 ≥ 0`.
+- **Proof technique** — as rule 3, mirrored: under `v1 < 0` the bound crosses
+  `v2 ≥ −v1`, read as `v2 − ~v1 ≥ 1` (`B = 1`), and under `v1 ≥ 0` it holds
+  anyway.
 - **Reason** — `{v2 ≤ ub}`; none at the root.
 - **Assertion** — `v1 ≥ −ub(v2) ∨ ¬reason`.
 - **Hint** — `hints::Abs`.
@@ -554,14 +575,15 @@ it as the reason to sabotage whole justifications rather than lines.
 - **Algorithm** — `O(1)`.
 - **Why it is true** — on one side of zero, `|v1|` is at least the magnitude of
   the bound nearer zero.
-- **Proof technique** — `RUP sequence` and `pol`, ours: a lemma for `v1`'s bound
-  under the reason, then `posle` (or `negle`) with it and the definition of
-  `v2 < bound`, then RUP. The other sign branch is closed by the reason.
+- **Proof technique** — `RUP`, ours. The reason fixes `v1`'s sign, which
+  activates one half, and carrying the bound across it is Theorem 2.9: `B = 0`
+  over `v2 − v1`, and `B = 1` over `v2 + v1 ≥ 0` read as `v2 − ~v1 ≥ 1`.
+  (Before PR #421, a lemma for `v1`'s bound, a `pol` and a RUP.)
 - **Reason** — `{v1 ≥ lb}` or `{v1 ≤ ub}`.
 - **Assertion** — `v2 ≥ bound ∨ ¬reason`.
 - **Hint** — `hints::Abs`.
 - **Offline reconstructibility** — `hinted`.
-- **Proof size** — one lemma, one `pol`, one RUP.
+- **Proof size** — one RUP.
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.`
 
@@ -613,27 +635,27 @@ it as the reason to sabotage whole justifications rather than lines.
 - **Strength** — `partial`; see rule 6.
 - **Algorithm** — one `in_domain` per value of the run.
 - **Why it is true** — as rule 6.
-- **Proof technique** — `RUP sequence`, ours: one lemma under the reason,
-  `v1 < 0 ∨ v1 = w ∨ v2 ≠ w`, then RUP. From `v2 = w` the lemma and the
-  reason's `v1 ≠ w` give `v1 < 0`, which activates the negative row, and that
-  pins `v1` to `−w` against the reason's `v1 ≠ −w`. A single value pins every
-  bit of `v2`, and through the active row every bit of `v1`, so RUP works here
-  where a range needs rule 6's `pol`s. **At `f28fdef8` there was a second
+- **Proof technique** — `cases`, ours: one line on `[v1 ≥ 0]`. `v2 = w` pins
+  every bit of `v2`, and through whichever half the branch makes active, every
+  bit of `v1`, at `w` or `−w`, against the reason. So each branch closes by
+  unit propagation, where a range needs rule 6's `pol`. (Before PR #421, one
+  RUP lemma under the reason, `v1 < 0 ∨ v1 = w ∨ v2 ≠ w`, standing in for the
+  split, then RUP.) **At `f28fdef8` there was a second
   lemma**, `v1 ≥ 0 ∨ v1 ≠ −w ∨ v2 ≠ w`, which the reason implied, and whose
   comment described a different line. The first pass showed it droppable at ten
   seeds of ten, and #1076 dropped it.
 - **Reason** — `{v1 ≠ w, v1 ≠ −w}`.
 - **Assertion** — `v2 ≠ w ∨ ¬reason`.
 - **Hint** — `hints::Abs`.
-- **Offline reconstructibility** — `offline`: the lemma and the conclusion are
-  each a RUP, whichever rows they go through.
-- **Proof size** — two lines, the lemma and the conclusion; three at
+- **Offline reconstructibility** — `offline`: a fixed split on the sign of
+  `v1`, which the reason names, whichever rows the branches go through.
+- **Proof size** — one `cases` line; two lines before PR #421, and three at
   `f28fdef8`.
 - **Gaps** — `None.`
-- **Tightness** — shown by hand, not by a lane. Without the remaining lemma,
-  VeriPB rejects the proof at nine of seeds 1–10. That was measured at
-  `f28fdef8` with both lemmas dropped, and by #1076 with its one lemma dropped;
-  it was not re-run here.
+- **Tightness** — shown by hand, not by a lane. With the split emptied, the
+  line is rejected (PR #421). Before that, without the remaining lemma, VeriPB
+  rejected the proof at nine of seeds 1–10. That was measured at `f28fdef8`
+  with both lemmas dropped, and by #1076 with its one lemma dropped.
 
 ### Rule: preimage-range
 
@@ -679,7 +701,7 @@ it as the reason to sabotage whole justifications rather than lines.
   reason's literal is true and drops out, so the assertion is the unit
   `v1 ∉ [lo, hi]`. Checked on an `a` line at `AssertionLevel::Inferences`.
 - **Hint** — `hints::Abs`.
-- **Offline reconstructibility** — `hinted` for the `pol` form: the hint's
+- **Offline reconstructibility** — `hinted` for the variable form: the hint's
   constraint id finds the rows. `offline` for the constant form: it is one RUP
   against the database, so there is nothing to choose, as for rule 9.
 - **Proof size** — independent of width in both forms. The variable form is a
@@ -1014,12 +1036,13 @@ What is left:
 
 The encoding is Encoding Procedure 3.3 of McIlree's thesis, and `cake_pb_cp`'s.
 The thesis gives no justification procedure for `Abs`; the ones here are ours:
-one `pol` shape over the two half-reified rows for the bounds and ranges, and
-RUP for single values and for a constant `v2`'s ranges. Why the obvious alternative,
-Theorem 2.9's two-lemma RUP, does not work on the negative branch is in
-`large-domains.md`. Gecode has bounds and domain consistent `abs`
-propagators (`AbsBnd`, `AbsDom`) and picks by the propagation level, bounds by
-default. Whether any other certifying solver covers `abs` was not surveyed.
+a `cases` split on `v1`'s sign or on order atoms for most rules, a `pol`
+resolution only where a bound crosses `v2 ≤ −v1`, and plain RUP where the sign
+is already fixed and for a constant `v2`'s ranges. Why Theorem 2.9's two-lemma
+RUP does not cross that one half is in `large-domains.md`. Gecode has bounds and
+domain consistent `abs` propagators (`AbsBnd`, `AbsDom`) and picks by the
+propagation level, bounds by default. Whether any other certifying solver
+covers `abs` was not surveyed.
 
 ## Further reading
 

@@ -905,8 +905,11 @@ Facts true of every rule:
   - **Per pair:** two `pol` refutations of the time-axis before flags from the
     tight literals `pos ≥ t − len + 1` and `pos < t + 1`. These cancel to a
     clause because the literals are stated tightly. They are added to the pair's
-    `sepal1` clause and weakened with literal axioms up to the whole guard. That
-    gives the pair's resource-axis separation under the guard.
+    `sepal1` clause, which gives the pair's resource-axis separation under its
+    share of the guard. The network's goals are concluded by
+    [`cases`](../veripb-facts.md#the-cases-rule), so a clause carrying less of
+    the guard is just stronger. (It used to be weakened with literal axioms up
+    to the whole guard.)
   - **Then:** `ComparatorNetwork`, pinned-duration mode, with
     `assume_with_guarded_separations`. It sorts the set's resource positions
     and telescopes to "the window is at least as tall as its contents". Each
@@ -927,7 +930,7 @@ Facts true of every rule:
 - **Offline reconstructibility** — `search`: the reason gives the set, the
   axis, `t` and the window; the network is fixed by them.
 - **Proof size** — `O(|S|³)` lines per firing, at `Temporary`, plus two
-  pair-refutation `pol`s and a weakening per pair. That is logarithmic in the
+  pair-refutation `pol`s and the clause's `pol` per pair. That is logarithmic in the
   window, through the wire width. Not measured per firing here. (The design
   note's `1.4 KB·n³` is route A's flagged row, not this certificate.)
 - **Gaps** — `None.` Two were fixed since `7e1c4178`:
@@ -943,15 +946,21 @@ Facts true of every rule:
     axioms (`disjunctive_2d.cc:147-149`). The route A rows and the
     projection's rows use the same function. The `floor_row_bits` fixture
     pins it.
-- **Tightness** — Shown. `emit_nothing` (the control), `skip_refutation` and
-  `skip_guard_weakening` are each rejected on `sharp`. `skip_presence_guard` is
-  rejected on `sharp` with presences fixed to 1. `skip_resource_floor` and
+- **Tightness** — Shown. `emit_nothing` (the control) is rejected on `sharp`.
+  `skip_refutation` is rejected on `sharp_wide`, `sharp` widened on the time
+  axis to `x ∈ [7, 20]` at width 14: on `sharp`, whose positions are two bits
+  wide, unit propagation makes the skipped crossing itself once the network's
+  gaps are concluded by cases. `skip_presence_guard` is rejected on `sharp`
+  with every presence free and branched on first; over presences fixed to 1
+  by their domain, unit propagation falsifies the presence disjunct without
+  the guard. `skip_resource_floor` and
   `resource_skip_floor_escape_pins` are rejected on `sharp` with heights over
   `[h, h + 2]`.
   `skip_escape_pins` is rejected on a non-strict instance with two escapes in
   one firing; one escape, or a size whose bound forces a bit, passes and says
   nothing. All 23 registered lanes were re-run for this audit, and every one was
-  rejected.
+  rejected. `skip_guard_weakening` has since been deleted with the weakening it
+  corrupted, leaving 22.
 
 ### Rule: relaxation-push-lower
 
@@ -1236,8 +1245,10 @@ depends on the proof options.
   16 each. These enumerate against brute force and verify every proof.
   Fixtures added since `7e1c4178`: `floor_row_bits` (#1270), under the
   solver's own branching, and `size_is_position` (#1269).
-- **23 mutation lanes** (`disjunctive_2d_relaxation_mutation_*`), all rejected
-  when re-run for this audit, and again at `0a5b4ec6`. At `0a5b4ec6` the
+- **22 mutation lanes** (`disjunctive_2d_relaxation_mutation_*`). The 23 registered
+  then were all rejected when re-run for this audit, and again at
+  `0a5b4ec6`; `skip_guard_weakening` has since gone with the weakening it
+  corrupted. At `0a5b4ec6` the
   twelve `disjunctive_2d*` test lanes pass uncapped, each at one random
   seed, as do the three probe tests. `disjunctive_2d_presolver` covers the donors.
 - **Probes.**

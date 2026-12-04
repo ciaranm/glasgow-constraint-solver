@@ -123,9 +123,9 @@ auto ArrayMinMax::install_propagators(Propagators & propagators) -> void
             // A view operand is no different, for the same reason as the
             // single-support range path below: a registered view owns its range
             // literals over its own encoded variable, and that is also the
-            // representation the model states these rows in, so the two bound
-            // lemmas cross on the view's own encoding rather than having to reach
-            // the underlying one.
+            // representation the model states these rows in, so the bound atoms
+            // the `cases` line splits on cross on the view's own encoding rather
+            // than having to reach the underlying one.
             //
             // When result shares a variable with an entry through a view (say
             // result is z and an entry is z - 1), removing a value from result
@@ -279,8 +279,8 @@ auto ArrayMinMax::install_propagators(Propagators & propagators) -> void
                 // It walks result_set, the domain the reason's extra literals were built
                 // from, not result's live domain: the tracker runs a justification after
                 // its inference, and when support_1 shares a variable with result through
-                // a view, that inference has already removed values from result, whose
-                // lemmas the bridge below still needs. A value an earlier interval's
+                // a view, that inference has already removed values from result, which
+                // the `cases` lines below still split on. A value an earlier interval's
                 // removal took out of result is harmless here, since its var != val
                 // literal is still in the reason.
                 //
@@ -370,7 +370,7 @@ auto ArrayMinMax::install_propagators(Propagators & propagators) -> void
                             // before this inference, but the tracker runs it after:
                             // when var_i shares a variable with result through a
                             // view, removing v from var_i has already removed a
-                            // value from result, and that value's lemmas are needed.
+                            // value from result, and that value's `cases` line is needed.
                             // So copy the domain first. Only the justification reads
                             // the copy, so it is taken only when one will run, and
                             // it costs one step per interval of result, less than

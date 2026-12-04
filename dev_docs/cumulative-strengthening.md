@@ -290,9 +290,10 @@ step, and the `pbc` above) are the same line.
 Every step above is sound whatever it is fed, so a wrong margin or a missing
 weakening lands on a line that is true and simply weaker than intended, and the
 row's closing `ia` step is what rejects it. A raise claimed too high is caught
-earlier, by the subproof itself: the `RaiseTooFast` mutation claims the
+earlier, by the raise's own `cases` line: the `RaiseTooFast` mutation claims the
 coefficient at `kappa + 1`, and with the task on and every other task off the
-negated claim still holds, so the closing RUP is rejected.
+claim reads `kappa + 1 <= kappa`, so that branch fails and the line is
+rejected.
 
 What no proof can catch is the *set*. If a task that does not conflict with
 everything is raised anyway, the derivation runs honestly and the row it lands on
@@ -300,9 +301,11 @@ is simply not implied by the donor. `RaiseUnentitled` covers it, on the control
 fixture where the tallest task misses the pairwise test by exactly one. There
 `recover_am1_from_row` would refuse a pair that fits, so the mutation reports a
 demand large enough to overshoot by one, which keeps every step legal. VeriPB
-then rejects at the row's closing `ia` step: every step before that is sound and
-lands on a true but weaker line, and what fails is the claim that it implies a
-row which is false — not anything about the derivation. `recover_am1_from_row`
+then rejects at the raise's `cases` line: the at-most-one comes out weaker than
+the raise needs, so the branch where the task runs does not close, because the
+row the raise claims is false. (When the raise was a `pol` and an `ia`, every
+step before the row's closing `ia` was sound and landed on a true but weaker
+line, and the failure was there.) `recover_am1_from_row`
 refuses a set that does not overshoot the capacity outright for the same reason:
 [it cannot be caught later](../gcs/innards/proofs/am1_from_row.hh).
 

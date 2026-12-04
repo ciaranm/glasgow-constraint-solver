@@ -585,10 +585,9 @@ for the live targets of `(q, v)`. From `canonical_run.cc`:
 
 - the per-layer at-most-one writes, for every pair of non-constant states at
   layer `i`, one pair line plus one exclusion line per edge choice into the
-  lower-numbered state of the pair (`:310-337`). That is `M_i(M_i − 1)/2` pair
+  lower-numbered state of the pair (`:310-336`). That is `M_i(M_i − 1)/2` pair
   lines and up to `(M_i − 1) · Σ_q e_q` exclusion lines, then from
-  `recover_am1_from_pairs` `M_i` lines for `M_i ≥ 3` (one for `M_i = 2`),
-  whose `pol` steps cite `O(M_i²)` lines in all;
+  `recover_am1_from_pairs` one `cases` line over the `M_i` flags;
 - the at-least-one takes `L_{i−1}` step lines of `L_i + 1` terms each, then
   the at-least-one itself (`:299-308`);
 - the lemmas that the state flags' run is co-reachable and the rows over `c`
@@ -1087,18 +1086,18 @@ row and the exactly-one.
     two directions. The cascade order matters and is commented in the code:
     `decrement_outdeg` writes a node's line before recursing to its parents
     (`regular.cc:239-246`, `7abd37d5`).
-  - *`PerCall`:* `RUP sequence`, the thesis's procedures. For a state
-    unreachable at the first pass, per-predecessor lines
-    one `cases` line, `¬s[i+1][q']` by cases on the previous layer's live
-    states (`log_dead_state`; before PR #421, `x_i ≠ v ∨ ¬s[i][q] ∨
+  - *`PerCall`:* `RUP sequence` with `cases`, the thesis's procedures. For a
+    state unreachable at the first pass, one `cases` line, `¬s[i+1][q']` by
+    cases on the previous layer's live states (`log_dead_state`,
+    `regular_legacy.cc:191-200`; before PR #421, `x_i ≠ v ∨ ¬s[i][q] ∨
     ¬s[i+1][q']` for each value, then `¬s[i][q] ∨ ¬s[i+1][q']` per state,
     then the unit);
     in the first call's backward pass, `x_i ≠ v ∨ ¬s[i][q]` per edge with no
-    live target and `¬s[i][q]` per state left unsupported (`:191-195`,
-    `:203-204`); per node killed by its out-degree, one `x_{i−1} ≠ v ∨
+    live target and `¬s[i][q]` per state left unsupported (`:264`, `:274`);
+    per node killed by its out-degree, one `x_{i−1} ≠ v ∨
     ¬s[i−1][l]` per incoming edge whose source keeps no other edge on that
-    value (JSP 5.3, "dec outdeg inner", `:235-240`), then `¬s[i][k]` ("dec
-    outdeg", `:245-246`); per node killed by its in-degree the same one
+    value (JSP 5.3, "dec outdeg inner", `:307-309`), then `¬s[i][k]` ("dec
+    outdeg", `:316`); per node killed by its in-degree the same one
     `cases` line (JSP 5.4; before PR #421 the three-step pattern again). All under the
     short-reason flag `f`, at `Current`; then the closing RUP (JP 5.1). The
     edge removals the main loop makes for a value that has left a domain write

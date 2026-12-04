@@ -141,7 +141,7 @@ auto AllEqual::install_propagators(Propagators & propagators) -> void
                 // as a witness for the whole of it, by construction. Ranges already
                 // accounted for are struck off as we go, so each is removed once
                 // rather than once per variable that happens to witness it --- which
-                // matters, since every emission carries two lemmas.
+                // matters, since every emission writes a `cases` line.
                 //
                 // The union over j of (D_i minus D_j) is D_i minus the intersection
                 // of the others, and that is D_i minus `common`, so the removal set

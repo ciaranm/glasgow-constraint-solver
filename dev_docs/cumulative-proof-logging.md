@@ -2522,14 +2522,16 @@ walk below never has to know which tasks are running.
 | `e_{i,j} <-> (~cb_{i,t} \/ sb_{i,j})` | two `red` | `m(m-1)` | `t` |
 | `e_{i,j} /\ sb_{j,k} -> e_{i,k}` | one `rup`, on transitivity | `m(m-1)(m-2)` | `t` |
 | `N_k`, `W_{j,k}` | two `red` each | `O(m^2)` | `t` |
-| the scan `A_k` | `rup` per step, resolved by `pol` | `O(m^2)` | `t` |
+| the scan `A_k` | one `cases` per step | `m` | `t` |
 | `W_j -> C_t` | `rup` per pair, then one `pol` on `C^start_j` | `O(m^2)` | `t` |
 
 `W_{j,k}` says "`j` has started by `t` and is the latest to have done so among
 the first `k+1` candidates"; `N_k` says none of the first `k+1` has started.
 `A_k : \/_{j<=k} W_{j,k} \/ N_k` is carried up the scan one candidate at a
-time, each step one `rup` per live `W` plus one for `N`, resolved together by a
-single `pol`. The finish is then one `cases` line over `A_{m-1}`'s literals,
+time. `A_0` is a `rup`, and each later step is one `cases` line over `A_k`'s
+literals, each branch closing by unit propagation. (Each step used to be one
+`rup` per live `W` plus one for `N`, resolved together by a single `pol`.) The
+finish is then one `cases` line over `A_{m-1}`'s literals,
 with the per-case clauses as its lemmas, and the target row comes out from
 behind the fully reified `F_t` the cases were routed through --- the issue's
 guard-relativized rendering of a case split whose target is a row rather than

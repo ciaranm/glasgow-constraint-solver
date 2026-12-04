@@ -233,8 +233,8 @@ auto gcs::innards::enforce_equality(ProofLogger * const logger, const auto & v1,
             for (auto [lo, hi] : pruned_set.each_interval_minus(other_set)) {
                 // ExplicitReason holds an immutable snapshot (the base reason plus
                 // the excluded interval), so the justification — which materialises
-                // it once per bridge lemma plus once for the conclusion — gets a
-                // fresh copy each time rather than an accumulating element.
+                // it for each line it writes — gets a fresh copy each time rather
+                // than an accumulating element.
                 ReasonLiterals not_in_range_reason = reason;
                 not_in_range_reason.emplace_back(not_in_range(IntegerVariableID{other}, lo, hi));
                 // Plain equality pruned = other, so other's side of the split is

@@ -442,9 +442,9 @@ auto ReachableBase::install_propagators(Propagators & propagators) -> void
             // candidate root able to reach every selected node. With the root
             // already decided that is one RUP: unit propagation starts at the root,
             // walks what is left, and arrives at a selected node it cannot reach.
-            // With the root still open the same argument has to be made once per
-            // candidate, since unit propagation cannot case-split over which node
-            // the root is; the closing step then has no root left to use.
+            // With the root still open the same argument is made once per candidate,
+            // as one `cases` line over the candidates' equality atoms, since unit
+            // propagation cannot case-split over which node the root is.
             auto force_in = [&](const IntegerVariableCondition & goal, size_t hyp_node, size_t hyp_edge) {
                 hypothetical_node = hyp_node;
                 hypothetical_edge = hyp_edge;
