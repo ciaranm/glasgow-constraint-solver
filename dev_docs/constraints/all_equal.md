@@ -665,7 +665,7 @@ literal in the clause names.
   conformity](#cake-conformity).
 - **MiniZinc:** `all_equal/basic.mzn`, three variables over `1..3`, compared
   against the reference solver; and since #1180 `all_equal/search_holes.mzn`
-  (lane `minizinc-allequal-search-holes`, `minizinc/CMakeLists.txt:497`, with
+  (lane `minizinc-allequal-search-holes`, `minizinc/tests/all_equal/CMakeLists.txt:5–6`, with
   `--fzn-count 1 glasgow_all_equal_int` and `--reference-std`), which is this
   document's `mzn/small3.mzn`: 8 solutions, where the bug gave 9.
 - **XCSP3:** `all_equal.xml`, three variables over `0..2`.

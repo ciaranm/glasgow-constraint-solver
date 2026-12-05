@@ -170,7 +170,7 @@ initial lower bound is negative, or a capacity is negative.
 | reified forms | `decompose`[^reif] | n/a | — | — | |
 | `<limits>` of variables, `<conditions>` | n/a | `unsupported`[^xuns] | — | — | |
 
-[^mznload]: `minizinc/mznlib/fzn_bin_packing_load.mzn:12–16` redefines the
+[^mznload]: `minizinc/mznlib/fzn_bin_packing_load.mzn:21–31` redefines the
     standard `fzn_bin_packing_load` as `glasgow_bin_packing_load(load, bin, w,
     min(index_set(load)))`, and `fzn_glasgow.cc:936–943` posts `BinPacking`
     over the views `bin[i] − offset` (`zero_based`, `fzn_glasgow.cc:321–328`),
@@ -185,7 +185,7 @@ initial lower bound is negative, or a capacity is negative.
     variable only tighten its domain and keep its holes (`minizinc.md`,
     "Declare a domain a propagator checks"). Tests: `bin_packing/load.mzn`,
     and `domains.mzn` and `opt.mzn` for #1347.
-[^mzncapa]: `fzn_bin_packing_capa.mzn:23–27` passes `min(index_set(c))` as the
+[^mzncapa]: `fzn_bin_packing_capa.mzn:32–41` passes `min(index_set(c))` as the
     offset, and `fzn_bin_packing.mzn:11–19` builds a capacity array over
     `lb_array(bin)..ub_array(bin)` with that lower bound as the offset;
     `fzn_glasgow.cc:928–935` posts the capacity form. As for the load form,
