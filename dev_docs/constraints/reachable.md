@@ -103,7 +103,7 @@ which is what `fzn_connected`'s `let { var index_set(ns): r }` does too
   #1305.
 - **`ns` and `es` must lie in `0..1`**, else `prepare()` throws
   (`reachable.cc:116–121`); one `es` per edge, and every endpoint a node
-  (`102–108`). The `.scp` reader and `fzn-glasgow` refuse a negative endpoint
+  (`105–111`). The `.scp` reader and `fzn-glasgow` refuse a negative endpoint
   themselves (`scp_reader.cc:724–725`, `fzn_glasgow.cc:189–190`).
 - **No edges, one node, self loops, parallel edges** are all accepted and mean
   what they say. A self loop never helps reach anything; two parallel edges each
@@ -244,7 +244,7 @@ forms abort.
   counting rows; this document owns everything the child does.
 - **Shares code:** none. `Reachable`, `Subgraph` and `Dag` each carry their own
   copy of the two subgraph rows per edge (`sgf<e>`, `sgt<e>`) and of the two
-  subgraph rules (here `reachable.cc:143–148`, `226–240`; `subgraph.cc:90–93`,
+  subgraph rules (here `reachable.cc:143–148`, `229–243`; `subgraph.cc:90–93`,
   `118–131`; `dag.cc`), and each family's document records its own copy;
   [`subgraph.md`](subgraph.md) and [`dag.md`](dag.md) own theirs. `Dag` also
   writes the unfolding idea with the root taken out, as its own code. The
@@ -506,8 +506,8 @@ is cut to the node numbers before any of this runs.
 
 1. **The propagation side.** `state.for_each_value_immutable(root, …)` once
    for rule 3, once per search in rule 5, once for rule 6's candidate list and
-   once for the forcing's (`reachable.cc:250`, `361`, `376`, `429`), plus `in_domain(root, σ)` for every
-   node `σ` in the open-root forcing (`489`). All are bounded by the number of
+   once for the forcing's (`reachable.cc:250`, `364`, `379`, `432`), plus `in_domain(root, σ)` for every
+   node `σ` in the open-root forcing (`492`). All are bounded by the number of
    nodes, since the root's domain is inside `0..n−1`. Every other loop is over
    nodes, arcs or edges. The cost that matters is graph-shaped, not
    width-shaped; see [CPU performance](#cpu-performance).
@@ -519,7 +519,7 @@ is cut to the node numbers before any of this runs.
    (`ExplicitReason{lits}`), with proofs off too: `O(n + |A|)` for rules 5
    and 6 per search, and for a forcing `O(n + |A|)` **per piece** holding a
    candidate, since each search allocates `seen(n)` and each border scan walks
-   all `n` nodes whatever the piece's size (`reachable.cc:291`, `316–317`), plus
+   all `n` nodes whatever the piece's size (`reachable.cc:291`, `319–320`), plus
    an `O(n)` loop over the root's values. So a bridge costs `O(n + |A|)` (at
    most two pieces), a cut vertex `O(p · (n + |A|))` with `p ≤ min(deg v,
    |candidates|)`, and a directed forcing `O(|candidates| · (n + |A|))`, one
@@ -1112,8 +1112,9 @@ time move apart here; see [Proof performance](#proof-performance).
   solutions (`tmp/fd-graph/reachable/tests/`).
 - **`scp_reader_test`**: `reachable` and `dreachable` enumerate correctly from
   `.scp`, and a model with both survives write, read, write unchanged.
-- **MiniZinc** (`minizinc/CMakeLists.txt:186–200`): `reachabletest` (nodes
-  indexed from 2), `connectedtest`, `dreachabletest`, `dconnectedtest`, each
+- **MiniZinc** (`minizinc/tests/reachable/CMakeLists.txt:5–11`): `minizinc-reachable`
+  (nodes indexed from 2), `minizinc-connected`, `minizinc-dreachable`,
+  `minizinc-dconnected`, each
   enumerated against the default solver with proofs, with `--fzn-pattern
   glasgow_reachable` or `glasgow_dreachable` so a lane cannot pass on the
   stdlib decomposition.

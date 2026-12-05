@@ -496,7 +496,7 @@ family.
   `decreasing.mzn` before #1178 renamed them; the ctest names are unchanged),
   compared against the reference solver. Since #1178 the two descending lanes
   carry `--fzn-count 1` guards on `glasgow_increasing_int` and
-  `glasgow_strictly_increasing_int` (`minizinc/CMakeLists.txt:345`, `:596`),
+  `glasgow_strictly_increasing_int` (`minizinc/tests/increasing/CMakeLists.txt:15`, `:35–36`),
   so they fail if the family stops being reached. #1178 added
   `minizinc-decreasing-shapes` (int, enum, expression, mixed-literal,
   negatively indexed 2-D, strict and bool arrays, guarded at 5, 2 and 1 posts
@@ -505,7 +505,7 @@ family.
   and 1 under `<->` and `->`), `minizinc-decreasing-empty-halfnot`, and
   `minizinc-decreasing-empty-not` and `minizinc-strictlydecreasing-empty-not`
   (`--unsatisfiable`, settled while flattening, so no proof;
-  `minizinc/CMakeLists.txt:345–364`).
+  `minizinc/tests/increasing/CMakeLists.txt:17–31`).
 - **XCSP3:** `ordered_strict.xml`. (`ordered_lengths.xml` exercises the linear
   decomposition, not this family.)
 - **Audit lane:** the `IncreasingChain` row; see [Interval

@@ -895,7 +895,7 @@ The shapes behind the gaps, from the probe's examples:
   test says ("Not the GAC check; see Tree"). Seeded (`--seed=N`).
 - **`scp_reader_test`**: a `path` and a `dpath` enumeration, and the five-class
   graph round trip.
-- **MiniZinc** (`minizinc/CMakeLists.txt:219–228`): `minizinc-path` and
+- **MiniZinc** (`minizinc/tests/path/CMakeLists.txt:6–10`): `minizinc-path` and
   `minizinc-dpath` (the `enum` spelling over nodes `2..5`, all solutions,
   proofs on, with a `--fzn-pattern` guard that the builtin was reached), and
   `minizinc-bounded-dpath` (the `int` spelling, optimisation).
