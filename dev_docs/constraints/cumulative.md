@@ -191,7 +191,11 @@ optional form, `presences[i] = 1`). The constraint holds iff, at every integer
 - **Sign.** A negative constant length, height or capacity throws
   `InvalidProblemDefinitionException` at construction. A variable one whose
   initial lower bound is negative throws in `prepare()`. Starts may be
-  negative.
+  negative. MiniZinc's standard library instead constrains the capacity to be
+  non-negative whenever there is a task, so since #1006 `fzn_cumulative.mzn`
+  and `fzn_cumulative_opt.mzn` hand over a capacity declared from 0, and post
+  nothing for an empty task list, which leaves the capacity alone; its
+  wrapper already asserts non-negative lengths and heights.
 - **Degenerate cases.** A task whose length or height can only be zero, or
   which is constantly absent, never loads the resource and is dropped
   (`_active_tasks`). If none is left, `prepare()` returns false and nothing is

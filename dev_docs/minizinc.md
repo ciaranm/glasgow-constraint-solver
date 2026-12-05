@@ -160,16 +160,19 @@ The general recipe (see `gcs/constraints/lex/lex.cc` and the
    `array[int] of set of int`. Add a new `ExtractedData` member to
    store the parsed values and a matching `arg_as_*` helper.
 
-4. **Add small test instances** in `minizinc/tests/<name>.mzn`. Each
+4. **Add small test instances** in `minizinc/tests/<global>/`, the
+   directory for the global or family (make one if it is new). Each
    should call the user-facing predicate (`lex_less`, not
    `fzn_lex_less_int`), `solve satisfy;`, and emit either an
    `ENUMSOL:`-prefixed enumeration line or an `OPTSOL:`-prefixed
    optimisation line. Keep the solution count small — see *Testing*
    below.
 
-5. **Add `add_test` lines** in `minizinc/CMakeLists.txt`, one per
-   `.mzn` test, all set to `SKIP_RETURN_CODE 66` (which means
-   "MiniZinc isn't installed, skip").
+5. **Register each test** in that directory's `CMakeLists.txt` with
+   `gcs_minizinc_test(<ctest name> <model> <enumeration> <doproofs> ...)`,
+   defined in `minizinc/CMakeLists.txt`, which also sets
+   `SKIP_RETURN_CODE 66` ("MiniZinc isn't installed, skip"). A new
+   directory needs an `add_subdirectory` line there too.
 
 ### Pass the index set of an array whose values are indices
 
@@ -195,8 +198,10 @@ four-argument `subgraph` hold with no nodes, so theirs is
 on a direct `fzn_` call it leaves out the edges, whose endpoints are not nodes,
 as the standard library's own `fzn_dag` and `fzn_subgraph` read them.
 The rooted ones --- `reachable`, `tree`, `path` and their directed forms ---
-need a selected root, so they are false with no nodes: a `then true` copied into
-them turns the empty graph into a wrong solution (#1305).
+need a selected root, so they are false with no nodes, and both spellings of
+each say `then false` (#1305): the builtins refuse an empty node set, and a
+`then true` copied from `dag` would turn the empty graph into a wrong
+solution.
 
 ### Never shift a `var` array inside a comprehension
 
@@ -223,6 +228,34 @@ back, and the constraint now gets views on every MiniZinc model, so it needs
 
 Shifting *parameters* in a comprehension costs nothing; this is only about arrays
 of `var`.
+
+### Declare a domain a propagator checks; do not constrain it
+
+Several propagators refuse, in `prepare()`, a variable whose declared domain
+reaches somewhere the constraint's meaning rules out: `Cumulative` a capacity
+below 0, `Knapsack` an item or total below 0, `BinPacking` an item outside the
+bins or a load below 0. The standard library's decompositions *constrain*
+those values away instead, so a model that declares them wider is legal, and
+the redefinition has to narrow the domain before the builtin sees it.
+
+A bare `b >= 0` is not enough. When the argument is an expression such as
+`c - 1`, MiniZinc applies the bound to `c` and leaves the variable it
+introduces for `c - 1` declared below 0; and when the variable has no upper
+bound at all, FlatZinc has no half-open domain to write, so the bound comes
+out as a separate `int_le` and the variable is declared unbounded. Declare a
+copy with the domain instead, `let { var 0..u: y = b } in y`. For a plain
+variable MiniZinc aliases `y` to it, which only tightens its domain and keeps
+its holes (so this is not the comprehension shift above); for an expression,
+the introduced variable gets the declared domain. Give `u` a finite value
+whenever one is exact --- a knapsack total or a bin load is at most the sum of
+what can go into it --- since `0..infinity` is the half-open case again.
+`fzn_cumulative.mzn`, `fzn_cumulative_opt.mzn`, `fzn_knapsack.mzn`,
+`fzn_bin_packing_capa.mzn` and `fzn_bin_packing_load.mzn` do this (#1337,
+#1347).
+
+A mutation that passes the original argument rather than the copy survives,
+because the alias has already narrowed the original; break the declared
+domain to test this.
 
 ### A reified call has to reach a reified decomposition
 
@@ -350,8 +383,15 @@ More leading flags, all taken *before* the positional arguments:
   *Which reference to trust* below.
 - `--skip-default-reference` drops the comparison against the default
   solver's own globals, for a shape they are known to get wrong. It
-  needs `--reference-std`, so that some reference is always left, and
-  the lane's comment should say what goes wrong.
+  needs `--reference-std` or `--expected`, so that some reference is
+  always left, and the lane's comment should say what goes wrong.
+- `--expected` diffs against `<model>.expected` beside the model: the
+  solutions in the harness's canonical order (the `ENUMSOL` lines
+  sorted, or the last `OPTSOL` line, plus `=====UNSATISFIABLE=====` if
+  reported). It is for a shape that every solver's reading gets wrong,
+  or refuses on some MiniZinc version, so that only a checked-in answer
+  can pin it. Take the file from a reference that is right on some
+  version where one is, and say which in the lane's comment.
 - `--unsatisfiable` says the model has no solutions, so every run must
   report `=====UNSATISFIABLE=====`. Without it the Glasgow run must find
   at least one solution, which is the guard against a lane quietly
@@ -411,6 +451,24 @@ MiniZinc 2.9.7:
 | `symmetric_all_different`, empty array | `UNSATISFIABLE` (wrong) | right |
 | `inverse` or `symmetric_all_different` over an index set with negative values | `Int::channel: Number out of limits` | right |
 | `inverse` on arrays of different lengths | `Int::channel: Sizes of argument arrays mismatch` | right |
+| `circuit`, `diffn`, `bin_packing` or `bin_packing_capa` over no items | `UNSATISFIABLE` or an error (wrong) | right |
+| `global_cardinality_low_up(_closed)` with a negative lower bound | too few solutions, or `UNSATISFIABLE` (wrong) | right |
+| `all_different` over `var bool`, MiniZinc 2.10 and later | `Type error: integer literal expected` | right |
+| `table` over no variables, with rows | right on 2.9.7, `UNSATISFIABLE` (wrong) from 2.10 | `UNSATISFIABLE` (wrong) |
+| `table` over no variables, without rows | two solutions (wrong) on 2.9.7, right from 2.10 | right |
+| reified, half-reified or negated `regular` | refused on 2.9.7; from 2.10 a value outside `1..S` is forbidden rather than making the control false (wrong) | refused on 2.9.7, right from 2.10 |
+| reified or half-reified `increasing` or `strictly_increasing` over an empty array, or a negated Boolean `decreasing` over one | `UNSATISFIABLE`, or satisfiable where it should not be (wrong) | `UNSATISFIABLE` (wrong) for the reified forms |
+| reified or negated `sort` over arrays with different index sets, or over empty arrays | fails to flatten | fails to flatten |
+
+The last eight rows came from the #1006 lanes, which skip the default
+solver for them, and hold on 2.9.7, 2.10.1 and 2.11.0 unless the row says
+otherwise. Where `-G std` is wrong too, the lane checks against an
+`--expected` file instead: the reified `regular` lanes' files are
+`-G std`'s answers on 2.10 and 2.11, and the others' are written by hand
+from what the model means. The standard library's reified `regular` and
+`increasing`, and its reified `sort`, are fixed for us by this directory's own
+`fzn_regular_reif.mzn`, `fzn_*increasing_*_reif.mzn` and `fzn_sort_reif.mzn`;
+all three are bugs in MiniZinc's standard library (#1186 for `increasing`).
 
 The empty cases come from Gecode's `fzn_inverse` taking `min` of an
 empty index set. `-G std` hands Gecode the standard library's
@@ -509,7 +567,7 @@ predicate, three readings.
 `Reachable` and with the tree and path family. The consequences to know:
 
 * a differential test that enumerates `dag` against MiniZinc's default solver
-  will disagree, and the disagreement is expected. `minizinc/tests/dagtest.mzn`
+  will disagree, and the disagreement is expected. `minizinc/tests/dag/basic.mzn`
   posts `subgraph` alongside `dag`, which makes both readings the documented one
   without weakening what the lane checks — the `--fzn-pattern glasgow_dag` guard
   still insists our builtin ran;
@@ -526,7 +584,7 @@ free. `ArgSort` follows the documentation, so `arg_sort(x, p)` with
 `x : array[7..7]` and `p : array[1..1] of var 5..9` has 3 solutions for Glasgow
 and 15 for every solver that uses the decomposition. The stdlib's own function
 form, `p = arg_sort(x)`, declares `p` over `index_set(x)`, where the two
-agree, and `minizinc/tests/argsortshapes.mzn` tests the single element that way.
+agree, and `minizinc/tests/arg_sort/shapes.mzn` tests the single element that way.
 
 The general lesson is the one the previous section states, plus a check it does
 not: read the `fzn_` body, not only the doc comment, and when they disagree say
@@ -576,14 +634,19 @@ order, that's where to plumb it through.
 
 ```
 minizinc/fzn_glasgow.cc                main FlatZinc → C++ dispatcher
-minizinc/CMakeLists.txt                builds fzn-glasgow + ctest entries
+minizinc/CMakeLists.txt                builds fzn-glasgow; gcs_minizinc_test and friends
 minizinc/glasgow.msc.in                template for the generated solver definitions
 minizinc/glasgow-for-debugging.msc     dummy executable for manual debugging
 minizinc/mznlib/                       per-predicate overrides
 minizinc/mznlib/redefinitions.mzn      include "nosets.mzn" entry point, plus global overloads the stdlib lacks
 minizinc/mznlib/redefinitions-2.0.mzn  per-MiniZinc-version overrides
-minizinc/tests/                        per-test .mzn instances
+minizinc/tests/<global>/               one directory per global or family: its .mzn
+                                       instances, hand-written JSON .fzn inputs, and a
+                                       CMakeLists.txt registering their lanes
+minizinc/tests/models/                 whole small problems rather than one global
+minizinc/tests/reader/                 JSON-only lanes for the FlatZinc reader itself
 minizinc/run_minizinc_test.bash        cross-solver diff + VeriPB harness
+minizinc/run_fzn_json_test.bash        runs a hand-written JSON .fzn against expected output
 minizinc/run_installed_msc_test.bash   checks the installed solver definition
 ```
 
@@ -601,12 +664,13 @@ minizinc/run_installed_msc_test.bash   checks the installed solver definition
    it.
 3. Add C++ dispatch branches in `fzn_glasgow.cc`. Coalesce int+bool
    variants when they map to the same C++ class.
-4. Add small `.mzn` tests in `minizinc/tests/`. Keep solution counts
-   small; one test per constraint variant rather than one test with
-   all variants. Do not name one after a stdlib file (`alldifferent.mzn`):
-   MiniZinc warns about it whenever it runs from `tests/`.
-5. Add `add_test` lines in `minizinc/CMakeLists.txt` with
-   `SKIP_RETURN_CODE 66`, and a `--fzn-pattern` or `--fzn-count` guard.
+4. Add small `.mzn` tests in `minizinc/tests/<global>/`. Keep solution
+   counts small; one test per constraint variant rather than one test
+   with all variants. Do not name one after a stdlib file
+   (`alldifferent.mzn`, `subcircuit.mzn`, `steiner.mzn`): MiniZinc warns
+   about it whenever it runs from that directory.
+5. Add `gcs_minizinc_test` lines in the directory's `CMakeLists.txt` with
+   an `OPTIONS --fzn-pattern` or `--fzn-count` guard.
 6. Add a lane over the shapes in *Testing the shapes a front end gets
    wrong*, and check a reified call to the global flattens.
 7. Run `ctest -R minizinc-<your-name>` to verify; check that the

@@ -152,7 +152,7 @@ contiguous.
 | `Regular`, non-deterministic | `decompose`[^mznnfa] | ✓ `regular` (#1204) | ?[^gcspy] | ✓ `regular` (read back since #1335) | |
 | `Regular`, regex | ✓, as a deterministic `fzn_regular`[^mznrx] | n/a | ?[^gcspy] | written as the compiled automaton | gcs's own regex compiler is C++ only |
 | alphabet not starting at 1 | `decompose`[^mznset] | ✓ | ?[^gcspy] | ✓ | |
-| reified | `unsupported` (2.9.7); ✓ via `glasgow_regular` (2.10.1)[^mznreif] | n/a | ? | n/a | no reified class; 2.10.1 reached #1328 |
+| reified | ✓ via `glasgow_regular`, through our own `fzn_regular_reif`[^mznreif] | n/a | ? | n/a | no reified class; 2.10.1's own route reached #1328 |
 | `cost_regular` | `decompose` (standard library) | n/a | ? | n/a | no cost variant; #653 |
 
 [^mznreg]: `minizinc/mznlib/fzn_regular.mzn` hands `x`, `Q`, `S`, the
@@ -208,8 +208,17 @@ contiguous.
     `fzn_regular_set`, which gcs does not override; the standard library
     decomposes it. Agrees with Gecode (`set0.mzn`).
 
-[^mznreif]: MiniZinc 2.9.7's `fzn_regular_reif` aborts ("Reified regular
-    constraint is not supported") for every solver. 2.10.1's decomposes only
+[^mznreif]: Since #1006, `minizinc/mznlib/fzn_regular_reif.mzn` replaces
+    the standard library's, on every MiniZinc version. It builds an augmented
+    automaton like 2.10's (below), reading `x` and then a marker for `b`, with
+    one more symbol standing for any value outside `1..S`, so that such a value
+    makes `b` false rather than being forbidden. A variable whose domain lies
+    inside `1..S` is passed through; one that can leave it gets a stand-in
+    variable, equal to it inside `1..S`. The lanes `minizinc-regular-reif` and
+    `-regular-reif-enum` check it against `-G std`'s answers on 2.10 and 2.11.
+    What follows is the history. MiniZinc 2.9.7's `fzn_regular_reif` aborts
+    ("Reified regular constraint is not supported") for every solver. 2.10.1's
+    decomposes only
     when `fzn_regular_is_decomposed` is set, which gcs's `mznlib` does not
     set; otherwise it rewrites `b <-> regular(x, Q, S, d, q0, F)` into a plain
     `fzn_regular` over `Q + 2` states and `S + 2` symbols with one more
@@ -217,7 +226,12 @@ contiguous.
     (`reif.mzn` flattens to `glasgow_regular` with 4 states and `q0 = 1`).
     With `q0 = 1` Gecode and gcs agree (`reif.mzn`); with `q0 = 2`
     (`reif_q0.mzn`) both found 8 solutions, but different ones until #1361:
-    #1328's bug on a second route.
+    #1328's bug on a second route. That construction is wrong for every solver
+    with its own `fzn_regular` when `x` can leave `1..S`: the native regular has
+    no transition for such a value, so it is forbidden where the control should
+    be false. A reified `regular` over an enum whose transition table covers
+    only part of it meets this, and native Gecode and Chuffed then lose
+    solutions that `-G std` finds.
 
 [^gcspy]: `gcspy` binds nothing in this family, so CPMpy cannot post it
     natively. Whether CPMpy decomposes `Regular` before it reaches `gcspy` was
@@ -306,10 +320,12 @@ each position's tracked bounds, views and constants included
 
 ### Reification
 
-`None.` There is no reified class. MiniZinc 2.10.1 rewrites `regular_reif`
-into a plain `regular` over a larger automaton, which reaches
-`glasgow_regular` (and reached #1328 when `q0 ≠ 1`, until #1361); 2.9.7
-refuses it. A native reified
+`None.` There is no reified class. Our own `fzn_regular_reif.mzn` rewrites
+`regular_reif` into a plain `regular` over a larger automaton, which reaches
+`glasgow_regular`, on every MiniZinc version (the footnote to the frontend
+table has the construction). Before #1006, 2.9.7 refused it, and 2.10.1's own
+rewrite forbade values outside the alphabet and reached #1328 when `q0 ≠ 1`,
+until #1361. A native reified
 form would want its own
 encoding (the state flags half-reified on the condition) and is not obviously
 worth it: no Challenge model posts one.
@@ -1217,7 +1233,8 @@ row and the exactly-one.
   split-and-fail, split-and-meet, domain-dependent and length-dependent cases.
 - **`scp_chain_regular_*`**: three deterministic cases; see [Cake
   conformity](#cake-conformity).
-- **MiniZinc:** `regex.mzn` (a hand-built table, `q0 = 1`), `nurses.mzn`.
+- **MiniZinc:** `regular/regex.mzn` (a hand-built table, `q0 = 1`),
+  `models/nurses.mzn`.
   **XCSP3:** `regular.xml`, `regular_nfa.xml`.
 - **Audit lane:** the three rows above.
 

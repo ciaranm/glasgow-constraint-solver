@@ -6,7 +6,9 @@
 > by this audit: #1313 (the missing degree lower bound, which is worth 33 times
 > fewer search nodes on a grid enumeration) and #1305 (an empty node set gives
 > `=====ERROR=====` from MiniZinc's `int` spelling where every reference solver
-> says unsatisfiable; the same issue covers `reachable` and `tree`). #1303 was a
+> says unsatisfiable; the same issue covers `reachable` and `tree`; its MiniZinc
+> side fixed by the mznlib guards of #1006, while `prepare()` still throws for
+> the C++ API and `.scp`). #1303 was a
 > different defect with the opposite answer: a satisfiable empty `dag` or
 > four-argument `subgraph` that the overrides flattened to a wrong
 > `UNSATISFIABLE`, fixed by #1363. Also touching this family: #1309 (the engine's quadratic
@@ -38,7 +40,8 @@ Three things to know before touching it.
   prunings and no wrong solution counts in 28,000 random root checks with full
   enumerations at seed 1, nor in all seven modes again at seed 2 in an
   independent re-run, and all 1,200 random proofs verify. The one wrong answer is an
-  empty node set, which errors instead of being unsatisfiable (#1305). But no variable kind is
+  empty node set, which errors instead of being unsatisfiable (#1305; through
+  MiniZinc, only until #1006). But no variable kind is
   GAC. The largest gap is the **degree lower bound**: nothing says that a
   selected node which is not an end needs two selected edges (one in and one
   out, directed). Adding that bound as redundant linear rows cuts the
@@ -85,13 +88,14 @@ independent of the degree counting that is posted. `start = end` means the path
 is that one node and no edges.
 
 - **Empty `ns`**: `InvalidProblemDefinitionException` ("Path needs at least one
-  node"). MiniZinc's reading is that the model is unsatisfiable, so the `int`
-  spelling `path(0, 0, …)` prints `=====ERROR=====` where Gecode prints
-  `=====UNSATISFIABLE=====`, on both MiniZinc versions. So do `dpath(0, 0, …)`,
-  `bounded_path(0, 0, …)` and `bounded_dpath(0, 0, …)`
+  node"). MiniZinc's reading is that the model is unsatisfiable, and at the
+  audit the `int` spelling `path(0, 0, …)` printed `=====ERROR=====` where
+  Gecode prints `=====UNSATISFIABLE=====`, on both MiniZinc versions. So did
+  `dpath(0, 0, …)`, `bounded_path(0, 0, …)` and `bounded_dpath(0, 0, …)`
   (`mzn/tests/{p,d,bp,bdp}_empty_int.mzn`). This is #1305. The `enum` spelling
-  reaches `UNSATISFIABLE` only because its override's `min(index_set(ns))` is
-  undefined and becomes `false`. The message says `Path` for `DPath` too, since
+  reached `UNSATISFIABLE` only because its override's `min(index_set(ns))` is
+  undefined and becomes `false`. Since #1006 both spellings' overrides say
+  `false` for an empty node set, so MiniZinc never reaches the throw. The message says `Path` for `DPath` too, since
   both throw from `PathBase::prepare`. The same goes for an edge count unequal
   to `|es|`, an edge endpoint `≥ n`, and a node or edge variable whose bounds
   are not inside `0..1` (`path.cc:37–51`).
@@ -144,8 +148,8 @@ Second, each output's status marker: `==========` (search complete),
 solutions and the `UNSATISFIABLE` line, so a run that errored or was cut off
 after printing every solution would have passed it. The marker check was run
 on the audit's own outputs, and again independently over all 20 models plus
-the repository's `boundeddpathtest.mzn` on both versions
-(`tmp/fd-graph/factcheck/path/mzn/`, `tmp/fd-graph/factcheck2/path/mzn/`). `boundeddpathtest.mzn` optimises, so it
+the repository's `path/bounded_dpath.mzn` on both versions
+(`tmp/fd-graph/factcheck/path/mzn/`, `tmp/fd-graph/factcheck2/path/mzn/`). `path/bounded_dpath.mzn` optimises, so it
 is not counted below. The models were:
 
 - the `int` spelling, with a self loop and a parallel edge;
@@ -154,14 +158,14 @@ is not counted below. The models were:
 - endpoints declared wider than `1..N` (`var −1..6`);
 - `start` and `end` the same variable;
 - `bounded_path` and `bounded_dpath` in both spellings;
-- the repository's own `pathtest.mzn` and `dpathtest.mzn`;
+- the repository's own `path/basic.mzn` and `path/dpath.mzn`;
 
 each for `path` and `dpath` where it applies. On every one of these 16, all
 three solvers' runs are complete and their solution sets agree, on both
 versions, from 4 to 109 solutions. The one disagreement the
 audit found is the empty node set: `path` and `dpath` in each spelling with no
-nodes, and `bounded_path` and `bounded_dpath`. The `int` spelling gives `=====ERROR=====` against
-both Gecodes' `UNSATISFIABLE` (#1305), and the `enum` spelling is
+nodes, and `bounded_path` and `bounded_dpath`. The `int` spelling gave `=====ERROR=====` against
+both Gecodes' `UNSATISFIABLE` (#1305, fixed for MiniZinc by #1006), and the `enum` spelling is
 `UNSATISFIABLE` everywhere. Proofs from three of the 16 verify through
 `fzn-glasgow --prove`. The `.scp` check below compares solution sets only, not
 completeness. For the `.scp` route, six `.scp` files written by hand to mirror the
@@ -498,7 +502,8 @@ outside the numbering and is removed at the root. `path_test`'s
 - *Empty `ns`, a short `es`, a bad endpoint, a node variable over `0..2`:*
   `InvalidProblemDefinitionException`, as under [Semantics](#semantics). Only
   the first is a well-formed model, unsatisfiable rather than malformed
-  (#1305).
+  (#1305). MiniZinc no longer reaches it: since #1006 the overrides say
+  `false` for an empty `ns`.
 - *Only a self loop:* one solution, the node alone, with the loop unselected.
 - *`start` and `end` the same variable:* correct (`p_same.mzn` and
   `d_same.mzn` agree with Gecode; `pathcheck` `alias` mode finds no count
@@ -923,8 +928,10 @@ corrupted.
   undirected**, in the MiniZinc lanes; the audit's differential covers both.
 - **Graphs of more than four nodes.** The suite never reaches a size where the
   degree lower bound or the cut forcing visibly matters.
-- **An empty node set**, through any route, which is how #1305 went
-  unnoticed.
+- **An empty node set** through the C++ API or `.scp`, which is how #1305 went
+  unnoticed. MiniZinc has lanes since #1006: `path/empty_int.mzn`, and
+  `dpath_empty_int.mzn` through `bounded_dpath`, beside the `enum` spelling's
+  `empty.mzn` and `dpath_empty.mzn`.
 - **Real instances:** none ported; none exists in the corpus (below).
 
 ### Benchmarks and examples
@@ -1082,7 +1089,8 @@ The children's gaps are theirs: see [`reachable.md`](reachable.md) and
 ### Known limitations
 
 - **A path over no nodes is reported as an error, not as unsatisfiable**, from
-  MiniZinc's `path(0, 0, …)` and `dpath(0, 0, …)` (#1305).
+  the C++ API and `.scp` (#1305). MiniZinc's `path(0, 0, …)` and
+  `dpath(0, 0, …)` were too, until #1006.
 - **Search on a path model is much larger than it needs to be.** The
   constraint never forces an edge in from a node's degree, so a partial path
   that has run into a dead end is not noticed until the count or connectivity
@@ -1173,7 +1181,8 @@ The children's gaps are theirs: see [`reachable.md`](reachable.md) and
    a wrong `UNSATISFIABLE`, whose fix (#1363) is an override guard that holds.
    Copying that `then true` guard into the rooted `_enum` overrides (`path`,
    `reachable`, `tree`) would turn their accidental-but-right `UNSATISFIABLE`
-   into a wrong `SAT`.
+   into a wrong `SAT`. **The `_int` guard is done** by #1006, with the same
+   `then false` in the `_enum` overrides; `prepare` remains.
 10. **Cosmetic.** `DPath`'s errors say "Path".
 
 Not a next step: the cardinality row is implied, but it is item 1's lemma and

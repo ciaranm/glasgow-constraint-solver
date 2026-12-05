@@ -1,7 +1,14 @@
 include "fzn_dreachable_enum.mzn";
 
 % The int-indexed spelling; see fzn_dreachable_enum.mzn.
+%
+% With no nodes there is no root to select, so it is false (#1305). The
+% builtin would refuse the empty node set instead. Not `true`: that is #1303's
+% polarity, for dag and subgraph, which have no root.
 predicate fzn_dreachable(int: N, int: E, array[int] of int: from, array[int] of int: to,
     var int: r, array[int] of var bool: ns, array[int] of var bool: es) =
-    glasgow_dreachable([from[e] - 1 | e in 1..E], [to[e] - 1 | e in 1..E], r - 1,
-                       [ns[n] | n in 1..N], [es[e] | e in 1..E]);
+    if N = 0 then false
+    else
+        glasgow_dreachable([from[e] - 1 | e in 1..E], [to[e] - 1 | e in 1..E], r - 1,
+                           [ns[n] | n in 1..N], [es[e] | e in 1..E])
+    endif;

@@ -2,9 +2,9 @@
 
 > **Maturity** production ·
 > **Audited** 2026-10-09 at `86caad24` ·
-> **Open issues** filed by this audit: #1305 (an empty node set in MiniZinc's
-> int spelling is a solver error rather than unsatisfiable, shared with `tree`
-> and `path`), #1316 (the directed forcing is a search per candidate root per
+> **Open issues** filed by this audit: #1305 (an empty node set is an error
+> rather than unsatisfiable, shared with `tree` and `path`; its MiniZinc side
+> fixed by the mznlib guards of #1006, the C++ API and `.scp` still throw), #1316 (the directed forcing is a search per candidate root per
 > node and per edge on every call), #1312 (each open-root pinned lemma carried
 > the whole reason rather than its own piece's; the forcing has had no pinned
 > lemmas since it became one `cases` line). Filed from the `dag` audit and
@@ -97,8 +97,10 @@ which is what `fzn_connected`'s `let { var index_set(ns): r }` does too
   A root that is no node number is simply false, as in `fzn_dreachable`.
 - **No nodes:** `prepare()` throws `InvalidProblemDefinitionException`
   ("Reachable needs at least one node", `reachable.cc:103–104`), where the
-  constraint is simply unsatisfiable. Through MiniZinc's int spelling that is a
-  solver error; see [Robustness](#robustness-and-limits) and #1305.
+  constraint is simply unsatisfiable. Through MiniZinc's int spelling that was a
+  solver error until #1006, when both spellings' redefinitions began to say
+  `false` for an empty node set; see [Robustness](#robustness-and-limits) and
+  #1305.
 - **`ns` and `es` must lie in `0..1`**, else `prepare()` throws
   (`reachable.cc:116–121`); one `es` per edge, and every endpoint a node
   (`102–108`). The `.scp` reader and `fzn-glasgow` refuse a negative endpoint
@@ -161,7 +163,9 @@ complete and none was an `=====ERROR=====`). The empty node set is the one disag
 `=====ERROR=====` against Gecode's and Chuffed's `=====UNSATISFIABLE=====`
 (#1305); the enum spelling and `connected` reach `=====UNSATISFIABLE=====`
 only because `min` of an empty index set is undefined and MiniZinc flattens the
-constraint to `false`, with a warning.
+constraint to `false`, with a warning. Since #1006 both spellings' redefinitions
+say `false` for an empty node set themselves, so both are unsatisfiable by
+design.
 
 **`.scp`.** `read_reachable` resolves the root and every `ns` and `es` entry
 with `resolve_variable`. That used to accept atoms only, so a model with a view
@@ -461,7 +465,11 @@ removed with the rest of the out-of-range values (`reachable_test`'s
   needs its own fix (#1305, which covers all three). `dag` and four-argument `subgraph` have
   had a different defect with the opposite answer: an empty instance is
   satisfiable and the mznlib flattened it to a wrong UNSAT (#1303, fixed by
-  #1363). No test posts an empty node set for this family.
+  #1363). Through MiniZinc this is now fixed: since #1006 the int and enum
+  redefinitions of both say `false` for an empty node set, and lanes
+  (`reachable/empty_int.mzn`, `dreachable_empty_int.mzn`, beside the enum
+  spelling's `empty.mzn` and `dreachable_empty.mzn`) pin it. No C++ or `.scp`
+  test posts one.
 - *No edges, one node, self loops, parallel edges:* handled, and covered by the
   random checks below and by `reachable_test`'s `single` case.
 - *A repeated variable in `ns`:* sound, not GAC, and not even failure-complete
@@ -1155,6 +1163,7 @@ one does.
 - **Views, wide or holey roots, an empty node set, aliased edges,** in the suite.
   The audit's probes cover views and roots; the fact-check's cover aliased
   edges (see [Robustness](#robustness-and-limits)); the empty node set throws.
+  MiniZinc's empty node set has lanes in both spellings since #1006.
 - **MiniZinc's int spelling and enum-typed nodes.** The four MiniZinc lanes use
   the array spelling with integer indices; this audit's differential models
   cover the rest.
@@ -1419,8 +1428,8 @@ counterpart here: every `reachable` assertion carries its reason.
   default proof several times the size of the no-cuts one.
 - **The directed spelling's forcing gets expensive on large graphs**, even when
   it forces nothing; `with_cut_forcing(false)` turns it off at the cost of GAC.
-- **A model with no nodes is an error, not unsatisfiable**, through the C++ API,
-  the `.scp` reader, and MiniZinc's int spelling.
+- **A model with no nodes is an error, not unsatisfiable**, through the C++ API
+  and the `.scp` reader. MiniZinc's int spelling errored too, until #1006.
 - **Repeating a variable among the nodes loses propagation**, including failure
   at the root; the solutions are still right.
 
@@ -1429,12 +1438,15 @@ counterpart here: every `reachable` assertion carries its reason.
 1. **Make an empty node set unsatisfiable rather than an error.** In
    `prepare()`, or by guarding the two int overrides. Small. Buys a correct
    answer from MiniZinc's int spelling, the C++ API and the `.scp` reader, where
-   today the first is `=====ERROR=====`; `Tree`'s and `Path`'s int spellings have
+   at the audit the first was `=====ERROR=====`; `Tree`'s and `Path`'s int spellings have
    the same defect (and `Path` needs its own fix, throwing before its child is
    installed). A `then false` guard in the int overrides would do for
    MiniZinc; copying `dag`'s and `subgraph`'s `then true` guard into the rooted
    `_enum` overrides would turn their accidental-but-right UNSAT into a wrong
-   SAT. Filed as #1305, with `tree` and `path`.
+   SAT. Filed as #1305, with `tree` and `path`. **The MiniZinc half is done**
+   by #1006: `then false` guards in the int and enum overrides of both
+   constraints, and of `tree` and `path` too; `prepare()` remains, for the C++
+   API and the `.scp` reader.
 2. **Narrow the pinned lemmas' reasons.** Overtaken: the open-root forcing is
    now one `cases` line, with no pinned lemmas to narrow, so #1312 no longer
    applies as filed. As found at the audit: each open-root lemma needed only its

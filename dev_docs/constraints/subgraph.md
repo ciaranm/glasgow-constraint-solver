@@ -125,7 +125,7 @@ only the four-argument spelling asserts it. Through Glasgow they are errors,
 not wrong answers. The six-argument form with a non-1-based `from` is a stdlib
 assertion failure for every solver alike (`m14`).
 
-`minizinc/tests/subgraphtest.mzn` (four nodes indexed from 2) is the registered
+`minizinc/tests/subgraph/basic.mzn` (four nodes indexed from 2) is the registered
 lane, with `--fzn-pattern glasgow_subgraph`, so it cannot pass against the
 decomposition. Run by hand at `86caad24`, it passes on both MiniZinc versions and
 its proof verifies (49 solutions).
@@ -321,11 +321,12 @@ are refused, and a negative endpoint is refused by the `.scp` reader and by
   overrides of other families (`fzn_circuit.mzn`, `fzn_inverse.mzn` and
   others) guard with `if length(x) = 0 then true else …`. The rooted graph families have a **different** defect with the
   opposite answer: an empty `reachable`, `tree` or `path` is unsatisfiable,
-  because the root must be a selected node. Their int spellings give
+  because the root must be a selected node. Their int spellings gave
   `=====ERROR=====` from a C++ `prepare()` throw, where the answer is
-  `UNSATISFIABLE`; their `_enum` overrides carry the same unguarded `min`,
-  which happens to give the right `UNSATISFIABLE`. That is the `reachable`,
-  `tree` and `path` audits' finding (#1305), not this one.
+  `UNSATISFIABLE`; their `_enum` overrides carried the same unguarded `min`,
+  which happened to give the right `UNSATISFIABLE`. That is the `reachable`,
+  `tree` and `path` audits' finding (#1305), not this one; since #1006 both
+  spellings guard with `then false`.
 - *Self loops and parallel edges:* tested (`loop_and_parallel`). A selected loop
   makes one inference, not two (`proofs/asrt`, case `loop`).
 - *Constants:* tested (`path3_edge_in`, `path3_node_out`), and swept (mode
@@ -518,7 +519,7 @@ corruption per rule rejected on one fixture each.
   consistency.
 - **Views** in any test. The audit's sweeps cover them (above).
 - **An empty node array through MiniZinc's four-argument spelling**, which is
-  the shape that gives the wrong answer. `subgraphtest.mzn` has four nodes.
+  the shape that gives the wrong answer. `subgraph/basic.mzn` has four nodes.
 - **Large graphs.** The biggest tested graph has three edges, so nothing in the
   suite would notice the per-call cost.
 - **Real instances:** none ported; there is none to port.
@@ -731,7 +732,8 @@ the propagator infers the same with proofs on and off.
    rooted `_enum` overrides** (`fzn_reachable_enum.mzn`, `fzn_tree_enum.mzn`,
    `fzn_path_enum.mzn` and their directed forms): there `then true` would turn
    an accidentally right `UNSATISFIABLE` into a wrong satisfiable answer. Their
-   empty case wants `then false`, or a fix in `prepare()`, which is #1305.
+   empty case wants `then false`, or a fix in `prepare()`, which is #1305;
+   #1006 added the `then false` guards, to the int overrides as well.
 2. **One propagator per edge**, disabled until backtrack once its edge is
    decided or entailed (both endpoints fixed 1), as the candidate with the
    entailment disable above: as fast as the decomposition or slightly faster,

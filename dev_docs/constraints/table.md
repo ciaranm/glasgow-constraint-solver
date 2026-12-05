@@ -139,6 +139,11 @@ Re-run at `0a5b4ec6`, under #1202's encoding, with the same outcome
 
 [^mznreif]: `glasgow_table_int` / `glasgow_table_bool` post `Table` with the
     rows flattened, after checking the arity is non-zero and divides the array.
+    A table over no variables never reaches them: the flattened rows no longer
+    say how many there were, so `fzn_table_int.mzn` and `fzn_table_bool.mzn`
+    decide it themselves, true exactly when the table has a row (#1006). The
+    standard library's decomposition, and native Gecode from MiniZinc 2.10,
+    make every such table false.
     GCS provides no reified table, so MiniZinc's standard library
     `fzn_table_int_reif` applies. It builds an extended table over the product
     of the variables' domain sizes, with the reification as one more column, and

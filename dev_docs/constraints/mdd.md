@@ -47,8 +47,9 @@ Four things to know before touching it.
 - **A diagram over no variables with an empty accepting list reported
   solutions** until #1366 (#1329). Nothing propagated, since the propagator
   only removes values, and VeriPB rejected the proof. Only the C++ API and the
-  `.scp` reader can post it; MiniZinc's binding throws on the same shape
-  instead (#1336). It is now an initial contradiction.
+  `.scp` reader can post it; MiniZinc's binding threw on the same shape
+  instead (#1336), until `fzn_mdd.mzn` decided an empty `x` as false (#1006).
+  It is now an initial contradiction.
 - **It is 75 to 94 times Gecode's instructions at equal node and solution
   counts** (#1338). The graph is a nest of hash containers held as
   backtrackable state, and
@@ -115,8 +116,11 @@ used to be accepted and never read; they are now refused.
     pinned at index 0 of layer 0, the true node `T` (node 0) joins layer `L`,
     and `T` is the only accepting terminal. Set labels are expanded one value at
     a time (`fzn_glasgow.cc:531–540`, `1175–1180`). A non-deterministic edge set
-    is refused with a pointer to `mdd_nondet`. Six kinds of shape that pass
-    the standard library's assertions go wrong (#1336): an empty `x`, a
+    is refused with a pointer to `mdd_nondet`. An empty `x` is decided as
+    unsatisfiable in `fzn_mdd.mzn` itself since #1006, as the standard library
+    reads it, and never reaches the binding. Six kinds of shape that pass
+    the standard library's assertions went wrong (#1336), and all but the
+    first still do: an empty `x`, a
     second node at level 1, a node at a level outside `1..L+1` with or without
     edges (`level` 9, 5 or 0; with edges, MiniZinc warns "undefined result
     becomes false in Boolean context", and the decomposition makes them
@@ -823,7 +827,7 @@ support (#1352); `MDD`'s finds the one target by `find_transition`
   when it is on the path. Seeded (`--seed=N`).
 - **`scp_reader_test`**: `read_scp: mdd enumerates correctly`, and the write,
   read, write round trip.
-- **MiniZinc:** `minizinc-mdd` runs `tests/mddtest.mzn`, the XCSP3 reference
+- **MiniZinc:** `minizinc-mdd` runs `tests/mdd/basic.mzn`, the XCSP3 reference
   example, against MiniZinc's default solver, with proofs. No `--fzn-pattern`.
 - **XCSP3:** `xcsp_mdd`, `tests/mdd.xml`, against ACE's cached solutions, with
   proofs.
@@ -1034,9 +1038,9 @@ not justify, and VeriPB rejected it (#1329).
 
 ### Known limitations
 
-- **MiniZinc's `mdd` with an empty `x`, a second node at level 1, a node at a
-  level outside `1..L+1`, or no nodes gives an error or undefined behaviour**
-  (#1336).
+- **MiniZinc's `mdd` with a second node at level 1, a node at a level outside
+  `1..L+1`, or no nodes gives an error or undefined behaviour** (#1336). An
+  empty `x` did too, until #1006.
 - **It is slow:** two orders of magnitude more instructions than Gecode at the
   same node and solution counts, mostly in copying its graph at every node
   (#1338).
@@ -1073,7 +1077,7 @@ not justify, and VeriPB rejected it (#1329).
    target and terminal checked against its layer. Both shapes are in
    `mdd_test`.
 2. **Fix the MiniZinc binding's shapes** (#1336): post a contradiction for
-   `L = 0` or `N = 0`; drop every edge whose source level is outside `1..L`,
+   `N = 0` (`L = 0` is done, in `fzn_mdd.mzn`, by #1006); drop every edge whose source level is outside `1..L`,
    then every node at a level outside `1..L+1`, and the nodes other than node 1
    at level 1 with their out-edges, since no root path uses any of them. Small,
    with new `minizinc/tests` lanes (#1006 is
