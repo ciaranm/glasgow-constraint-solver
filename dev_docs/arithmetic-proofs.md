@@ -88,39 +88,26 @@ sign-case-conditional bound as its raw pol line plus its case literals.
   negation pins the sign atom instead, or unit propagation closes
   through the sign clauses and the eq0 rows;
 - `conclude_by_sign_cases`: case resolution, as one VeriPB `cases` line
-  deriving `reason => conclusion` over the dimensions' sign atoms. Divide
-  and Modulus use it. Each assignment to the atoms is one sign pattern. A
-  live pattern closes from its premise line: by unit propagation when the
-  premise's sum terms cancel against the negated conclusion
-  (`PremiseShape::CancelsAgainstConclusion`, as where the premise bounds
-  the same variable as the conclusion), and otherwise through a lemma
-  `reason /\ pattern => conclusion`, derived by contradiction from the
-  premise pol-added onto the negated lemma (divide/modulus premises drag
-  view bits and aux-atom rows in). A premise that is already a refutation
-  clause (a factor-bound clash), and a dead pattern, both close by
-  propagation. Because `[v>=0]` and `[v<0]` are complementary atoms,
-  unlike the thesis's two's-complement sign bits, no separate sign zero
-  cases are needed. A strengthened co-factor's zero case is the
+  deriving `reason => conclusion` over the dimensions' sign atoms (two
+  for a product: `cases ... : [x>=0] [y>=0]`, a four-way split). Each
+  assignment to the atoms is one sign pattern. A live pattern closes from
+  its premise line: by unit propagation when the premise's sum terms
+  cancel against the negated conclusion
+  (`PremiseShape::CancelsAgainstConclusion`, which product bounds
+  arrange, so multiply/squares/Power need nothing more), and otherwise
+  through a lemma `reason /\ pattern => conclusion`, derived by
+  contradiction from the premise pol-added onto the negated lemma
+  (divide/modulus premises drag view bits and aux-atom rows in). A
+  premise that is already a refutation clause (a factor-bound clash), and
+  a dead pattern, both close by propagation. Because `[v>=0]` and `[v<0]`
+  are complementary atoms, unlike the thesis's two's-complement sign
+  bits, no separate sign zero cases are needed, and a square's mixed
+  patterns die by propagation. A strengthened co-factor's zero case is the
   exception: its premise is strict about zero, so `[v=0]` is one more case
   variable, whose true branch closes by propagation against the reason's
   result bounds and the negated conclusion. It is not a unit derivable
   from the reason alone: an aliased product such as `x * x = x` can be
   zero.
-- `conclude_by_hinted_sign_cases`: the same resolution for premises that
-  cancel against the conclusion, which product bounds arrange, as one
-  proof by contradiction (`pbc`) whose RUP steps are all hinted. Multiply,
-  squares and Power use it. The subproof takes each live pattern's
-  premise pol-added onto the negated goal (a premise that is already a
-  refutation clause is used directly: adding the negation would inject
-  its terms as free slack), closes dead patterns with a RUP clause of the
-  opposite atoms, emits any zero-refutation units (`[v=0]` empties the
-  grid against the reason's result bounds), and runs the nested
-  saturating cut one dimension at a time; a square's mixed patterns die
-  as tautology clauses. It stays a subproof, rather than a `cases` line,
-  for checking speed: VeriPB cannot be given hints for the propagation a
-  `cases` line asks of it, and unhinted propagation costs time in
-  proportion to the whole database. On `n_fractions` a `cases` line here
-  made checking seven times slower.
 
 Inference drivers: product bounds are thesis Procedure 7.6 (per live sign
 case: channel, 7.1/7.2, channel to the result, conclude); factor and

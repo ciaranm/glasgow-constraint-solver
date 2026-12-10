@@ -177,39 +177,15 @@ namespace gcs::innards::product_justify
      * becomes one more case variable. premise_by_pattern is indexed by
      * bitmask over dims, bit k set meaning dim k's negative branch; its size
      * must be 2^dims.size(). Returns the derived reified conclusion line;
-     * the inferred literal itself then follows by the caller's closing step,
-     * which for Divide and Modulus is ThenRUP::Yes.
+     * the inferred literal itself then follows by the caller's closing step:
+     * Divide and Modulus pass ThenRUP::Yes, and Multiply passes ThenRUP::No
+     * and emits its own hinted closer.
      *
      * \ingroup Innards
      */
     auto conclude_by_sign_cases(ProofLogger &, const ReasonLiterals & reason, const WPBSumLE & conclusion,
         const std::vector<SignCaseDimension> & dims, const std::vector<std::optional<ConditionalBound>> & premise_by_pattern,
         const std::vector<Literal> & zero_refutations = {}, PremiseShape premise_shape = PremiseShape::NeedsLemmas) -> ProofLine;
-
-    /**
-     * \brief The same conclusion as conclude_by_sign_cases, for premises
-     * that cancel against the conclusion (product bounds), by a hinted proof
-     * by contradiction instead of a `cases` line. Multiply uses this.
-     *
-     * The subproof adds each live pattern's premise onto the negated goal (a
-     * premise that is already a refutation clause is used as it is), closes
-     * each dead pattern with a RUP clause of the opposite atoms, emits any
-     * zero-refutation units, and then runs the nested saturating cut, one
-     * dimension at a time. Because the premises cancel exactly, the premise
-     * lines, the defining rows of the premise and reason atoms and their
-     * ladder bridges cover every RUP step but the zero refutations, so those
-     * steps are hinted. A `cases` line derives the same conclusion with far
-     * less proof, but VeriPB cannot be given hints for the propagation it
-     * does in each case, and unhinted propagation costs time in proportion
-     * to the whole database at every step: on `n_fractions`, whose database
-     * is large, checking took seven times as long. Returns the derived
-     * reified conclusion line; Multiply then emits its own hinted closer.
-     *
-     * \ingroup Innards
-     */
-    auto conclude_by_hinted_sign_cases(ProofLogger &, const ReasonLiterals & reason, const WPBSumLE & conclusion,
-        const std::vector<SignCaseDimension> & dims, const std::vector<std::optional<ConditionalBound>> & premise_by_pattern,
-        const std::vector<Literal> & zero_refutations = {}) -> ProofLine;
 }
 
 #endif
