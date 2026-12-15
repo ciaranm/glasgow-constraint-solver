@@ -210,6 +210,14 @@ add_test(NAME rcpsp_fjs_optional_disjunctive COMMAND ${GCS_BASH} ${CMAKE_SOURCE_
     --disjunctive-edge-finding --disjunctive-not-first-not-last --disjunctive-overload
     --disjunctive-detectable-precedences-set)
 
+# Instantaneous operations kept on their machines (--zero-durations keep): a
+# strict Disjunctive forbids a zero-length task from sitting strictly inside
+# another, and sample-zero.jss (a generated 4x3 job shop, a third of whose
+# operations take no time) is where that leaf check does the work: 7
+# zero_length_escape contradictions in 80 recursions.
+add_test(NAME rcpsp_jss_zero_durations COMMAND ${GCS_BASH} ${CMAKE_SOURCE_DIR}/run_test_and_verify.bash --basename rcpsp_jss_zero_durations
+    $<TARGET_FILE:rcpsp> --jss ${CMAKE_CURRENT_SOURCE_DIR}/sample-zero.jss --unary disjunctive --zero-durations keep)
+
 # The CumulativeStrengthening presolver from a file: every demand in
 # sample-strengthening.dzn is even and the capacity is 7, so it derives a
 # Cumulative of capacity 6 (donors_strengthened: 1).

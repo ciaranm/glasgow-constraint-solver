@@ -457,6 +457,12 @@ auto main(int argc, char * argv[]) -> int
                 "Branching value order: smallest (default) or split, which bisects a start " //
                 "time's domain rather than enumerating it",                                  //
                 cxxopts::value<string>()->default_value("smallest"))                         //
+            ("zero-durations",
+                "What to do with a single-mode task of duration zero: drop (the default) leaves it off every "
+                "resource, which changes nothing for a Cumulative; keep posts it on the resources it demands, "
+                "where a (strict) Disjunctive forbids it from sitting strictly inside another task. Keep is "
+                "the only way an instance reaches Disjunctive's zero-length handling",
+                cxxopts::value<string>()->default_value("drop")) //
             ("modes",
                 "How a multi-mode instance's renewable resources see the choice of mode: element (the "
                 "default), one task per activity whose duration and demand are element-linked to its "
@@ -784,6 +790,13 @@ auto main(int argc, char * argv[]) -> int
         println(cerr, "Error: unknown --unary value '{}'. Supported: cumulative, disjunctive.", unary_variant);
         return EXIT_FAILURE;
     }
+    auto zero_durations = options_vars["zero-durations"].as<string>();
+    if (zero_durations != "drop" && zero_durations != "keep") {
+        println(cerr, "Error: unknown --zero-durations value '{}'. Supported: drop, keep.", zero_durations);
+        return EXIT_FAILURE;
+    }
+    auto keep_zero_durations = zero_durations == "keep";
+
     auto modes_variant = options_vars["modes"].as<string>();
     if (modes_variant != "element" && modes_variant != "optional") {
         println(cerr, "Error: unknown --modes value '{}'. Supported: element, optional.", modes_variant);
@@ -1079,14 +1092,17 @@ auto main(int argc, char * argv[]) -> int
         }
 
         // A task that runs for no time never occupies a resource, so leaving it
-        // out changes nothing but keeps the propagator and the proof smaller.
-        // Every generated duration is at least one, so nothing is ever dropped
-        // there and the Cumulative posted below is exactly the one this example
-        // has always posted; a .sch instance's dummy source and sink do drop out.
+        // out changes nothing for a Cumulative but keeps the propagator and the
+        // proof smaller. Every generated duration is at least one, so nothing is
+        // ever dropped there and the Cumulative posted below is exactly the one
+        // this example has always posted; a .sch instance's dummy source and
+        // sink do drop out. --zero-durations keep posts them anyway, which for
+        // a strict Disjunctive is a real constraint: an instantaneous task may
+        // not sit strictly inside another.
         vector<IntegerVariableID> task_starts;
         vector<Integer> task_durations, task_demands;
         for (int i = 0; i < instance.n_tasks; ++i)
-            if (instance.durations[i] > 0_i) {
+            if (instance.durations[i] > 0_i || (keep_zero_durations && instance.demands[r][i] > 0_i)) {
                 task_starts.push_back(starts[i]);
                 task_durations.push_back(instance.durations[i]);
                 task_demands.push_back(instance.demands[r][i]);
@@ -1278,6 +1294,7 @@ auto main(int argc, char * argv[]) -> int
     println("machine posted as: {}", machine_variant);
     println("unary posted as: {}", unary_variant);
     println("variant: {}", variant_name);
+    println("zero durations: {}", zero_durations);
     if (rcpsp::is_multi_mode(instance))
         println("modes posted as: {}", modes_variant);
     if (*variant == Variant::Presolved) {
