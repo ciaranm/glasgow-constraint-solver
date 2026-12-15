@@ -99,7 +99,9 @@
 #include <gcs/constraints/difference.hh>
 #include <gcs/constraints/disjunctive.hh>
 #include <gcs/constraints/element.hh>
+#include <gcs/constraints/equals.hh>
 #include <gcs/constraints/linear.hh>
+#include <gcs/presolvers/cumulative_strengthening/cumulative_strengthening.hh>
 #include <gcs/presolvers/difference_logic.hh>
 #include <gcs/presolvers/inferred_cumulative/inferred_cumulative.hh>
 #include <gcs/presolvers/inferred_disjunctive/inferred_disjunctive.hh>
@@ -115,9 +117,11 @@
 #include <cstdlib>
 #include <exception>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <cxxopts.hpp>
@@ -137,10 +141,12 @@ using namespace gcs;
 using std::cerr;
 using std::cout;
 using std::make_optional;
+using std::map;
 using std::max;
 using std::min;
 using std::nullopt;
 using std::optional;
+using std::pair;
 using std::string;
 using std::to_string;
 using std::vector;
@@ -327,6 +333,11 @@ auto main(int argc, char * argv[]) -> int
                 "Smallest clique worth posting; two makes every conflicting pair a candidate, which "    //
                 "is what Sidorov's binary covers are",                                                   //
                 cxxopts::value<std::size_t>()->default_value("3"))                                       //
+            ("cumulative-strengthening",
+                "Run the CumulativeStrengthening presolver, which derives a Cumulative of lower "
+                "capacity from each posted one whose capacity is not a reachable sum of heights, "
+                "certified by subset-sum strengthening (dev_docs/cumulative-strengthening.md)",
+                cxxopts::value<bool>()->default_value("false"))                                          //
             ("infer-cumulative",                                                                         //
                 "Run the InferredCumulative presolver, which lifts cover inequalities over the "         //
                 "resources' capacity rows into implied Cumulatives with non-unit heights",               //
@@ -403,6 +414,13 @@ auto main(int argc, char * argv[]) -> int
                 "fixes both its duration and its demands, so this is the only instance family where "    //
                 "Cumulative is handed variable lengths and heights rather than constants (#748, #749)",  //
                 cxxopts::value<string>())                                                                //
+            ("fjs",
+                "Read a flexible job-shop instance from PATH, in the normalised layout of the "
+                "SchedulingLab/fjsp-instances collection (Brandimarte, Hurink, Barnes, Dauzere-Peres, "
+                "Kacem, Fattahi, Behnke-Geiger), as a multi-mode instance whose modes are the machines "
+                "each operation may run on. With --modes optional and --unary disjunctive this is one "
+                "optional Disjunctive per machine",
+                cxxopts::value<string>()) //
             ("max-lag-density",
                 "Probability that a pair joined by a precedence path also gets a maximum time " //
                 "lag, which is what turns this into an RCPSP/max instance. Zero, the default, " //
@@ -439,6 +457,13 @@ auto main(int argc, char * argv[]) -> int
                 "Branching value order: smallest (default) or split, which bisects a start " //
                 "time's domain rather than enumerating it",                                  //
                 cxxopts::value<string>()->default_value("smallest"))                         //
+            ("modes",
+                "How a multi-mode instance's renewable resources see the choice of mode: element (the "
+                "default), one task per activity whose duration and demand are element-linked to its "
+                "mode, or optional, one optional task per activity and mode, with constant duration "
+                "and demand, present exactly when that mode is chosen. Optional respects --unary, so "
+                "a capacity-one resource can become an optional Disjunctive",
+                cxxopts::value<string>()->default_value("element")) //
             ("unary",
                 "How to post a renewable resource whose capacity is one: cumulative (the "     //
                 "default, so every resource is handled the same way and a variant comparison " //
@@ -564,9 +589,9 @@ auto main(int argc, char * argv[]) -> int
     rcpsp::Instance instance;
     try {
         auto named = (options_vars.contains("file") ? 1 : 0) + (options_vars.contains("dzn") ? 1 : 0) + (options_vars.contains("jss") ? 1 : 0) +
-            (options_vars.contains("mm") ? 1 : 0);
+            (options_vars.contains("mm") ? 1 : 0) + (options_vars.contains("fjs") ? 1 : 0);
         if (named > 1)
-            throw std::runtime_error{"--file, --dzn, --jss and --mm each name an instance; give only one"};
+            throw std::runtime_error{"--file, --dzn, --jss, --mm and --fjs each name an instance; give only one"};
         if (options_vars.contains("file"))
             instance = rcpsp::read_file(options_vars["file"].as<string>());
         else if (options_vars.contains("dzn"))
@@ -575,6 +600,8 @@ auto main(int argc, char * argv[]) -> int
             instance = rcpsp::read_jss_file(options_vars["jss"].as<string>());
         else if (options_vars.contains("mm"))
             instance = rcpsp::read_mm_file(options_vars["mm"].as<string>());
+        else if (options_vars.contains("fjs"))
+            instance = rcpsp::read_fjs_file(options_vars["fjs"].as<string>());
         else {
             rcpsp::GeneratorOptions gen_opts;
             gen_opts.n_tasks = options_vars["size"].as<int>();
@@ -757,14 +784,22 @@ auto main(int argc, char * argv[]) -> int
         println(cerr, "Error: unknown --unary value '{}'. Supported: cumulative, disjunctive.", unary_variant);
         return EXIT_FAILURE;
     }
+    auto modes_variant = options_vars["modes"].as<string>();
+    if (modes_variant != "element" && modes_variant != "optional") {
+        println(cerr, "Error: unknown --modes value '{}'. Supported: element, optional.", modes_variant);
+        return EXIT_FAILURE;
+    }
+
     // Rejected rather than ignored. Disjunctive carries no demands, so it can
     // only stand in for a capacity-one resource over the tasks that use it ---
     // and with a variable demand, whether a task uses one is itself a decision.
     // Accepting the flag and posting a Cumulative anyway would be a silent
-    // no-op, which is the shape of thing that passes every check.
-    if (unary_variant == "disjunctive" && rcpsp::is_multi_mode(instance)) {
-        println(cerr, "Error: --unary disjunctive cannot be used with --mm: a mode decides whether a task uses a resource,");
-        println(cerr, "       and Disjunctive has no demands to make that conditional on.");
+    // no-op, which is the shape of thing that passes every check. Under
+    // --modes optional that decision is a presence instead, which is exactly
+    // what an optional Disjunctive takes.
+    if (unary_variant == "disjunctive" && rcpsp::is_multi_mode(instance) && modes_variant != "optional") {
+        println(cerr, "Error: --unary disjunctive needs --modes optional on a multi-mode instance: a mode decides whether a");
+        println(cerr, "       task uses a resource, and Disjunctive has no demands to make that conditional on, only presences.");
         return EXIT_FAILURE;
     }
 
@@ -974,6 +1009,22 @@ auto main(int argc, char * argv[]) -> int
         }
     }
 
+    // presence_of(i, m) is the {0, 1} variable saying activity i runs in its
+    // mode m, for --modes optional: created on first use and shared by every
+    // resource, so that each optional task of one (activity, mode) pair has
+    // the same presence. An activity with one mode is always present.
+    map<pair<int, std::size_t>, IntegerVariableID> presences;
+    auto presence_of = [&](int i, std::size_t m) -> IntegerVariableID {
+        if (instance.modes[static_cast<std::size_t>(i)].size() == 1)
+            return constant_variable(1_i);
+        auto [it, inserted] = presences.try_emplace(pair{i, m}, constant_variable(0_i));
+        if (inserted) {
+            it->second = problem.create_integer_variable(0_i, 1_i, "present" + to_string(i) + "_" + to_string(m));
+            problem.post(EqualsIff{mode_vars[static_cast<std::size_t>(i)], constant_variable(Integer{static_cast<long long>(m)}), it->second == 1_i});
+        }
+        return it->second;
+    };
+
     for (std::size_t r = 0; r < instance.capacities.size(); ++r) {
         // Multi-mode: the durations and demands are variables, so this resource
         // gets the element-linked ones rather than the instance's numbers. A
@@ -981,6 +1032,36 @@ auto main(int argc, char * argv[]) -> int
         // resource --- the same "it can never occupy this" test as the
         // single-mode case below, which now has to hold across every mode
         // instead of for the one.
+        // Under --modes optional, each (activity, mode) that runs for some time
+        // and uses this resource is its own task, with that mode's constant
+        // duration and demand, present exactly when the mode is chosen. The
+        // element-linked durations still carry the precedences and the
+        // makespan; only the resources see the modes this way.
+        if (rcpsp::is_multi_mode(instance) && modes_variant == "optional") {
+            vector<IntegerVariableID> task_starts, task_durations, task_demands, task_presences;
+            for (int i = 0; i < instance.n_tasks; ++i) {
+                const auto & modes = instance.modes[static_cast<std::size_t>(i)];
+                for (std::size_t m = 0; m < modes.size(); ++m)
+                    if (modes[m].duration > 0_i && modes[m].demands[r] > 0_i) {
+                        task_starts.push_back(starts[i]);
+                        task_durations.push_back(constant_variable(modes[m].duration));
+                        task_demands.push_back(constant_variable(modes[m].demands[r]));
+                        task_presences.push_back(presence_of(i, m));
+                    }
+            }
+            if (task_starts.empty())
+                continue;
+            if (unary_variant == "disjunctive" && instance.capacities[r] == 1_i) {
+                if (task_starts.size() >= 2)
+                    problem.post(Disjunctive{task_starts, task_durations, task_presences}.with_rules(disjunctive_rules));
+            }
+            else
+                problem.post(
+                    Cumulative{task_starts, task_durations, task_demands, task_presences, constant_variable(instance.capacities[r])}.with_rules(
+                        cumulative_rules));
+            continue;
+        }
+
         if (rcpsp::is_multi_mode(instance)) {
             vector<IntegerVariableID> task_starts, task_durations, task_demands;
             for (int i = 0; i < instance.n_tasks; ++i) {
@@ -1080,6 +1161,11 @@ auto main(int argc, char * argv[]) -> int
             presolver.with_proof_mutation(gcs::innards::inferred_disjunctive_mutation::ClaimHigherMakespanBound{});
         problem.add_presolver(presolver);
     }
+
+    auto strengthening_stats = std::make_shared<CumulativeStrengtheningStats>();
+    auto cumulative_strengthening = options_vars["cumulative-strengthening"].as<bool>();
+    if (cumulative_strengthening)
+        problem.add_presolver(CumulativeStrengthening{strengthening_stats});
 
     auto cumulative_stats = std::make_shared<InferredCumulativeStats>();
     auto infer_cumulative = options_vars["infer-cumulative"].as<bool>();
@@ -1192,6 +1278,8 @@ auto main(int argc, char * argv[]) -> int
     println("machine posted as: {}", machine_variant);
     println("unary posted as: {}", unary_variant);
     println("variant: {}", variant_name);
+    if (rcpsp::is_multi_mode(instance))
+        println("modes posted as: {}", modes_variant);
     if (*variant == Variant::Presolved) {
         println("presolver_edges_lifted: {}", presolver_stats->edges_lifted);
         println("presolver_nodes: {}", presolver_stats->nodes);
@@ -1206,6 +1294,12 @@ auto main(int argc, char * argv[]) -> int
         println("inferred_disjunctive_capacity_bound: {}", disjunctive_stats->largest_capacity_bound.raw_value);
         // What of that L the proof actually contains.
         println("inferred_disjunctive_certified_bound: {}", disjunctive_stats->certified_makespan_bound.raw_value);
+    }
+    if (cumulative_strengthening) {
+        println("cumulative_strengthening_donors_seen: {}", strengthening_stats->donors_seen);
+        println("cumulative_strengthening_donors_strengthened: {}", strengthening_stats->donors_strengthened);
+        println("cumulative_strengthening_capacity_units_removed: {}", strengthening_stats->capacity_units_removed.raw_value);
+        println("cumulative_strengthening_converted_heights: {}", strengthening_stats->converted_heights);
     }
     if (infer_cumulative) {
         println("inferred_cumulative_tasks: {}", cumulative_stats->tasks);
