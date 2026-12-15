@@ -294,6 +294,10 @@ auto main(int argc, char * argv[]) -> int
             ("stats", "Print full solve statistics")                              //
             ("timeout", "Abort the solve after this many seconds (0 = no limit)", //
                 cxxopts::value<double>()->default_value("0"))                     //
+            ("node-limit",
+                "Stop the search once it has branched at this many nodes (0 = no limit). Unlike --timeout this is "
+                "deterministic: the same limit explores the same tree on every machine, with or without --prove",
+                cxxopts::value<unsigned long long>()->default_value("0")) //
             ;
 
         options.add_options("Instance")                                                                      //
@@ -1146,7 +1150,8 @@ auto main(int argc, char * argv[]) -> int
     vector<Integer> best_starts, best_modes, best_durations;
     bool proven = false;
 
-    auto stats = bench::solve_with_timeout(options_vars["timeout"].as<double>(), problem,
+    bench::LimitedSolveCounts limit_counts;
+    auto stats = bench::solve_with_limits(options_vars["timeout"].as<double>(), options_vars["node-limit"].as<unsigned long long>(), problem,
         SolveCallbacks{.solution = [&](const CurrentState & s) -> bool {
                            best_makespan = s(makespan);
                            best_starts.clear();
@@ -1170,7 +1175,7 @@ auto main(int argc, char * argv[]) -> int
                        },
             .branch = branch_with(*var_order, *val_order),
             .completed = [&]() { proven = true; }},
-        options_vars.contains("prove") ? make_optional<ProofOptions>(options_vars["proof-files-basename"].as<string>()) : nullopt);
+        options_vars.contains("prove") ? make_optional<ProofOptions>(options_vars["proof-files-basename"].as<string>()) : nullopt, &limit_counts);
 
     string status;
     if (! best_makespan)
@@ -1251,6 +1256,8 @@ auto main(int argc, char * argv[]) -> int
     }
     println("solutions: {}", stats.solutions);
     println("recursions: {}", stats.recursions);
+    println("branch nodes: {}", limit_counts.branch_nodes);
+    println("node limit reached: {}", limit_counts.node_limit_reached ? "yes" : "no");
     println("propagations: {}", stats.propagations);
     println("wall_time_s: {:.6f}", static_cast<double>(stats.solve_time.count()) / 1.0e6);
 
