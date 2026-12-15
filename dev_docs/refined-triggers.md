@@ -218,9 +218,10 @@ in **lockstep** with the watches — whatever the watches restore to, the bookke
 restores to the matching value.
 
 This is deliberately *not* `state.add_constraint_state` (see
-[constraints.md](constraints.md)): that snapshots the entire constraint-state
-vector on every `new_epoch` (so per-clause bookkeeping would cost O(store) per
-node), and its per-epoch granularity does not track the per-`propagate()` watch
+[constraints.md](constraints.md)): a slot is saved whole the first time it is
+reached in an epoch (so per-clause bookkeeping in one slot would cost O(store) per
+node; this was decided when every slot was copied at every `new_epoch`, which
+cost the same), and its per-epoch granularity does not track the per-`propagate()` watch
 restore (the root epoch sees several propagates across restarts). `watch_state` is
 trailed (cost proportional to writes) and aligned with the watch restore.
 

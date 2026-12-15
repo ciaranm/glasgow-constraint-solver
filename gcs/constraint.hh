@@ -69,8 +69,10 @@ namespace gcs
          * has delegated itself to a child, which has been installed in full".
          *
          * When allocating constraint state, allocate it only for a branch that can
-         * actually be reached: State::new_epoch deep-copies every slot at every search
-         * node, so a slot for an unreachable branch costs on every node of the search.
+         * actually be reached. State saves a slot onto its trail the first time a
+         * propagator reaches it in each search node, so a slot nothing reaches no
+         * longer costs anything per node, as it did when every slot was copied at every
+         * node; it is still a slot with no purpose.
          */
         virtual auto prepare(innards::Propagators &, innards::State &, innards::ProofModel * const) -> bool
         {

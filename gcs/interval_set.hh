@@ -44,8 +44,8 @@ namespace gcs
         // Inline capacity tuned for the dominant case in the solver: variable
         // domains usually start as a single contiguous interval, and after a
         // handful of != assertions still have ≤ 2 intervals. Bigger values pay
-        // for unused inline storage on every variable and on every snapshot
-        // copy at new_epoch().
+        // for unused inline storage on every variable and on every copy State
+        // saves onto its trail before changing a domain.
         static constexpr std::size_t inline_intervals = 2;
         using Intervals = gch::small_vector<std::pair<Int_, Int_>, inline_intervals>;
         Intervals intervals;

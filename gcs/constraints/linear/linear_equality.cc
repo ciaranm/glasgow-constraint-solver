@@ -196,8 +196,9 @@ auto ReifiedLinearEquality::prepare(Propagators &, State & initial_state, ProofM
     // must-hold branch folds -- must-not-hold is a different (not-equals) algorithm
     // and the undecided branch only inspects a single residual variable -- so the
     // state is reachable exactly when the condition may hold. Skipping the
-    // unreachable cases is not just tidiness: State::new_epoch deep-copies every
-    // constraint-state slot at every search node.
+    // unreachable cases was a speed matter while State copied every
+    // constraint-state slot at every search node; now that it saves a slot only when
+    // it is reached, it is tidiness.
     if (! holds_alternative<consistency::Tabulated>(_level)) {
         auto n_terms = visit([](const auto & cv) { return cv.terms.size(); }, _sanitised);
         auto may_hold = holds_alternative<evaluated_reif::MustHold>(_evaluated_cond) || holds_alternative<evaluated_reif::Undecided>(_evaluated_cond);

@@ -1874,9 +1874,10 @@ runs that scenario verbatim.
 
 `State::on_backtrack` is not reachable from a propagator's `const State &`, so
 the restoration goes through the trailed constraint state. Putting `Do` itself
-there would make entering an epoch `O(n + m)`, since gcs copies the whole
-constraint-state vector at every `new_epoch`. So what is trailed is **one
-number**: the length of an undo trail that lives in the propagator's own
+there would make every node it runs in `O(n + m)`, since State saves a slot
+whole the first time it is reached in an epoch (and, when this was written,
+copied the whole constraint-state vector at every `new_epoch`). So what is
+trailed is **one number**: the length of an undo trail that lives in the propagator's own
 (untrailed) memory. Entering an epoch is `O(1)`; the next call after a backtrack
 pops the trail down to the restored mark, which restores exact values. Doing that
 lazily is safe precisely *because* the values are exact and do not depend on the

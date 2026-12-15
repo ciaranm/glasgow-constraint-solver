@@ -103,23 +103,29 @@ is touched for a `ConstantIntegerVariableID` query.
 ## `State` storage
 
 `gcs/innards/state.hh` declares the `State` class. The implementation in
-`gcs/innards/state.cc` keeps all variable domains in a single member of
+`gcs/innards/state.cc` keeps every variable's domain in one member of
 `State::Imp`:
 
 ```cpp
-list<vector<IntervalSet<Integer>>> integer_variable_states;
+vector<IntervalSet<Integer>> domains;
 ```
 
-The outer `list` is a stack of epochs (see below). The inner `vector` is
-indexed by `SimpleIntegerVariableID::index`, and each element holds the
-current domain of one variable.
+It is indexed by `SimpleIntegerVariableID::index`, and each element is the
+current domain of one variable. There is only ever one copy of it: search
+changes it in place, and backtracking puts back what changed from a trail
+(see below). Constraint state lives the same way, in one
+`vector<ConstraintState>`.
 
 `allocate_integer_variable_with_state(lower, upper)` appends a new
-`IntervalSet<Integer>` with the single interval `[lower, upper]` to the
-current top epoch's vector and returns its index as a
-`SimpleIntegerVariableID`. There is no separate "I'm a constant" path
-within `State` — `ConstantIntegerVariableID`s are handled entirely by
-short-circuiting in the entry points and never reach storage.
+`IntervalSet<Integer>` with the single interval `[lower, upper]` and
+returns its index as a `SimpleIntegerVariableID`. Only the root epoch may
+allocate one: a variable created inside an epoch would outlive it, still
+holding whatever its domain had become, so this throws
+`UnexpectedException` instead. (Before trailing, such a variable went into
+the top epoch's copy alone, and the epochs below it were one short.) There is
+no separate "I'm a constant" path within `State` —
+`ConstantIntegerVariableID`s are handled entirely by short-circuiting in
+the entry points and never reach storage.
 
 ### `IntervalSet` representation
 
@@ -155,44 +161,59 @@ must not rely on that.
 
 ## Epochs and backtracking
 
-`State` supports chronological backtracking by keeping one snapshot per
-epoch. `integer_variable_states` and `constraint_states` are each a
-`list` of epochs, and every epoch is a `vector` holding every domain, or
-every piece of constraint state. Only the last epoch is live: every read
-and write goes through `.back()`. `new_epoch()` pushes a copy of the
-current epoch, and `backtrack()` pops back to the epoch its `Timestamp`
-names.
+`State` supports chronological backtracking by **trailing**: the first time a
+domain or a piece of constraint state is about to change in an epoch, its old
+value is pushed onto a trail, and `backtrack()` pops the trail down to the
+epoch's mark, putting each old value back. `new_epoch()` only records where
+each trail stands, so entering an epoch costs nothing, and leaving one costs
+what changed in it.
 
-Popped epochs are not freed. `backtrack()` moves them onto a spare list,
-and `new_epoch()` copies into a spare epoch's storage when one is there.
-It allocates only when the search goes deeper than it has been before,
-so the spare list never holds more than that deepest point and peak
-memory is unchanged. Without this, a model with tens of thousands of
-variables allocates megabytes per node. glibc hands each freed copy back
-to the kernel, and the next node faults it in again (#1063).
+How a slot knows it has been saved already: each domain and each constraint
+state slot carries the serial of the epoch that last saved it (`domain_saved_in`,
+`constraint_state_saved_in`), and the save is a comparison with the current
+epoch's serial. A trail entry keeps the slot's previous serial as well as its
+previous value, and backtracking restores both, so a write after a backtrack
+into an epoch that already saved the slot is correctly not saved again. Serials
+are never reused: a second sibling at the same depth must not mistake its
+predecessor's stamps for its own. The root epoch has serial 0, which every slot
+starts with, so writes at the root are never saved; nothing backtracks past the
+root.
 
-The two kinds of state are copied differently. Domains are
-copy-assigned, which also reuses each `IntervalSet`'s own storage.
-Constraint state is cleared and then copy-constructed, because
-copy-assigning a `std::any` clones, transfers and destroys, which costs
-more than the fresh copy. See `copy_epoch` in `state.cc`.
+The two kinds of state are saved at different points:
 
-Either way, every `IntervalSet` and every piece of constraint state is
-deep-copied at every node, and reusing the storage does not change that.
-With the inline-2 small-vector the copy is cheap for the dominant cases
-(one or two intervals copied by value, no heap touch), but it becomes a
-real cost for variables with many fragmented intervals.
+- **Domains** are saved by each `change_state_for_*` immediately before its
+  first mutation, after the `NoChange` early returns. That includes the
+  mutations that end in `Contradiction`: the bound and range erasers empty
+  the set first and test it afterwards, and the search backtracks out of the
+  contradiction, so the emptied domain has to come back too.
+- **Constraint state** is saved on the first `get_constraint_state` in the
+  epoch. A propagator reaches its state through a mutable reference from a
+  `const State &`, so a read cannot be told from a write. The reference stays
+  valid, because the live value is not moved; only a copy goes on the trail.
+  A slot that nothing reaches in a node costs nothing there.
+
+What this replaced, and why: until trailing, every epoch was a whole copy of
+every domain and every constraint state slot, taken at every node (#1113 then
+kept popped epochs' storage for reuse, #1063). Instrumenting that showed a
+typical node changing 10–40% of the domains it copied (one in 10,000 on a
+long chain), and the copies made peak memory depth × variables: 1.65 GB on
+`magic_series --size=300`, 5.5 GB on a 10,000-deep chain.
 
 `Timestamp` (returned by `new_epoch`, accepted by `backtrack`) records
 the epoch index plus a count of guesses, so the guess list is also
 restored on backtrack.
 
 `on_backtrack(callback)` registers a callback to run when this epoch is
-backtracked off; useful for constraints that need to undo non-domain
-state. For longer-lived per-constraint state that should be restored
-automatically on backtrack, use `add_constraint_state` — see the
-"Backtrackable propagator state" section in
+backtracked off, after the trail has been restored; useful for constraints
+that need to undo non-domain state. For longer-lived per-constraint state
+that should be restored automatically on backtrack, use
+`add_constraint_state` — see the "Backtrackable propagator state" section in
 [constraints.md](constraints.md).
+
+`clone()` gives a new `State` that starts at a root of its own, holding the
+live domains and constraint state with an empty trail. Its callers clone
+`Problem`'s initial state (a root already) and snapshot a `CurrentState` for
+reading, and neither backtracks the clone.
 
 ## Inference: `change_state_for_*` and the `NoChange` rule
 
@@ -240,7 +261,8 @@ The rule each `change_state_for_*` follows is:
    `contains(value)`).
 2. Decide `NoChange` or `Contradiction` from (1) **before** any mutation —
    return immediately if so.
-3. If a mutation is going to happen, do it.
+3. If a mutation is going to happen, save the domain onto the trail
+   (`save_domain`), then do it.
 4. Decide between `Instantiated`, `BoundsChanged`, and
    `InteriorValuesChanged` from the post-mutation state combined with
    what was true before.
@@ -358,9 +380,9 @@ after computing the answer in the actual variable's coordinate system.
 
 - **Don't keep references to `IntervalSet`s across calls that might
   mutate `State`.** `state_of(var)` returns a reference into the
-  current epoch's vector; allocating a new variable can invalidate that
-  reference (the inner `vector` may resize), and `new_epoch()` /
-  `backtrack()` change the active epoch.
+  domain vector; allocating a new variable can invalidate that
+  reference (the `vector` may resize), and `backtrack()` assigns the
+  saved value back over it.
 
 - **Pick `_immutable` vs `_mutable` by intent, not by what works.**
   Calling `each_value_immutable` with the intention of modifying the

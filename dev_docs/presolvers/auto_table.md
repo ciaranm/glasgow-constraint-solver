@@ -402,7 +402,7 @@ anything of its own (`auto_table.cc:46`, `:65`, `:99`):
 - **One backtrack line per subproblem node**, a `rup` written at level
   `depth` (its parent's propagation level) on the way out, over the negated
   guesses and **every** selector literal found so far (`:99-106`,
-  and `innards/state.cc:821-828`, which yields the extra conditions first).
+  and `innards/state.cc:886-894`, which yields the extra conditions first).
   The line at the subproblem's root is
   `s_0 ∨ … ∨ s_{T−1}`, the table's at-least-one, at level 0, which the
   search never forgets. Each node's propagation lines go at level
@@ -1278,7 +1278,7 @@ carries a hint of this presolver's, because there is none.
    - **Per propagator:** the difference propagator's first-call memory must
      survive, or be redone after, a backtrack past the call; and
      `propagate_extensional`'s trim marker must live in backtrackable state,
-     sharing an existing slot rather than adding a deep-copied one, or use
+     sharing an existing slot rather than adding another, or use
      the trail-mark technique `ExtensionalCompactTable` uses. Each
      wants a pseudo-root `AutoTable` lane (`difference_test`,
      `difference_logic_presolver_test`, `table_test` with a wide column).
