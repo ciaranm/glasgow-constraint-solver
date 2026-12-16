@@ -130,7 +130,8 @@ auto main(int argc, char * argv[]) -> int
                 cxxopts::value<string>())                                                                        //
             ("all", "Enumerate every packing rather than stopping at the first")                                 //
             ("timeout", "Abort the solve after this many seconds", cxxopts::value<double>()->default_value("0")) //
-            ("node-limit", "Stop the search once it has branched at this many nodes (0 = no limit); deterministic, unlike --timeout",
+            ("node-limit",
+                "Stop the search once it has taken this many branches, failed ones included (0 = no limit); deterministic, unlike --timeout",
                 cxxopts::value<unsigned long long>()->default_value("0"))                                       //
             ("instance", "Built-in instance to solve", cxxopts::value<string>()->default_value("tight"))        //
             ("sizes", "Comma-separated square sizes, instead of a built-in instance", cxxopts::value<string>()) //
@@ -272,7 +273,7 @@ auto main(int argc, char * argv[]) -> int
         options_vars.contains("prove") ? make_optional<ProofOptions>(options_vars["proof-files-basename"].as<string>()) : nullopt, &limit_counts);
 
     println("packings: {}", stats.solutions);
-    println("branch nodes: {}", limit_counts.branch_nodes);
+    println("branches: {}", limit_counts.branches);
     println("node limit reached: {}", limit_counts.node_limit_reached ? "yes" : "no");
     if (options_vars.contains("stats"))
         print("{}", stats);

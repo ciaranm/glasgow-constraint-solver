@@ -295,7 +295,7 @@ auto main(int argc, char * argv[]) -> int
             ("timeout", "Abort the solve after this many seconds (0 = no limit)", //
                 cxxopts::value<double>()->default_value("0"))                     //
             ("node-limit",
-                "Stop the search once it has branched at this many nodes (0 = no limit). Unlike --timeout this is "
+                "Stop the search once it has taken this many branches, failed ones included (0 = no limit). Unlike --timeout this is "
                 "deterministic: the same limit explores the same tree on every machine, with or without --prove",
                 cxxopts::value<unsigned long long>()->default_value("0")) //
             ;
@@ -1256,7 +1256,7 @@ auto main(int argc, char * argv[]) -> int
     }
     println("solutions: {}", stats.solutions);
     println("recursions: {}", stats.recursions);
-    println("branch nodes: {}", limit_counts.branch_nodes);
+    println("branches: {}", limit_counts.branches);
     println("node limit reached: {}", limit_counts.node_limit_reached ? "yes" : "no");
     println("propagations: {}", stats.propagations);
     println("wall_time_s: {:.6f}", static_cast<double>(stats.solve_time.count()) / 1.0e6);
