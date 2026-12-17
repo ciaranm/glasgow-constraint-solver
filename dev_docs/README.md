@@ -112,10 +112,10 @@ library. For an introduction to *using* the solver, start with the top-level
   against published optima before spending anything, then the sweeps.
   Start here rather than at the sweep harness.
 - [Per-rule firing counters](rule-counters.md) — what
-  `GCS_SCHEDULING_RULE_STATS` prints for each `Cumulative` and
-  `Disjunctive` propagation rule, what the four numbers mean, and the one
-  way they are easy to misquote: `already_true` is a candidate count on
-  most rows and a detection count on two, and neither is the same
+  `GCS_SCHEDULING_RULE_STATS` prints for each `Cumulative`, `Disjunctive`
+  and `Disjunctive2D` propagation rule, what the four numbers mean, and the
+  one way they are easy to misquote: `already_true` is a candidate count on
+  most rows and a detection count on a few, and neither is the same
   quantity a standalone simulation of a rule reports. Use when deciding
   whether a rule earns its sweep.
 - [Benchmarking](benchmarking.md) — the curated set of benchmarks for
