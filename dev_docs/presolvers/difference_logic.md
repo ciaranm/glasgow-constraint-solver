@@ -410,7 +410,7 @@ reasons keep them out:
 - **Other presolvers, and order.** It runs in the order the presolvers were
   added:
   - `examples/rcpsp` adds it before `InferredDisjunctive` and
-    `InferredCumulative` (`rcpsp.cc:894`, `:1078`, `:1092`).
+    `InferredCumulative` (`rcpsp.cc:949`, `:1182`, `:1201`).
   - The front ends add no other presolver.
   - It never reads another presolver's output. A derived `Cumulative` is no
     donor of its own, and it lifts nothing from one.

@@ -268,7 +268,7 @@ edge-finding, not-first / not-last and the elastic rung requested shows all
 their calls at 0. The search is 59,452 recursions against the default's 985,
 since the overload check itself is gone too. The implications "not-first /
 not-last implies edge-finding" and "published implies not-first / not-last" are
-the `examples/rcpsp` driver's (`rcpsp.cc:855-857`), not the library's. In the
+the `examples/rcpsp` driver's (`rcpsp.cc:910-912`), not the library's. In the
 library, `not_first_not_last` alone fires with edge-finding's calls at 0, and
 `not_first_not_last_published` alone does nothing.
 
@@ -1991,10 +1991,10 @@ the part a reader of the presolver documents needs.
   multi-mode `.mm` (the one family with variable lengths and heights) and
   job-shop `.jss`. It has a flag for each rule that is off by default. There
   is none for `time_table`, `overload` or `profile_overload`, which are always
-  on there. Two presolvers have flags: `--infer-disjunctive` and
-  `--infer-cumulative` (`rcpsp.cc:1078`, `1092`). `DifferenceLogic` is reached
-  through `--variant=presolved` (`rcpsp.cc:894`). There is no way to run
-  `CumulativeStrengthening`.
+  on there. Three presolvers have flags: `--infer-disjunctive`,
+  `--cumulative-strengthening` (since #1504) and `--infer-cumulative`
+  (`rcpsp.cc:1182`, `1188`, `1201`). `DifferenceLogic` is reached through
+  `--variant=presolved` (`rcpsp.cc:949`).
 - **Instances.** `/cluster/ciaran/claude/scheduling-instances/rcpsp/` holds the
   sets above, plus thirteen MiniZinc Challenge RCPSP instances (`00.dzn` to
   `15.dzn`, with gaps) and `rcpsp.mzn`.

@@ -252,7 +252,7 @@ flag that turns it on, per front end.
 
 | Entry point | MiniZinc / FlatZinc | XCSP3 | CPMpy | SCP `s_expr` | Notes |
 |---|---|---|---|---|---|
-| `CumulativeStrengthening` (presolver) | `frontend gap (#983)` | `frontend gap (#983)` | `frontend gap (#983)` | `frontend gap (#1374)` | C++ API, `Problem::add_presolver(CumulativeStrengthening{…})`; no example adds it: `examples/rcpsp` has no flag[^fe] |
+| `CumulativeStrengthening` (presolver) | `frontend gap (#983)` | `frontend gap (#983)` | `frontend gap (#983)` | `frontend gap (#1374)` | C++ API, `Problem::add_presolver(CumulativeStrengthening{…})`; `examples/rcpsp --cumulative-strengthening` since #1504[^fe] |
 
 #983 (open) tabulates all three scheduling presolvers as reachable from no
 front end, and asks whether each should get a flag or whether there should be
@@ -267,14 +267,17 @@ callers are its own test, `disjunctive_2d_presolver_test.cc` and
 `examples/rcpsp` adds `DifferenceLogic`, `InferredDisjunctive` and
 `InferredCumulative`. The audit's measurements on `rcpsp` used a local
 one-flag patch (`tmp/fd-sched/cumulative_strengthening/src-rcpsp`, never
-committed).
+committed). Since #1504, `examples/rcpsp` adds it under
+`--cumulative-strengthening` (`rcpsp.cc:1188`) and prints its stats, and the
+`rcpsp_strengthening` lane verifies a proof through it
+(`sample-strengthening.dzn`, `donors_strengthened: 1`).
 
 The donors it reads:
 
 | Donor | Read as |
 |---|---|
 | `Cumulative` (any of its three constructors) | `cumulative_donor_view`: per-task reduction, as above |
-| `Disjunctive2D`, each axis | the projection `Disjunctive2D` resolves in `prepare()` and publishes from `install_propagators` (`disjunctive_2d.cc:657`, `:706`): every length, height and the capacity already constants (`PublishedCumulativeDonor`); variable sizes enter at their declared floors |
+| `Disjunctive2D`, each axis | the projection `Disjunctive2D` resolves in `prepare()` and publishes from `install_propagators` (`disjunctive_2d.cc:691`, `:740`): every length, height and the capacity already constants (`PublishedCumulativeDonor`); variable sizes enter at their declared floors |
 | `Disjunctive` | not read. A unary resource has nothing to subset-sum |
 | a resource written as linear inequalities | not read |
 
