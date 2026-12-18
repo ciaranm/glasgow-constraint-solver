@@ -1439,7 +1439,7 @@ What to read out of it:
 - **Without a condition inference during search, conditional edges cost
   search.** On the pairwise disjunctive machine the global model takes 6× the
   decomposition's nodes (1,667 against 277). The decomposition posts each
-  conditional edge as a `LinearGreaterThanEqualIf` (`rcpsp.cc:889`); one whose
+  conditional edge as a `LinearGreaterThanEqualIf` (`rcpsp.cc:944`); one whose
   edge the bounds falsify fixes its own Boolean, and this propagator never
   does. That is the bounds-side check of the paper's §5.4 (an implied edge
   that the bounds falsify propagates `b ↦ ⊥`), which the paper's final
@@ -1510,7 +1510,7 @@ this family's `pol`, `rup` and `del` lines. VeriPB times are single runs.*
 - **Assertions carrying this family's hint: none**, because there is no hint.
   At `Inferences` the family's assertions are the unannotated ones (on these
   generated single-mode instances the `global` variants post no linear
-  inequality, the other unhinted family — `rcpsp.cc:920-926` posts one only for
+  inequality, the other unhinted family — `rcpsp.cc:975-981` posts one only for
   variable durations or a `.sch` source — and every unannotated line has one of
   this family's shapes): 81 of the 83 assertions on the chain fixpoint at
   `n = 40` are this family's pushes (of the other two, one is the unhinted

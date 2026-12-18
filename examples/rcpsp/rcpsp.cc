@@ -1043,12 +1043,6 @@ auto main(int argc, char * argv[]) -> int
     };
 
     for (std::size_t r = 0; r < instance.capacities.size(); ++r) {
-        // Multi-mode: the durations and demands are variables, so this resource
-        // gets the element-linked ones rather than the instance's numbers. A
-        // task is left out when *no* mode has it both running and using this
-        // resource --- the same "it can never occupy this" test as the
-        // single-mode case below, which now has to hold across every mode
-        // instead of for the one.
         // Under --modes optional, each (activity, mode) that runs for some time
         // and uses this resource is its own task, with that mode's constant
         // duration and demand, present exactly when the mode is chosen. The
@@ -1079,6 +1073,12 @@ auto main(int argc, char * argv[]) -> int
             continue;
         }
 
+        // Multi-mode: the durations and demands are variables, so this resource
+        // gets the element-linked ones rather than the instance's numbers. A
+        // task is left out when *no* mode has it both running and using this
+        // resource --- the same "it can never occupy this" test as the
+        // single-mode case below, which now has to hold across every mode
+        // instead of for the one.
         if (rcpsp::is_multi_mode(instance)) {
             vector<IntegerVariableID> task_starts, task_durations, task_demands;
             for (int i = 0; i < instance.n_tasks; ++i) {
