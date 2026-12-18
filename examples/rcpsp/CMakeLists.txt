@@ -155,6 +155,13 @@ set_tests_properties(rcpsp_rule_counters_knapsack_on PROPERTIES PASS_REGULAR_EXP
 add_test(NAME rcpsp_jss COMMAND ${GCS_BASH} ${CMAKE_SOURCE_DIR}/run_test_and_verify.bash --basename rcpsp_jss
     $<TARGET_FILE:rcpsp> --jss ${CMAKE_CURRENT_SOURCE_DIR}/sample.jss)
 
+# A node limit stops search part-way, before it explores the next branch, so the
+# proof must end with the bounds it had established rather than with optimality:
+# 20 branches reach makespan 27, and the proof concludes BOUNDS 0 27. Unlike a
+# timeout this is the same search on every machine, so the lane is not flaky.
+add_test(NAME rcpsp_jss_node_limit COMMAND ${GCS_BASH} ${CMAKE_SOURCE_DIR}/run_test_and_verify.bash --basename rcpsp_jss_node_limit
+    $<TARGET_FILE:rcpsp> --jss ${CMAKE_CURRENT_SOURCE_DIR}/sample.jss --node-limit 20)
+
 # The same instance with every unary rule on, which is the end-to-end proof
 # check for all four of those certificates over a model read from a file rather
 # than over a propagator fixture. sample.jss is chosen so that each rule
