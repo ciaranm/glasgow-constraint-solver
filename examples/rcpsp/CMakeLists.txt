@@ -196,6 +196,41 @@ add_test(NAME rcpsp_mm COMMAND ${GCS_BASH} ${CMAKE_SOURCE_DIR}/run_test_and_veri
 add_test(NAME rcpsp_mm_energetic COMMAND ${GCS_BASH} ${CMAKE_SOURCE_DIR}/run_test_and_verify.bash --basename rcpsp_mm_energetic
     $<TARGET_FILE:rcpsp> --mm ${CMAKE_CURRENT_SOURCE_DIR}/sample.mm --cumulative-energetic-edge-finding)
 
+# The same instance with each (activity, mode) pair as its own optional task,
+# present exactly when that mode is chosen, rather than one task whose duration
+# and demands are element-linked to the mode: the other way of modelling modes,
+# and the one that reaches Cumulative's presence handling from a file.
+add_test(NAME rcpsp_mm_optional COMMAND ${GCS_BASH} ${CMAKE_SOURCE_DIR}/run_test_and_verify.bash --basename rcpsp_mm_optional
+    $<TARGET_FILE:rcpsp> --mm ${CMAKE_CURRENT_SOURCE_DIR}/sample.mm --modes optional)
+
+# The flexible job-shop reader. sample.fjs is a small generated instance (four
+# jobs, three machines, at most two eligible machines per operation), chosen so
+# that the presence rules fire in both optional models: three firings of
+# cumulative_presence under --modes optional, three of disjunctive_presence
+# under --unary disjunctive, and the unary rules cut 1451 recursions to 400.
+add_test(NAME rcpsp_fjs COMMAND ${GCS_BASH} ${CMAKE_SOURCE_DIR}/run_test_and_verify.bash --basename rcpsp_fjs
+    $<TARGET_FILE:rcpsp> --fjs ${CMAKE_CURRENT_SOURCE_DIR}/sample.fjs)
+add_test(NAME rcpsp_fjs_optional COMMAND ${GCS_BASH} ${CMAKE_SOURCE_DIR}/run_test_and_verify.bash --basename rcpsp_fjs_optional
+    $<TARGET_FILE:rcpsp> --fjs ${CMAKE_CURRENT_SOURCE_DIR}/sample.fjs --modes optional)
+add_test(NAME rcpsp_fjs_optional_disjunctive COMMAND ${GCS_BASH} ${CMAKE_SOURCE_DIR}/run_test_and_verify.bash --basename rcpsp_fjs_optional_disjunctive
+    $<TARGET_FILE:rcpsp> --fjs ${CMAKE_CURRENT_SOURCE_DIR}/sample.fjs --modes optional --unary disjunctive
+    --disjunctive-edge-finding --disjunctive-not-first-not-last --disjunctive-overload
+    --disjunctive-detectable-precedences-set)
+
+# Instantaneous operations kept on their machines (--zero-durations keep): a
+# strict Disjunctive forbids a zero-length task from sitting strictly inside
+# another, and sample-zero.jss (a generated 4x3 job shop, a third of whose
+# operations take no time) is where that leaf check does the work: 7
+# zero_length_escape contradictions in 80 recursions.
+add_test(NAME rcpsp_jss_zero_durations COMMAND ${GCS_BASH} ${CMAKE_SOURCE_DIR}/run_test_and_verify.bash --basename rcpsp_jss_zero_durations
+    $<TARGET_FILE:rcpsp> --jss ${CMAKE_CURRENT_SOURCE_DIR}/sample-zero.jss --unary disjunctive --zero-durations keep)
+
+# The CumulativeStrengthening presolver from a file: every demand in
+# sample-strengthening.dzn is even and the capacity is 7, so it derives a
+# Cumulative of capacity 6 (donors_strengthened: 1).
+add_test(NAME rcpsp_strengthening COMMAND ${GCS_BASH} ${CMAKE_SOURCE_DIR}/run_test_and_verify.bash --basename rcpsp_strengthening
+    $<TARGET_FILE:rcpsp> --dzn ${CMAKE_CURRENT_SOURCE_DIR}/sample-strengthening.dzn --cumulative-strengthening)
+
 # A deadline one below the optimum, so this reaches UNSATISFIABLE rather than
 # BOUNDS: the refutation has to rule out every mode selection as well as every
 # schedule, which is the conclusion the mode variables and the budget row are

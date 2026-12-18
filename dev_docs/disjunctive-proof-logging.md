@@ -61,6 +61,17 @@ file has no job-shop case in it. `--unary disjunctive` then posts one
 the capacity-one `Cumulative` saying the same thing, which is the
 control arm.
 
+`examples/rcpsp --fjs` reads a *flexible* job shop (the normalised
+layout of the SchedulingLab/fjsp-instances collection: Brandimarte,
+Hurink, Barnes and others) as a multi-mode instance whose modes are the
+machines an operation may run on. With `--modes optional --unary
+disjunctive` that is one *optional* `Disjunctive` per machine, an
+operation's task on a machine present exactly when that machine is
+chosen (`EqualsIff` on the mode variable), which is the instance family
+for the presence rules; `--modes optional` without `--unary disjunctive`
+gives the capacity-one optional `Cumulative` instead. `--modes optional`
+works on the PSPLIB multi-mode sets too.
+
 Two cautions for anyone taking numbers from it. The two globals do
 **not** search alike at their defaults — `Cumulative` has the overload
 check on and `Disjunctive` does not, while `Disjunctive` has detectable
