@@ -28,12 +28,12 @@ namespace gcs::innards
 
     struct RUPProofRule
     {
-        std::optional<std::vector<ProofLine>> lines;
+        std::optional<std::vector<ProofLine>> lines = std::nullopt;
 
-        /// Hint with the group of the constraint that is reasoning: see
-        /// ProofOptions::emit_rup_group_hints. For
-        /// ProofLogger::emit_under_reason only.
-        bool use_constraint_group = false;
+        /// Only used to choose hints, if there are no `lines`, under
+        /// ProofOptions::emit_rup_group_hints.
+        RUPNeeds needs = RUPNeeds::ReasoningConstraint;
+        std::vector<ProofLine> also_needs = {};
     };
 
     struct AssertProofRule
@@ -89,10 +89,26 @@ namespace gcs::innards
 
         auto record_proof_line(ProofLineNumber line, ProofLevel level) -> ProofLineNumber;
 
-        // The group for a RUPProofRule with use_constraint_group set. Every
-        // condition in the step must already have its proof name, since the
-        // group has to include the definitions.
-        auto rup_hint_group_for(const ReasonLiterals & reason, const SumLessThanEqual<Weighted<PseudoBooleanTerm>> & ineq) -> std::string;
+        // Note a line that the search derives, for constraint-group RUP hints.
+        auto note_if_root_inference(
+            const ProofLine &, const SumLessThanEqual<Weighted<PseudoBooleanTerm>> &, ProofLevel, const ReasonLiterals & reason) -> void;
+
+        // Note one half of a flag's definition, for constraint-group RUP hints.
+        auto record_flag_definition(const ProofLiteralOrFlag & reif, ProofLineNumber line) -> ProofLineNumber;
+
+        // Will a step without named lines be hinted with groups?
+        [[nodiscard]] auto hinted_with_groups(const RUPProofRule &) const -> bool;
+
+        // The lines and groups for such a step. Every condition in the step
+        // must already have its proof name, since the hints have to include
+        // the definitions.
+        auto append_group_hints_to(
+            std::string &, const RUPProofRule &, const ReasonLiterals & reason, const SumLessThanEqual<Weighted<PseudoBooleanTerm>> & ineq) -> void;
+
+        // Note a line that opens a subproof or a goal, and that a subproof's
+        // lines, from the given one onwards, are gone.
+        auto note_subproof_opening_line(ProofLineNumber) -> void;
+        auto note_end_of_subproof(ProofLineNumber) -> void;
 
         // Mark the hints of a RUP step as sufficient, if the checker is one
         // that knows about markers.
@@ -238,10 +254,10 @@ namespace gcs::innards
          * the given constraint, for constraint-group RUP hints (see
          * ProofOptions::emit_rup_group_hints).
          *
-         * infer() hints a plain RUP with that constraint's group, and any other
-         * lines become members of it. A null constraint means that neither
-         * happens, for a RUP that needs lines which are not in any group. The
-         * constraint ID must outlive this. The logger may be null.
+         * A RUP that does not name lines is hinted with that constraint's
+         * group, and other lines become members of it. A null constraint means
+         * that neither happens. The constraint ID must outlive this. The logger
+         * may be null.
          */
         class ReasoningForConstraint
         {

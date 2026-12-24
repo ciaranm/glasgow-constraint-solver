@@ -87,7 +87,8 @@ namespace gcs::innards
         // Create a flag whose PB-file variable name is `full_name` verbatim
         // (rather than wrapped in `f[index][...]`). The cake-conforming
         // create_proof_flag overloads build cake's `x[...]` (etc.) names and call this.
-        [[nodiscard]] auto make_proof_flag_named(const std::string & full_name) -> ProofFlag;
+        [[nodiscard]] auto make_proof_flag_named(const std::string & full_name, const std::optional<ConstraintID> & owner = std::nullopt)
+            -> ProofFlag;
 
         auto emit_proof_line_now_or_at_start(const std::function<auto(ProofLogger * const)->void> &) -> void;
 
@@ -172,6 +173,24 @@ namespace gcs::innards
         // Bring the &v[...] group of a variable up to date in the checker, and
         // return its name.
         auto announce_hint_group_for(const SimpleOrProofOnlyIntegerVariableID &) -> const std::string &;
+
+        // The same for the &c[...] group of a constraint.
+        auto announce_hint_group_for(const ConstraintID &) -> const std::string &;
+
+        // The same for the &cv[...] group of a constraint, apart from new
+        // members of the &v[...] groups that it already includes.
+        auto announce_constraint_and_variables_hint_group_for(const ConstraintID &) -> const std::string &;
+
+        auto note_flag_owner(const ProofFlag &, const ConstraintID &) -> void;
+
+        // What unit propagation might need the definitions of, for a line.
+        struct Mentioned
+        {
+            std::vector<SimpleOrProofOnlyIntegerVariableID> variables;
+            std::vector<ConstraintID> flag_owners;
+        };
+        [[nodiscard]] auto mentioned_in(const WPBSum &, const HalfReifyOnConjunctionOf & reason) const -> Mentioned;
+        auto note_mentioned(const ConstraintID &, const Mentioned &) -> void;
 
     public:
         /**
@@ -700,12 +719,50 @@ namespace gcs::innards
         auto note_model_row(const ProofLine &) -> void;
 
         /**
-         * The name of the group to hint a RUP step with, for a step that a
-         * constraint takes about the given variables. Writes any `grpa` lines
-         * needed to bring the group up to date first. Only for when group hints
-         * are on and the proof has started.
+         * Like note_rup_hint_line_for, for a line that is unlikely to be kept.
+         * Only for when group hints are on and the proof has started.
          */
-        [[nodiscard]] auto rup_hint_group_for(const ConstraintID &, const std::vector<SimpleOrProofOnlyIntegerVariableID> &) -> std::string;
+        auto note_rup_hint_scaffolding_for(const ConstraintID &, const ProofLine &) -> void;
+
+        struct RUPHints
+        {
+            std::vector<ProofLine> lines;
+            std::vector<std::string> groups;
+        };
+
+        /**
+         * What to hint a RUP step with, given what it needs. Writes any `grpa` lines needed to bring
+         * the groups up to date first. Only for when group hints are on and the
+         * proof has started.
+         */
+        [[nodiscard]] auto rup_hints_for(const WPBSum &, const HalfReifyOnConjunctionOf & reason, RUPNeeds) -> RUPHints;
+
+        /**
+         * Set which constraint is reasoning, if any, and return the previous
+         * one. Use ProofLogger::ReasoningForConstraint instead.
+         */
+        auto set_reasoning_for_constraint(const ConstraintID *) -> const ConstraintID *;
+
+        [[nodiscard]] auto reasoning_for_constraint() const -> const ConstraintID *;
+
+        /**
+         * The constraint whose definition a flag is part of, if known. Only
+         * for when group hints are on.
+         */
+        [[nodiscard]] auto flag_owner(const ProofFlag &) const -> const ConstraintID *;
+
+        /**
+         * Note that the constraint that is reasoning, or whose rows are being
+         * written, uses the variables and flags in a line. Every rendered line is noted.
+         */
+        auto note_variables_mentioned_in(const WPBSum &, const HalfReifyOnConjunctionOf & reason) -> void;
+
+        /**
+         * Note a line that holds at the root of the search, for
+         * RUPNeeds::RootInferences. Only for when group hints are
+         * on and the proof has started.
+         */
+        auto note_root_inference(const ProofLine &, const WPBSum &, const HalfReifyOnConjunctionOf & reason) -> void;
 
         /** \} */
 

@@ -80,7 +80,7 @@ namespace gcs::innards
         struct Imp;
         std::unique_ptr<Imp> _imp;
 
-        auto advance_constraint_counter() -> ProofLineNumber;
+        auto advance_constraint_counter(const ProofLineLabel * const label = nullptr) -> ProofLineNumber;
 
         // Build the constraint label `c[constraint_id][role]` (printed with a
         // leading @). Returns a ProofLineLabel (not a ProofLine): the result is

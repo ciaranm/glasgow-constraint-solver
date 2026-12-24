@@ -949,7 +949,8 @@ auto main(int argc, char * argv[]) -> int
                 auto proof = read_file(name + ".pbp");
                 if (! run_veripb(name + ".opb", name + ".pbp"))
                     fail("variable capacity: veripb rejected the proof");
-                auto pins = count_occurrences(proof, "[ge9] >= 1;");
+                // The pin can also have a hint.
+                auto pins = count_occurrences(proof, "[ge9] >= 1;") + count_occurrences(proof, "[ge9] >= 1: ");
                 if (1 != pins)
                     fail("variable capacity: the capacity bound was written down " + std::to_string(pins) +
                         " times, not once --- the pin is not being reused");

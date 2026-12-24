@@ -114,11 +114,15 @@ namespace gcs
             use_compact_boolean_encoding = c;
             return *this;
         }
-        /// Experimental: hint each RUP inference that needs no explicit steps
-        /// with a group of constraints, `rup ... : ! &cv[constraint] ;`. The
-        /// group has the constraint's OPB rows, the lines that it has written
-        /// since and not deleted, and the encoding of every variable that it has
-        /// reasoned about. Hints that name lines are also marked with `!`.
+        /// Experimental: hint RUP steps with groups of constraints. A step that a
+        /// constraint takes gets `rup ... : ! ids &c[id] &v[x] &v[y] &cv[id] ;`,
+        /// where the ids are the constraint's live scaffolding, `&c[id]` has the
+        /// constraint's OPB rows and the lines that it has written since and not
+        /// deleted, `&v[x]` has the encoding of a variable in the step, and
+        /// `&cv[id]` has all of this for every variable that the constraint has
+        /// used. Hints that name lines are also marked with `!`. Backtracking,
+        /// learned nogoods and conclusions depend on the whole search, and are
+        /// not hinted.
         ///
         /// This is for generating benchmark proofs. It needs a VeriPB with
         /// support for `grpa`, groups and markers, which no released version

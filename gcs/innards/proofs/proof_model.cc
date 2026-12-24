@@ -107,10 +107,15 @@ ProofModel::~ProofModel()
     }
 }
 
-auto ProofModel::advance_constraint_counter() -> ProofLineNumber
+auto ProofModel::advance_constraint_counter(const ProofLineLabel * const label) -> ProofLineNumber
 {
     auto line = ProofLineNumber{++_imp->number_of_constraints.number};
-    names_and_ids_tracker().note_model_row(line);
+    // By label if there is one, so that the reference does not depend on the
+    // number of rows (see relative_proof_line).
+    if (label)
+        names_and_ids_tracker().note_model_row(*label);
+    else
+        names_and_ids_tracker().note_model_row(line);
     return line;
 }
 
@@ -232,7 +237,7 @@ auto ProofModel::add_labelled_constraint(const string & label_le, const string &
     emit_inequality_to(names_and_ids_tracker(), half_reif ? names_and_ids_tracker().reify(eq.lhs <= eq.rhs, *half_reif) : eq.lhs <= eq.rhs, _imp->opb,
         EnsureNames::No);
     _imp->opb += ";\n";
-    advance_constraint_counter();
+    advance_constraint_counter(&le);
     // LE half: emit_inequality_to negates coefficients on emit.
     names_and_ids_tracker().derive_deviewed_form_for(le, eq.lhs, /*le_half=*/true);
 
@@ -242,7 +247,7 @@ auto ProofModel::add_labelled_constraint(const string & label_le, const string &
         EnsureNames::No);
     _imp->opb += ";\n";
     write_out_pending();
-    advance_constraint_counter();
+    advance_constraint_counter(&ge);
     // GE half: see the unlabelled add_constraint above for the double-negation note.
     names_and_ids_tracker().derive_deviewed_form_for(ge, eq.lhs, /*le_half=*/false);
 
@@ -261,7 +266,7 @@ auto ProofModel::add_labelled_constraint(const string & label, const WPBSumLE & 
     emit_inequality_to(names_and_ids_tracker(), half_reif ? names_and_ids_tracker().reify(ineq, *half_reif) : ineq, _imp->opb, EnsureNames::No);
     _imp->opb += ";\n";
     write_out_pending();
-    advance_constraint_counter();
+    advance_constraint_counter(&l);
     // As the (constraint_id, role) overload: a labelled constraint over a view
     // still needs its deviewed form, so a proof-only view variable's encoding
     // definitions are referenced (by label) in deview-form. A no-op when the

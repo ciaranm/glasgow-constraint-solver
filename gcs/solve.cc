@@ -390,8 +390,13 @@ auto gcs::solve_with(
 
     auto presolve_success = initialisation_success;
     if (initialisation_success) {
+        // What a presolver derives is for a propagator without a constraint of
+        // its own to use.
+        const ConstraintID presolver_constraint_id = CurrentlyUnnamedConstraint{};
         for (auto & presolver : problem.each_presolver()) {
-            if (! presolver.run(problem, propagators, state, optional_proof ? optional_proof->logger() : nullptr)) {
+            auto * logger = optional_proof ? optional_proof->logger() : nullptr;
+            ProofLogger::ReasoningForConstraint reasoning{logger, &presolver_constraint_id};
+            if (! presolver.run(problem, propagators, state, logger)) {
                 presolve_success = false;
                 break;
             }

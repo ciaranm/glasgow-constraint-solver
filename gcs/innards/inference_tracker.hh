@@ -793,8 +793,6 @@ namespace gcs::innards
                         // pattern rests on, and the single-literal path
                         // (infer_explicitly) has always closed before it throws.
                         try {
-                            // These need the steps, which are not in the constraint's group.
-                            ProofLogger::ReasoningForConstraint unhinted{logger, nullptr};
                             for (const auto & lit : lits)
                                 track(logger, _state.infer(lit), lit, JustifyUsingRUP{}, snapshotted);
                         }

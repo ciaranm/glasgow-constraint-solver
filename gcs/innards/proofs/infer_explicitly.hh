@@ -170,11 +170,8 @@ namespace gcs::innards
         }
         else {
             emit_explicit_steps(logger, emit, reason);
-            if (then_rup == ThenRUP::Yes) {
-                // This needs the steps, which are not in the constraint's group.
-                ProofLogger::ReasoningForConstraint unhinted{&logger, nullptr};
+            if (then_rup == ThenRUP::Yes)
                 logger.infer(lit, JustifyUsingRUP{}, reason);
-            }
         }
         logger.forget_proof_level(t);
     }
