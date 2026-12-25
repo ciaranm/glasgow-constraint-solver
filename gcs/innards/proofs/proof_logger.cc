@@ -1186,7 +1186,8 @@ auto ProofLogger::hinted_with_groups(const RUPProofRule & rule) const -> bool
         return false;
     switch (rule.needs) {
         using enum RUPNeeds;
-    case ReasoningConstraint: return names_and_ids_tracker().reasoning_for_constraint();
+    case ReasoningConstraint:
+    case ReasoningConstraintAndItsInferences: return names_and_ids_tracker().reasoning_for_constraint();
     case EncodingsOnly:
     case RootInferences: return true;
     case SearchState: return false;
@@ -1289,21 +1290,28 @@ auto ProofLogger::emit_cases_proof_line_under_reason(const ReasonLiterals & reas
     // it saves (ArrayMinMax's union rule on talent, 1% larger and 3% slower to
     // check when it did).
     const ReasonLiterals * use_reason = &reason;
-    bool abbreviated = false;
+    const Imp::AbbreviatedReason * abbreviated = nullptr;
     if (! _imp->abbreviated_reasons.empty() && ProofLevel::Temporary == level && 0 == _imp->keep_assumed_reason_literals) {
         auto & innermost = _imp->abbreviated_reasons.back();
         if (innermost.decided && innermost.level == temporary_proof_level() &&
             (innermost.reason == &reason || std::ranges::equal(*innermost.reason, reason))) {
             if (! innermost.as_flag.empty()) {
-                abbreviated = true;
+                abbreviated = &innermost;
                 use_reason = &innermost.as_flag;
             }
         }
     }
 
+    // One list of hints is used for every branch, so it is chosen as it would be
+    // for a RUP step in the same place, plus the inferences of this run: Circuit
+    // follows the current state through a reason from before it propagated its
+    // all-different.
+    const RUPProofRule as_rup{.needs = RUPNeeds::ReasoningConstraintAndItsInferences};
+    const bool hinted = hinted_with_groups(as_rup);
+
     optional<AssumedReasonLiteralFilter> filter;
     if (! abbreviated && ! reason.empty() && ! _imp->assumption_frames.empty() && 0 == _imp->keep_assumed_reason_literals)
-        filter.emplace(*this, _imp->assumption_frames.back(), false);
+        filter.emplace(*this, _imp->assumption_frames.back(), hinted);
 
     LineBufferLease lease{_imp->line_buffers, _imp->line_buffer_depth};
     auto & rule_line = lease.buffer();
@@ -1342,6 +1350,33 @@ auto ProofLogger::emit_cases_proof_line_under_reason(const ReasonLiterals & reas
             continue;
         rule_line += ' ';
         rule_line += tracker.pb_file_string_for(XLiteral{.id = xlit->id, .negated = false});
+    }
+
+    if (hinted) {
+        rule_line += " : ";
+        append_rup_hint_marker_to(rule_line);
+        const auto append_lines = [&](const vector<ProofLine> & lines) {
+            for (const auto & line : lines) {
+                rule_line += relative_proof_line(line, _imp->proof_line.number);
+                rule_line += ' ';
+            }
+        };
+        if (abbreviated) {
+            append_lines(abbreviated->units);
+            append_lines({*abbreviated->forward});
+        }
+        if (filter)
+            append_lines(filter->extra_hints);
+
+        // Branching on a variable needs its encoding, even if the claim does
+        // not mention it.
+        auto claim_and_cases = ineq;
+        for (const auto & case_variable : case_variables)
+            overloaded{//
+                [&](const auto & v) { claim_and_cases.lhs += 1_i * v; }}
+                .visit(case_variable);
+        tracker.note_variables_mentioned_in(claim_and_cases.lhs, {});
+        append_group_hints_to(rule_line, as_rup, *use_reason, claim_and_cases);
     }
     rule_line += " ;";
 
@@ -1454,9 +1489,8 @@ auto ProofLogger::record_proof_line(ProofLineNumber line, ProofLevel level) -> P
 {
     // A line joins the group of the constraint that is reasoning. Members that
     // are deleted leave their groups, so scaffolding can join too. Below the
-    // root, inferences under a reason are left out, since a step that needs one
-    // has it as a reason literal. The encoding has its
-    // own groups.
+    // root, inferences under a reason are kept apart, since a step that needs
+    // one usually has it as a reason literal. The encoding has its own groups.
     if (names_and_ids_tracker().reasoning_for_constraint() && ProofLevel::TopAndCore != level) {
         auto permanent =
             0 == _imp->subproof_depth && (ProofLevel::Top == level || (ProofLevel::Current == level && _imp->active_proof_level <= root_proof_level));
@@ -1464,6 +1498,8 @@ auto ProofLogger::record_proof_line(ProofLineNumber line, ProofLevel level) -> P
             names_and_ids_tracker().note_rup_hint_line_for(*names_and_ids_tracker().reasoning_for_constraint(), line);
         else if (! _imp->writing_inference || ProofLevel::Current != level)
             names_and_ids_tracker().note_rup_hint_scaffolding_for(*names_and_ids_tracker().reasoning_for_constraint(), line);
+        else
+            names_and_ids_tracker().note_rup_hint_inference(line);
     }
 
     // A line derived inside a subproof is gone once its `qed;` is checked, so

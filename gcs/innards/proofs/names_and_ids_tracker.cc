@@ -524,6 +524,15 @@ struct NamesAndIDsTracker::Imp
     // &c[...]: the OPB rows of a constraint, and the lines its initialisers and
     // propagators have written since, for as long as those are not deleted.
     map<ConstraintID, HintGroup> constraint_hint_groups;
+    // &ci[...]: inferences that a constraint has made below the root, for
+    // RUPNeeds::ReasoningConstraintAndItsInferences.
+    map<ConstraintID, HintGroup> constraint_inferences_hint_groups;
+    // The constraint whose propagator or initialiser is running, which is not
+    // the one that is reasoning if it is defining something on behalf of
+    // another. And what has been inferred since it started, as long as no step
+    // has needed it.
+    const ConstraintID * running_constraint = nullptr;
+    vector<ProofLine> inferences_this_run;
     // &cv[...]: &c[...], and the &v[...] of every variable that a row or step
     // of the constraint has mentioned so far, which are these.
     struct ConstraintAndVariablesGroup
@@ -680,6 +689,11 @@ auto NamesAndIDsTracker::note_rup_hint_scaffolding_for(const ConstraintID & id, 
     }
 }
 
+auto NamesAndIDsTracker::note_rup_hint_inference(const ProofLine & line) -> void
+{
+    _imp->inferences_this_run.push_back(line);
+}
+
 auto NamesAndIDsTracker::begin_constraint_block(const ConstraintID & id) -> void
 {
     if (_imp->emit_rup_group_hints)
@@ -718,6 +732,10 @@ auto NamesAndIDsTracker::announce_hint_group_for(const SimpleOrProofOnlyIntegerV
 
 auto NamesAndIDsTracker::set_reasoning_for_constraint(const ConstraintID * const id) -> const ConstraintID *
 {
+    if (! _imp->reasoning_for_constraint) {
+        _imp->running_constraint = id;
+        _imp->inferences_this_run.clear();
+    }
     return std::exchange(_imp->reasoning_for_constraint, id);
 }
 
@@ -839,6 +857,22 @@ auto NamesAndIDsTracker::rup_hints_for(const WPBSum & sum, const HalfReifyOnConj
     switch (needs) {
         using enum RUPNeeds;
     case ReasoningConstraint: needs_constraint(*_imp->reasoning_for_constraint); break;
+    case ReasoningConstraintAndItsInferences: {
+        needs_constraint(*_imp->reasoning_for_constraint);
+        const auto & id = *_imp->running_constraint;
+        auto & group = _imp->constraint_inferences_hint_groups[id];
+        if (! _imp->inferences_this_run.empty()) {
+            group.unannounced = std::exchange(_imp->inferences_this_run, {});
+            group.prune(*_imp->logger);
+            if (! group.declared)
+                group.name = "ci[" + as_string(id) + "]";
+            group.declared = true;
+            _imp->logger->emit_rup_hint_group_add(group.name, {}, group.unannounced);
+            group.unannounced.clear();
+        }
+        if (group.declared)
+            result.groups.push_back(group.name);
+    } break;
     case RootInferences: needs_constraint(root_inferences_id); break;
     case EncodingsOnly: {
         bool needs_rows = false;

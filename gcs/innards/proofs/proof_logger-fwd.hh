@@ -18,6 +18,11 @@ namespace gcs::innards
         /// ProofLogger::ReasoningForConstraint) and the encodings of its
         /// variables. Without such a constraint, the step is not hinted.
         ReasoningConstraint,
+        /// As ReasoningConstraint, and what the constraint has inferred since
+        /// it started its current run. A reason usually describes the state at
+        /// the start of a run, so a step that is about the current state can
+        /// need these.
+        ReasoningConstraintAndItsInferences,
         /// The encodings of the variables that the step mentions, and
         /// RUPProofRule::also_needs.
         EncodingsOnly,

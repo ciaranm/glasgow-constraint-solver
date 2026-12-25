@@ -724,6 +724,12 @@ namespace gcs::innards
          */
         auto note_rup_hint_scaffolding_for(const ConstraintID &, const ProofLine &) -> void;
 
+        /**
+         * Note an inference below the root, by the constraint that is
+         * reasoning. Only for when group hints are on and the proof has started.
+         */
+        auto note_rup_hint_inference(const ProofLine &) -> void;
+
         struct RUPHints
         {
             std::vector<ProofLine> lines;
