@@ -244,8 +244,10 @@ auto Problem::create_propagators(State & state, Stats & stats, ProofModel * cons
         // constraint's OPB rows (near enough) contiguously after it.
         if (optional_proof_model)
             optional_proof_model->begin_constraint_block_comment(cc->constraint_type(), cc->constraint_id());
+        result.set_installing_constraint(cc->constraint_id());
         move(*cc).install(result, state, optional_proof_model);
     }
+    result.set_installing_constraint(nullopt);
 
     return result;
 }

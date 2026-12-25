@@ -28,7 +28,12 @@ namespace gcs::innards
 
     struct RUPProofRule
     {
-        std::optional<std::vector<ProofLine>> lines;
+        std::optional<std::vector<ProofLine>> lines = std::nullopt;
+
+        /// Only used to choose hints, if there are no `lines`, under
+        /// ProofOptions::emit_rup_group_hints.
+        RUPNeeds needs = RUPNeeds::ReasoningConstraint;
+        std::vector<ProofLine> also_needs = {};
     };
 
     struct AssertProofRule
@@ -83,6 +88,31 @@ namespace gcs::innards
         auto advance_proof_line_number() -> ProofLineNumber;
 
         auto record_proof_line(ProofLineNumber line, ProofLevel level) -> ProofLineNumber;
+
+        // Note a line that the search derives, for constraint-group RUP hints.
+        auto note_if_root_inference(
+            const ProofLine &, const SumLessThanEqual<Weighted<PseudoBooleanTerm>> &, ProofLevel, const ReasonLiterals & reason) -> void;
+
+        // Note one half of a flag's definition, for constraint-group RUP hints.
+        auto record_flag_definition(const ProofLiteralOrFlag & reif, ProofLineNumber line) -> ProofLineNumber;
+
+        // Will a step without named lines be hinted with groups?
+        [[nodiscard]] auto hinted_with_groups(const RUPProofRule &) const -> bool;
+
+        // The lines and groups for such a step. Every condition in the step
+        // must already have its proof name, since the hints have to include
+        // the definitions.
+        auto append_group_hints_to(
+            std::string &, const RUPProofRule &, const ReasonLiterals & reason, const SumLessThanEqual<Weighted<PseudoBooleanTerm>> & ineq) -> void;
+
+        // Note a line that opens a subproof or a goal, and that a subproof's
+        // lines, from the given one onwards, are gone.
+        auto note_subproof_opening_line(ProofLineNumber) -> void;
+        auto note_end_of_subproof(ProofLineNumber) -> void;
+
+        // Mark the hints of a RUP step as sufficient, if the checker is one
+        // that knows about markers.
+        auto append_rup_hint_marker_to(std::string &) const -> void;
 
         auto end_proof() -> void;
 
@@ -218,6 +248,44 @@ namespace gcs::innards
          * infer(lit, JustifyUsingRUP{}, reason).
          */
         auto infer_using_hinted_rup(const Literal & lit, const RUPProofRule & rule, const ReasonLiterals & reason) -> void;
+
+        /**
+         * \brief While one of these is alive, whatever is written belongs to
+         * the given constraint, for constraint-group RUP hints (see
+         * ProofOptions::emit_rup_group_hints).
+         *
+         * A RUP that does not name lines is hinted with that constraint's
+         * group, and other lines become members of it. A null constraint means
+         * that neither happens. The constraint ID must outlive this. The logger
+         * may be null.
+         */
+        class ReasoningForConstraint
+        {
+        private:
+            ProofLogger * const _logger;
+            const ConstraintID * _previous = nullptr;
+
+        public:
+            ReasoningForConstraint(ProofLogger * const logger, const ConstraintID * const constraint_id);
+            ~ReasoningForConstraint();
+
+            ReasoningForConstraint(const ReasoningForConstraint &) = delete;
+            auto operator=(const ReasoningForConstraint &) -> ReasoningForConstraint & = delete;
+        };
+
+        /**
+         * \brief Has this line been deleted? Only known when writing
+         * constraint-group RUP hints, and not for a line given by its label.
+         */
+        [[nodiscard]] auto line_was_deleted(const ProofLine &) const -> bool;
+
+        /**
+         * \brief Write a `grpa` line, which adds groups and lines to a group.
+         * None of the lines may have been deleted.
+         *
+         * It derives no constraint, so it does not get a line number.
+         */
+        auto emit_rup_hint_group_add(const std::string & name, const std::vector<std::string> & groups, const std::vector<ProofLine> & lines) -> void;
 
         /**
          * \brief Return the current <em>active proof level</em> &mdash; the

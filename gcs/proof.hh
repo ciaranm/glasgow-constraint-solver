@@ -76,6 +76,10 @@ namespace gcs
         AssertionLevel assertion_level = AssertionLevel::Off;
         bool assertion_level_set_explicitly = false; ///< Was assertion_level set in code (so it overrides the env var)?
 
+        /// Hint RUP steps with groups of constraints: see set_emit_rup_group_hints.
+        bool emit_rup_group_hints = false;
+        bool emit_rup_group_hints_set_explicitly = false; ///< Was emit_rup_group_hints set in code (so it overrides the env var)?
+
         /// Write annotated assertions instead of full justifications. Work in
         /// progress, not expected to work in every case yet: see AssertionLevel.
         ProofOptions & set_assertion_level(AssertionLevel a = AssertionLevel::Inferences)
@@ -108,6 +112,27 @@ namespace gcs
         ProofOptions & set_compact_boolean_encoding(bool c = true)
         {
             use_compact_boolean_encoding = c;
+            return *this;
+        }
+        /// Experimental: hint RUP and `cases` steps with groups of constraints. A step that a
+        /// constraint takes gets `rup ... : ! ids &c[id] &v[x] &v[y] &cv[id] ;`,
+        /// where the ids are the constraint's live scaffolding, `&c[id]` has the
+        /// constraint's OPB rows and the lines that it has written since and not
+        /// deleted, `&v[x]` has the encoding of a variable in the step, and
+        /// `&cv[id]` has all of this for every variable that the constraint has
+        /// used. A `cases` step gets the same list, followed by `&ci[id]`,
+        /// which has what the constraint has inferred during its current run.
+        /// Hints that name lines are also marked with `!`. Backtracking,
+        /// learned nogoods and conclusions depend on the whole search, and are
+        /// not hinted.
+        ///
+        /// This is for generating benchmark proofs. It needs a VeriPB with
+        /// support for `grpa`, and for groups and markers in both, which no released version
+        /// has. Also set by GCS_RUP_GROUPS=1 in the environment.
+        ProofOptions & set_emit_rup_group_hints(bool g = true)
+        {
+            emit_rup_group_hints = g;
+            emit_rup_group_hints_set_explicitly = true;
             return *this;
         }
     };

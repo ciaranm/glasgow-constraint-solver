@@ -474,8 +474,10 @@ namespace
         std::ifstream proof{proof_name + ".pbp"};
         REQUIRE(proof);
         vector<string> lines;
+        // Under GCS_RUP_GROUPS=1 there can be `grpa` lines in front of any RUP.
         for (string line; getline(proof, line);)
-            lines.push_back(line);
+            if (! line.starts_with("grpa "))
+                lines.push_back(line);
         return lines;
     }
 

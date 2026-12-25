@@ -124,6 +124,7 @@ auto gcs::innards::emit_inequality_to(NamesAndIDsTracker & names_and_ids_tracker
 
         out += ">= ";
         append_number_to(out, rhs);
+        names_and_ids_tracker.note_variables_mentioned_in(ineq.lhs, {});
     }
     catch (const IntegerOverflow &) {
         rethrow_as_integer_overflow();
@@ -178,6 +179,7 @@ auto gcs::innards::emit_reified_inequality_to(NamesAndIDsTracker & names_and_ids
 
         out += ">= ";
         append_number_to(out, rhs);
+        names_and_ids_tracker.note_variables_mentioned_in(ineq.lhs, half_reif);
     }
     catch (const IntegerOverflow &) {
         rethrow_as_integer_overflow();

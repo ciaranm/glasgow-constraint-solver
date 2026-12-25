@@ -8,6 +8,33 @@ namespace gcs::innards
     class ProofLogger;
 
     /**
+     * \brief What unit propagation needs for a RUP step to work.
+     *
+     * \ingroup Innards
+     */
+    enum class RUPNeeds
+    {
+        /// What the reasoning constraint has (see
+        /// ProofLogger::ReasoningForConstraint) and the encodings of its
+        /// variables. Without such a constraint, the step is not hinted.
+        ReasoningConstraint,
+        /// As ReasoningConstraint, and what the constraint has inferred since
+        /// it started its current run. A reason usually describes the state at
+        /// the start of a run, so a step that is about the current state can
+        /// need these.
+        ReasoningConstraintAndItsInferences,
+        /// The encodings of the variables that the step mentions, and
+        /// RUPProofRule::also_needs.
+        EncodingsOnly,
+        /// What has been inferred at the root of the search, by any
+        /// constraint, and the encodings of the variables in it. This is not
+        /// always enough, since not every inference is written down.
+        RootInferences,
+        /// Inferences made by the search, so the step is not hinted.
+        SearchState
+    };
+
+    /**
      * Controls deletions of constraints inside a proof. Items written at level
      * Current are erased on backtrack, and items in Temporary are erased at
      * the end of the current propagation section.

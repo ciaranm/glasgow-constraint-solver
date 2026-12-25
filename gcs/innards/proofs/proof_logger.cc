@@ -44,6 +44,7 @@ using fmt::format;
 
 #include <util/overloaded.hh>
 
+using std::cmp_less;
 using std::cmp_less_equal;
 using std::deque;
 using std::flush;
@@ -178,6 +179,12 @@ namespace
     }
 }
 
+namespace
+{
+    // The level of what propagation at the root of the search infers.
+    constexpr int root_proof_level = 1;
+}
+
 struct ProofLogger::Imp
 {
     NamesAndIDsTracker & tracker;
@@ -285,6 +292,26 @@ struct ProofLogger::Imp
     };
     vector<AbbreviatedReason> abbreviated_reasons;
 
+    // Constraint-group RUP hints: whether we are writing them, whether the line
+    // being written is an inference under a reason, and which lines have been
+    // deleted, since a `grpa` line must not name those.
+    bool emit_rup_group_hints = false;
+    bool writing_inference = false;
+    vector<bool> deleted_lines;
+
+    auto note_deleted_lines(long long from, long long up_to) -> void
+    {
+        if (cmp_less(deleted_lines.size(), up_to))
+            deleted_lines.resize(up_to);
+        for (auto line = from; line < up_to; ++line)
+            deleted_lines[line] = true;
+    }
+
+    [[nodiscard]] auto line_was_deleted(long long line) const -> bool
+    {
+        return cmp_less(line, deleted_lines.size()) && deleted_lines[line];
+    }
+
     [[nodiscard]] auto unit_holds(const Literal & lit) -> const WPBSumLE &
     {
         unit_buffer.lhs.terms.clear();
@@ -302,6 +329,7 @@ ProofLogger::ProofLogger(const ProofOptions & proof_options, NamesAndIDsTracker 
     _imp->proof_file = proof_options.proof_file_names.proof_file;
     _imp->proof_lines_by_level.resize(2);
     _imp->assertion_level = proof_options.assertion_level;
+    _imp->emit_rup_group_hints = proof_options.emit_rup_group_hints;
 }
 
 ProofLogger::~ProofLogger() = default;
@@ -434,7 +462,8 @@ auto ProofLogger::solution(
                 emit_inequality_to(names_and_ids_tracker(), form.variable_term() >= value + 1_i - form.constant, _imp->proof);
             _imp->proof << ":" << relative_proof_line(_imp->proof_line, _imp->proof_line.number) << ";\n";
 
-            auto atom_line = emit_rup_proof_line(WPBSum{} + 1_i * improving >= 1_i, ProofLevel::Top);
+            auto atom_line = emit(
+                RUPProofRule{.needs = RUPNeeds::EncodingsOnly, .also_needs = {solution_line}}, WPBSum{} + 1_i * improving >= 1_i, ProofLevel::Top);
             soli_lines.emplace(solution_line, atom_line);
         }
     }
@@ -472,7 +501,8 @@ auto ProofLogger::backtrack(const vector<Literal> & guesses, ClauseSet destinati
     guesses_as_reason.reserve(guesses.size());
     for (const auto & guess : guesses)
         guesses_as_reason.emplace_back(ProofLiteral{guess});
-    auto assert_or_rup = (_imp->assertion_level >= AssertionLevel::Inferences) ? ProofRule(AssertProofRule{}) : ProofRule(RUPProofRule{});
+    auto assert_or_rup = (_imp->assertion_level >= AssertionLevel::Inferences) ? ProofRule(AssertProofRule{})
+                                                                               : ProofRule(RUPProofRule{.needs = RUPNeeds::SearchState});
     auto line = emit_under_reason(
         assert_or_rup, WPBSum{} >= 1_i, ProofLevel::Current, guesses_as_reason, AssertionAnnotation{.hint_name = hints::Backtrack::hint_name});
 
@@ -498,7 +528,7 @@ auto ProofLogger::emit_learned_nogood(const vector<Literal> & decisions, ClauseS
     WPBSum clause;
     for (const auto & lit : decisions)
         clause += 1_i * ! lit;
-    auto line = emit_rup_proof_line(move(clause) >= 1_i, ProofLevel::Top);
+    auto line = emit(RUPProofRule{.needs = RUPNeeds::SearchState}, move(clause) >= 1_i, ProofLevel::Top);
 
     // A nogood is something the search derived rather than part of any
     // variable's encoding, so nothing puts it in core on its behalf.
@@ -520,7 +550,8 @@ auto ProofLogger::end_proof() -> void
 auto ProofLogger::conclude_unsatisfiable(bool is_optimisation) -> void
 {
     _imp->proof << "% asserting contradiction\n";
-    auto assert_or_rup = _imp->assertion_level >= AssertionLevel::Inferences ? ProofRule(AssertProofRule{}) : ProofRule(RUPProofRule{});
+    auto assert_or_rup =
+        _imp->assertion_level >= AssertionLevel::Inferences ? ProofRule(AssertProofRule{}) : ProofRule(RUPProofRule{.needs = RUPNeeds::SearchState});
     emit(assert_or_rup, WPBSum{} >= 1_i, ProofLevel::Top);
     _imp->proof << "output NONE;\n";
     if (is_optimisation)
@@ -559,12 +590,12 @@ auto ProofLogger::conclude_bounds(const Objective & objective, Integer root_boun
     // the negated posted ones.
     auto form = objective_linear_form(objective.variable);
     if (objective.direction == ObjectiveDirection::Minimise) {
-        emit_rup_proof_line(form.variable_term() >= root_bound - form.constant, ProofLevel::Top);
+        emit(RUPProofRule{.needs = RUPNeeds::SearchState}, form.variable_term() >= root_bound - form.constant, ProofLevel::Top);
         _imp->proof << "output NONE;\n";
         _imp->proof << "conclusion BOUNDS " << root_bound << " " << incumbent << ";\n";
     }
     else {
-        emit_rup_proof_line(form.variable_term() <= root_bound - form.constant, ProofLevel::Top);
+        emit(RUPProofRule{.needs = RUPNeeds::SearchState}, form.variable_term() <= root_bound - form.constant, ProofLevel::Top);
         _imp->proof << "output NONE;\n";
         _imp->proof << "conclusion BOUNDS " << -root_bound << " " << -incumbent << ";\n";
     }
@@ -612,7 +643,9 @@ auto ProofLogger::infer(
     overloaded{
         [&]([[maybe_unused]] const JustifyUsingRUP<NoHint> & j) {
             if (! is_literally_true(lit)) {
-                emit_rup_proof_line_under_reason(reason, _imp->unit_holds(lit), ProofLevel::Current);
+                _imp->writing_inference = ! reason.empty();
+                emit_under_reason(RUPProofRule{}, _imp->unit_holds(lit), ProofLevel::Current, reason);
+                _imp->writing_inference = false;
             }
         }, //
         [&]([[maybe_unused]] const AssertRatherThanJustifying & j) {
@@ -644,8 +677,11 @@ auto ProofLogger::infer_using_hinted_rup(const Literal & lit, const RUPProofRule
         return;
     }
 
-    if (! is_literally_true(lit))
+    if (! is_literally_true(lit)) {
+        _imp->writing_inference = ! reason.empty();
         emit_under_reason(rule, _imp->unit_holds(lit), ProofLevel::Current, reason);
+        _imp->writing_inference = false;
+    }
 }
 
 auto ProofLogger::reify(const WPBSumLE & ineq, const HalfReifyOnConjunctionOf & half_reif) -> WPBSumLE
@@ -693,11 +729,18 @@ auto ProofLogger::emit(const ProofRule & rule, const SumLessThanEqual<Weighted<P
         [&](const RUPProofRule & rule) {
             if (rule.lines) {
                 rule_line += ": ";
+                append_rup_hint_marker_to(rule_line);
                 for (auto & line : *rule.lines) {
                     rule_line += relative_proof_line(line, _imp->proof_line.number);
                     rule_line += ' ';
                 }
                 rule_line += " ;";
+            }
+            else if (hinted_with_groups(rule)) {
+                rule_line += ": ";
+                append_rup_hint_marker_to(rule_line);
+                append_group_hints_to(rule_line, rule, {}, ineq);
+                rule_line += ";";
             }
             else {
                 rule_line += ";";
@@ -723,6 +766,7 @@ auto ProofLogger::emit(const ProofRule & rule, const SumLessThanEqual<Weighted<P
         .visit(rule);
 
     auto line = emit_proof_line(rule_line, level, label);
+    note_if_root_inference(line, ineq, level, {});
     // Note: no automatic deview-derivation here. Runtime RUP/red emissions
     // happen many times per propagator inference and per-call deview
     // derivation explodes proof size on tests with many view-using
@@ -827,7 +871,15 @@ auto ProofLogger::emit_assumed_unit(const VariableConditionFrom<SimpleIntegerVar
     LineBufferLease lease{_imp->line_buffers, _imp->line_buffer_depth};
     auto & unit_line = lease.buffer();
     unit_line += "rup ";
-    emit_inequality_to(names_and_ids_tracker(), WPBSum{} + 1_i * static_cast<IntegerVariableCondition>(cond) >= 1_i, unit_line, EnsureNames::Yes);
+    auto unit = WPBSum{} + 1_i * static_cast<IntegerVariableCondition>(cond) >= 1_i;
+    emit_inequality_to(names_and_ids_tracker(), unit, unit_line, EnsureNames::Yes);
+    if (RUPProofRule rule{.needs = RUPNeeds::RootInferences}; hinted_with_groups(rule)) {
+        // Probably sufficient, but the bound can also follow from the rows of
+        // constraints that inferred it with NoJustificationNeeded, which are
+        // not known here. So let the checker fall back to using everything.
+        unit_line += ": ? ";
+        append_group_hints_to(unit_line, rule, {}, unit);
+    }
     unit_line += ";";
     write_indent();
     _imp->proof << unit_line << '\n';
@@ -1040,7 +1092,8 @@ auto ProofLogger::emit_under_reason(const ProofRule & rule, const SumLessThanEqu
     optional<AssumedReasonLiteralFilter> filter;
     if (! abbreviated && ! reason.empty() && ! _imp->assumption_frames.empty() && 0 == _imp->keep_assumed_reason_literals &&
         ! std::holds_alternative<ImpliesProofRule>(rule)) {
-        auto hinted = std::holds_alternative<RUPProofRule>(rule) && std::get<RUPProofRule>(rule).lines.has_value();
+        const auto * rup = std::get_if<RUPProofRule>(&rule);
+        auto hinted = rup && (rup->lines.has_value() || hinted_with_groups(*rup));
         filter.emplace(*this, _imp->assumption_frames.back(), hinted);
     }
 
@@ -1056,8 +1109,9 @@ auto ProofLogger::emit_under_reason(const ProofRule & rule, const SumLessThanEqu
 
     overloaded{
         [&](const RUPProofRule & rule) {
-            if (rule.lines) {
+            if (rule.lines || hinted_with_groups(rule)) {
                 rule_line += ": ";
+                append_rup_hint_marker_to(rule_line);
                 // An abbreviated reason's units, then its definition, without
                 // which propagating the flag cannot set the reason's literals.
                 // Their place among the hints does not matter: VeriPB
@@ -1078,10 +1132,16 @@ auto ProofLogger::emit_under_reason(const ProofRule & rule, const SumLessThanEqu
                         rule_line += relative_proof_line(line, _imp->proof_line.number);
                         rule_line += ' ';
                     }
-                for (const auto & line : *rule.lines) {
-                    rule_line += relative_proof_line(line, _imp->proof_line.number);
-                    rule_line += ' ';
-                }
+                if (rule.lines)
+                    for (const auto & line : *rule.lines) {
+                        rule_line += relative_proof_line(line, _imp->proof_line.number);
+                        rule_line += ' ';
+                    }
+                // The step is still in its buffer, so any `grpa` lines that
+                // this writes come before it. By now, everything the step
+                // mentions has been defined.
+                if (! rule.lines)
+                    append_group_hints_to(rule_line, rule, *use_reason, ineq);
                 rule_line += " ;";
             }
             else {
@@ -1109,8 +1169,90 @@ auto ProofLogger::emit_under_reason(const ProofRule & rule, const SumLessThanEqu
         .visit(rule);
 
     auto line = emit_proof_line(rule_line, level);
+    note_if_root_inference(line, ineq, level, *use_reason);
     // Note: see comment in `emit()` about why no auto-deview-derivation.
     return line;
+}
+
+auto ProofLogger::append_rup_hint_marker_to(string & rule_line) const -> void
+{
+    if (_imp->emit_rup_group_hints)
+        rule_line += "! ";
+}
+
+auto ProofLogger::hinted_with_groups(const RUPProofRule & rule) const -> bool
+{
+    if (! _imp->emit_rup_group_hints || rule.lines)
+        return false;
+    switch (rule.needs) {
+        using enum RUPNeeds;
+    case ReasoningConstraint:
+    case ReasoningConstraintAndItsInferences: return names_and_ids_tracker().reasoning_for_constraint();
+    case EncodingsOnly:
+    case RootInferences: return true;
+    case SearchState: return false;
+    }
+    throw NonExhaustiveSwitch{};
+}
+
+auto ProofLogger::append_group_hints_to(
+    string & rule_line, const RUPProofRule & rule, const ReasonLiterals & reason, const SumLessThanEqual<Weighted<PseudoBooleanTerm>> & ineq) -> void
+{
+    auto & tracker = names_and_ids_tracker();
+    auto hints = tracker.rup_hints_for(ineq.lhs, reason, rule.needs);
+    for (const auto & lines : {rule.also_needs, hints.lines})
+        for (const auto & line : lines) {
+            rule_line += relative_proof_line(line, _imp->proof_line.number);
+            rule_line += ' ';
+        }
+    for (const auto & group : hints.groups) {
+        rule_line += '&';
+        rule_line += group;
+        rule_line += ' ';
+    }
+}
+
+auto ProofLogger::note_subproof_opening_line(ProofLineNumber line) -> void
+{
+    if (names_and_ids_tracker().reasoning_for_constraint())
+        names_and_ids_tracker().note_rup_hint_scaffolding_for(*names_and_ids_tracker().reasoning_for_constraint(), line);
+}
+
+auto ProofLogger::note_end_of_subproof(ProofLineNumber first) -> void
+{
+    if (_imp->emit_rup_group_hints)
+        _imp->note_deleted_lines(first.number, _imp->proof_line.number + 1);
+}
+
+ProofLogger::ReasoningForConstraint::ReasoningForConstraint(ProofLogger * const logger, const ConstraintID * const constraint_id) :
+    _logger(logger && logger->_imp->emit_rup_group_hints ? logger : nullptr)
+{
+    if (_logger)
+        _previous = _logger->names_and_ids_tracker().set_reasoning_for_constraint(constraint_id);
+}
+
+ProofLogger::ReasoningForConstraint::~ReasoningForConstraint()
+{
+    if (_logger)
+        _logger->names_and_ids_tracker().set_reasoning_for_constraint(_previous);
+}
+
+auto ProofLogger::line_was_deleted(const ProofLine & line) const -> bool
+{
+    const auto * number = std::get_if<ProofLineNumber>(&line);
+    return number && _imp->line_was_deleted(number->number);
+}
+
+auto ProofLogger::emit_rup_hint_group_add(const string & name, const vector<string> & groups, const vector<ProofLine> & lines) -> void
+{
+    log_stacktrace();
+    write_indent();
+    _imp->proof << "grpa &" << name << " :";
+    for (const auto & group : groups)
+        _imp->proof << " &" << group;
+    for (const auto & line : lines)
+        _imp->proof << ' ' << relative_proof_line(line, _imp->proof_line.number);
+    _imp->proof << " ;\n";
 }
 
 auto ProofLogger::emit_rup_proof_line(const SumLessThanEqual<Weighted<PseudoBooleanTerm>> & ineq, ProofLevel level) -> ProofLine
@@ -1148,21 +1290,28 @@ auto ProofLogger::emit_cases_proof_line_under_reason(const ReasonLiterals & reas
     // it saves (ArrayMinMax's union rule on talent, 1% larger and 3% slower to
     // check when it did).
     const ReasonLiterals * use_reason = &reason;
-    bool abbreviated = false;
+    const Imp::AbbreviatedReason * abbreviated = nullptr;
     if (! _imp->abbreviated_reasons.empty() && ProofLevel::Temporary == level && 0 == _imp->keep_assumed_reason_literals) {
         auto & innermost = _imp->abbreviated_reasons.back();
         if (innermost.decided && innermost.level == temporary_proof_level() &&
             (innermost.reason == &reason || std::ranges::equal(*innermost.reason, reason))) {
             if (! innermost.as_flag.empty()) {
-                abbreviated = true;
+                abbreviated = &innermost;
                 use_reason = &innermost.as_flag;
             }
         }
     }
 
+    // One list of hints is used for every branch, so it is chosen as it would be
+    // for a RUP step in the same place, plus the inferences of this run: Circuit
+    // follows the current state through a reason from before it propagated its
+    // all-different.
+    const RUPProofRule as_rup{.needs = RUPNeeds::ReasoningConstraintAndItsInferences};
+    const bool hinted = hinted_with_groups(as_rup);
+
     optional<AssumedReasonLiteralFilter> filter;
     if (! abbreviated && ! reason.empty() && ! _imp->assumption_frames.empty() && 0 == _imp->keep_assumed_reason_literals)
-        filter.emplace(*this, _imp->assumption_frames.back(), false);
+        filter.emplace(*this, _imp->assumption_frames.back(), hinted);
 
     LineBufferLease lease{_imp->line_buffers, _imp->line_buffer_depth};
     auto & rule_line = lease.buffer();
@@ -1201,6 +1350,33 @@ auto ProofLogger::emit_cases_proof_line_under_reason(const ReasonLiterals & reas
             continue;
         rule_line += ' ';
         rule_line += tracker.pb_file_string_for(XLiteral{.id = xlit->id, .negated = false});
+    }
+
+    if (hinted) {
+        rule_line += " : ";
+        append_rup_hint_marker_to(rule_line);
+        const auto append_lines = [&](const vector<ProofLine> & lines) {
+            for (const auto & line : lines) {
+                rule_line += relative_proof_line(line, _imp->proof_line.number);
+                rule_line += ' ';
+            }
+        };
+        if (abbreviated) {
+            append_lines(abbreviated->units);
+            append_lines({*abbreviated->forward});
+        }
+        if (filter)
+            append_lines(filter->extra_hints);
+
+        // Branching on a variable needs its encoding, even if the claim does
+        // not mention it.
+        auto claim_and_cases = ineq;
+        for (const auto & case_variable : case_variables)
+            overloaded{//
+                [&](const auto & v) { claim_and_cases.lhs += 1_i * v; }}
+                .visit(case_variable);
+        tracker.note_variables_mentioned_in(claim_and_cases.lhs, {});
+        append_group_hints_to(rule_line, as_rup, *use_reason, claim_and_cases);
     }
     rule_line += " ;";
 
@@ -1268,6 +1444,8 @@ auto ProofLogger::forget_proof_level(int depth) -> void
     auto current = _imp->proof_line.number;
     auto rel = [&](long long absolute) { return absolute - current - 1; };
     for (const auto & [l, u] : lines.each_interval()) {
+        if (_imp->emit_rup_group_hints)
+            _imp->note_deleted_lines(l, u + 1);
         write_indent();
         if (l == u)
             _imp->proof << "del id " << rel(l) << ";\n";
@@ -1309,6 +1487,21 @@ auto ProofLogger::start_proof(const ProofModel & model) -> void
 
 auto ProofLogger::record_proof_line(ProofLineNumber line, ProofLevel level) -> ProofLineNumber
 {
+    // A line joins the group of the constraint that is reasoning. Members that
+    // are deleted leave their groups, so scaffolding can join too. Below the
+    // root, inferences under a reason are kept apart, since a step that needs
+    // one usually has it as a reason literal. The encoding has its own groups.
+    if (names_and_ids_tracker().reasoning_for_constraint() && ProofLevel::TopAndCore != level) {
+        auto permanent =
+            0 == _imp->subproof_depth && (ProofLevel::Top == level || (ProofLevel::Current == level && _imp->active_proof_level <= root_proof_level));
+        if (permanent)
+            names_and_ids_tracker().note_rup_hint_line_for(*names_and_ids_tracker().reasoning_for_constraint(), line);
+        else if (! _imp->writing_inference || ProofLevel::Current != level)
+            names_and_ids_tracker().note_rup_hint_scaffolding_for(*names_and_ids_tracker().reasoning_for_constraint(), line);
+        else
+            names_and_ids_tracker().note_rup_hint_inference(line);
+    }
+
     // A line derived inside a subproof is gone once its `qed;` is checked, so
     // it is not ours to delete later. A level's lines are deleted by `del range`
     // where they are contiguous, which skips ids that are already gone, so this
@@ -1332,6 +1525,26 @@ auto ProofLogger::record_proof_line(ProofLineNumber line, ProofLevel level) -> P
     return line;
 }
 
+auto ProofLogger::note_if_root_inference(
+    const ProofLine & line, const SumLessThanEqual<Weighted<PseudoBooleanTerm>> & ineq, ProofLevel level, const ReasonLiterals & reason) -> void
+{
+    if (_imp->emit_rup_group_hints && 0 == _imp->subproof_depth && ProofLevel::Current == level && _imp->active_proof_level <= root_proof_level)
+        names_and_ids_tracker().note_root_inference(line, ineq.lhs, reason);
+}
+
+auto ProofLogger::record_flag_definition(const ProofLiteralOrFlag & reif, ProofLineNumber line) -> ProofLineNumber
+{
+    // Whoever writes it, it belongs with the constraint that owns the flag.
+    if (_imp->emit_rup_group_hints && 0 == _imp->subproof_depth)
+        if (const auto * flag = std::get_if<ProofFlag>(&reif)) {
+            auto & tracker = names_and_ids_tracker();
+            const auto *owner = tracker.flag_owner(*flag), *reasoning = tracker.reasoning_for_constraint();
+            if (owner && ! (reasoning && *owner == *reasoning))
+                tracker.note_rup_hint_line_for(*owner, line);
+        }
+    return line;
+}
+
 auto ProofLogger::names_and_ids_tracker() -> NamesAndIDsTracker &
 {
     return _imp->tracker;
@@ -1345,7 +1558,8 @@ auto ProofLogger::names_and_ids_tracker() const -> const NamesAndIDsTracker &
 auto ProofLogger::emit_subproofs(const map<ProofGoal, Subproof> & subproofs)
 {
     _imp->proof << " : subproof\n";
-    advance_proof_line_number();
+    auto header = advance_proof_line_number();
+    note_subproof_opening_line(header);
     _imp->current_indent += INDENT_WIDTH;
     ++_imp->subproof_depth;
     for (const auto & [proofgoal, proof] : subproofs) {
@@ -1359,7 +1573,8 @@ auto ProofLogger::emit_subproofs(const map<ProofGoal, Subproof> & subproofs)
         // be emitted as -2, i.e. N - (N+1) - 1.) A "#n" index goal is a plain
         // string and passes through.
         auto goal_base = _imp->proof_line.number;
-        advance_proof_line_number();
+        auto goal = advance_proof_line_number();
+        note_subproof_opening_line(goal);
         write_indent();
         _imp->proof << "proofgoal ";
         visit(overloaded{
@@ -1373,11 +1588,13 @@ auto ProofLogger::emit_subproofs(const map<ProofGoal, Subproof> & subproofs)
         _imp->current_indent -= INDENT_WIDTH;
         write_indent();
         _imp->proof << "qed;\n";
+        note_end_of_subproof(goal);
     }
     --_imp->subproof_depth;
     _imp->current_indent -= INDENT_WIDTH;
     write_indent();
     _imp->proof << "qed;\n";
+    note_end_of_subproof(header);
 }
 
 auto ProofLogger::get_current_proof_line() -> ProofLineNumber
@@ -1422,7 +1639,8 @@ auto ProofLogger::emit_pbc_proof_line(const SumLessThanEqual<Weighted<PseudoBool
     // The header adds the negated expression, once. (A RED step with a
     // `proofgoal #1` adds it twice, once at the header and again when the goal
     // opens.)
-    advance_proof_line_number();
+    auto header = advance_proof_line_number();
+    note_subproof_opening_line(header);
     _imp->current_indent += INDENT_WIDTH;
     ++_imp->subproof_depth;
     subproof(*this);
@@ -1434,6 +1652,7 @@ auto ProofLogger::emit_pbc_proof_line(const SumLessThanEqual<Weighted<PseudoBool
     // its contradiction would still verify, and mutation lanes that skip a
     // closing step would lose their teeth.
     _imp->proof << "qed : -1;\n";
+    note_end_of_subproof(header);
 
     return record_proof_line(advance_proof_line_number(), level);
 }
@@ -1648,7 +1867,7 @@ auto ProofLogger::emit_red_proof_lines_forward_reifying(const SumLessThanEqual<W
     else
         _imp->proof << ";\n";
 
-    return record_proof_line(advance_proof_line_number(), level);
+    return record_flag_definition(reif, record_proof_line(advance_proof_line_number(), level));
 }
 
 auto ProofLogger::emit_red_proof_lines_reverse_reifying(const SumLessThanEqual<Weighted<PseudoBooleanTerm>> & ineq, ProofLiteralOrFlag reif,
@@ -1666,7 +1885,7 @@ auto ProofLogger::emit_red_proof_lines_reverse_reifying(const SumLessThanEqual<W
         emit_subproofs(subproofs.value());
     else
         _imp->proof << ";\n";
-    return record_proof_line(advance_proof_line_number(), level);
+    return record_flag_definition(reif, record_proof_line(advance_proof_line_number(), level));
 }
 
 auto ProofLogger::emit_red_proof_lines_reifying(const SumLessThanEqual<Weighted<PseudoBooleanTerm>> & ineq, ProofLiteralOrFlag reif, ProofLevel level)
@@ -1694,6 +1913,10 @@ auto ProofLogger::create_proof_flag(const string & name) -> ProofFlag
 
 auto ProofLogger::delete_range(ProofLine from, ProofLine up_to) -> void
 {
+    if (_imp->emit_rup_group_hints)
+        if (const auto *l = std::get_if<ProofLineNumber>(&from), *u = std::get_if<ProofLineNumber>(&up_to); l && u && l->number < u->number)
+            _imp->note_deleted_lines(l->number, u->number);
+
     _imp->proof << "del range " << relative_proof_line(from, _imp->proof_line.number) << " " << relative_proof_line(up_to, _imp->proof_line.number)
                 << ";\n";
 }
@@ -1703,6 +1926,9 @@ auto ProofLogger::delete_proof_lines(const vector<ProofLine> & lines) -> void
     // Every offset against the same `current`, deletions not advancing the line
     // number, exactly as forget_proof_level does it.
     for (const auto & line : lines) {
+        if (_imp->emit_rup_group_hints)
+            if (const auto * number = std::get_if<ProofLineNumber>(&line))
+                _imp->note_deleted_lines(number->number, number->number + 1);
         write_indent();
         _imp->proof << "del id " << relative_proof_line(line, _imp->proof_line.number) << ";\n";
     }

@@ -92,6 +92,9 @@ if [[ $mode == no-block ]] ; then
     exit 0
 fi
 
+# This has to be without constraint-group RUP hints, whose groups name every row
+# of a constraint, including the ones that are about to be stripped out.
+unset GCS_RUP_GROUPS
 GCS_CUMULATIVE_ENCODING=both-recovering "$solver" --all --prove --proof-files-basename "$base" "$scp" > /dev/null || {
     echo "FAIL: the solve itself failed"; exit 1; }
 

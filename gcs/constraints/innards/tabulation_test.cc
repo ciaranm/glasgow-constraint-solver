@@ -36,6 +36,7 @@ using std::nullopt;
 using std::optional;
 using std::pair;
 using std::set;
+using std::string;
 using std::tuple;
 using std::unique_ptr;
 using std::vector;
@@ -54,6 +55,8 @@ using namespace gcs::test_innards;
 
 namespace
 {
+    const string multiply_name = "product";
+
     // A deliberately minimal tabulating constraint: it defines no OPB encoding
     // of its own, relying on an accompanying bounds-consistent Multiply over
     // the same three variables for the structural definition, and derives the product
@@ -95,6 +98,10 @@ namespace
                     vector<DeterminedVariable> determined;
                     if (claim_determined)
                         determined.push_back({v3, [](const vector<Integer> & vals) -> optional<Integer> { return vals[0] * vals[1]; }});
+                    // The rows this reasons over belong to the Multiply, so for
+                    // group hints, so does everything derived from them.
+                    const ConstraintID multiply_id = NamedConstraint{multiply_name};
+                    ProofLogger::ReasoningForConstraint reasoning{logger, &multiply_id};
                     *data = build_table_in_proof(
                         vector<IntegerVariableID>{v1, v2, v3}, determined, nullopt,
                         [](const vector<Integer> & vals) { return vals[0] * vals[1] == vals[2]; }, "multtab", "building GAC table for multiplication",
@@ -107,6 +114,8 @@ namespace
             propagators.install(
                 constraint_id(),
                 [data = data](const State & state, auto & inference, ProofLogger * const logger) -> PropagatorState {
+                    const ConstraintID multiply_id = NamedConstraint{multiply_name};
+                    ProofLogger::ReasoningForConstraint reasoning{logger, &multiply_id};
                     if (data->has_value())
                         return propagate_extensional(data->value(), state, inference, logger);
                     else
@@ -142,7 +151,7 @@ auto run_tabulated_product_test(bool proofs, bool claim_determined, pair<int, in
     auto v1 = p.create_integer_variable(Integer(v1_range.first), Integer(v1_range.second), "v1");
     auto v2 = p.create_integer_variable(Integer(v2_range.first), Integer(v2_range.second), "v2");
     auto v3 = p.create_integer_variable(Integer(v3_range.first), Integer(v3_range.second), "v3");
-    p.post(Multiply{v1, v2, v3}.with_consistency(consistency::BC{}));
+    p.post_named(Multiply{v1, v2, v3}.with_consistency(consistency::BC{}), multiply_name);
     p.post(TabulateProductForTest{v1, v2, v3, claim_determined});
 
     auto proof_name = proofs ? make_optional("tabulation_test") : nullopt;

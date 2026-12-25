@@ -705,6 +705,14 @@ namespace gcs::innards
         auto install_initialiser(InitialisationFunction &&, InitialiserPriority priority = InitialiserPriority::SimpleDefinition) -> void;
 
         /**
+         * Say which constraint any initialisers installed from now on belong
+         * to, or nullopt for none. This only affects constraint-group RUP hints
+         * (see ProofOptions::emit_rup_group_hints), where what an initialiser
+         * derives can be needed by the constraint's propagators.
+         */
+        auto set_installing_constraint(const std::optional<ConstraintID> &) -> void;
+
+        /**
          * Install an initialiser whose only job is to immediately raise a
          * contradiction with the given Justification (RUP, explicit, or
          * none) and Reason, and say so. Convenience wrapper around
