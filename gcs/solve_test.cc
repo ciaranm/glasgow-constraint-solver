@@ -148,7 +148,7 @@ TEST_CASE("Deep search descends and unwinds without recursion")
             .restarts = restarts});
 
     CHECK(stats.max_depth == static_cast<unsigned long long>(depth.raw_value));
-    CHECK(stats.solutions == (enumerate ? depth.raw_value + 1 : 1));
+    CHECK(stats.solutions == (enumerate ? static_cast<unsigned long long>(depth.raw_value) + 1 : 1));
     CHECK(stats.failures == 0);
     CHECK(completed == enumerate);
 }
