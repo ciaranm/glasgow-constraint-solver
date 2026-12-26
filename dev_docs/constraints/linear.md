@@ -449,7 +449,7 @@ variable (#1193). The four `lin_strict_*_edge` cases are `.scp`
 strict inequalities (`lin_less_than`, `lin_greater_than`, `lin_less_than_iff`)
 at the ends of the bounded range, where the reader moves the integer step into
 the sum as a constant (`verified_encodings/scp_cases/CMakeLists.txt:53-60`,
-`:404`).
+`:450`).
 
 ### Proof-time state
 
@@ -464,7 +464,7 @@ the sum as a constant (`verified_encodings/scp_cases/CMakeLists.txt:53-60`,
   term's current bound (#1035). **The other rules were not trimmed**: the
   not-equals (rules 6 and 7, `propagate.cc:874`, `:888`) and the reified
   forms' undecided verdicts (rules 8–12, `linear_inequality.cc:305`,
-  `linear_equality.cc:470`) use `generic_reason` over every variable, so on
+  `linear_equality.cc:479`) use `generic_reason` over every variable, so on
   four 0/1 variables `LinearNotEquals` and `LinearEqualityIff` still
   introduce and cite `x ≥ 0` (measured at `0a5b4ec6`).
 - **The `Tabulated` arm** introduces its selector flags in the proof, at
@@ -609,8 +609,8 @@ undecided reified equality or a `Tabulated` equality does not.
   reach one bit further. That is the solver's rule, not the family's.
 - **Inputs outside that range are refused at construction** (#1215):
   `require_bounded` checks every coefficient, the right-hand side and the
-  condition's value (`linear_equality.cc:161-163`,
-  `linear_inequality.cc:56-58`). A coefficient of `2⁶⁰` throws `IntegerOverflow`
+  condition's value (`linear_equality.cc:169-171`,
+  `linear_inequality.cc:55-57`). A coefficient of `2⁶⁰` throws `IntegerOverflow`
   ("a coefficient of a linear constraint is 1152921504606846976, which is
   outside the supported range"), as does a right-hand side of `2⁶¹`.
 - **Running sums are exact** since #1220: the lower and inverse sums, the
@@ -1050,7 +1050,7 @@ the same instances, the same verified proofs.
   condition that demands it is false.
 - **Proof technique** — `pol` then `RUP`, ours (`justify_cond`): the `c → S ≤ v`
   row plus every term's contributing bound, except one the term's bits imply,
-  and no `pol` when nothing is added (#1055; `linear_inequality.cc:68-93`). It
+  and no `pol` when nothing is added (#1055; `linear_inequality.cc:67-92`). It
   is JP 3.15's shape with the condition left over. It reads `state`. `If`
   reaches this rule as well as `Iff` (`linear_constraint_le_if` does 22 times
   at seed 1), and it licenses

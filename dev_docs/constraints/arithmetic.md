@@ -151,7 +151,7 @@ Degenerate shapes, per class:
   consistency was asked for (`power.hh:22`). It has no size budget (#845).
 - **A constant zero divisor.** `Divide` and `Modulus` write a trivially false
   row and an initial contradiction, with a stats note
-  (the row at `divide_modulus.cc:1307-1310`, the initialiser at `:1423-1432`, #722). A view whose underlying variable is
+  (the row at `divide_modulus.cc:1306-1309`, the initialiser at `:1422-1431`, #722). A view whose underlying variable is
   fixed where the view maps to 0 takes the normal path, where the zero is pruned.
 - **Aliasing.** `Plus{x, x, r}`, `Multiply{x, x, z}` (a square),
   `Multiply{x, y, x}`, `Power{x, 2, x}`, `Divide{x, x, q}` and their relatives
@@ -391,7 +391,7 @@ Since #1216 that `Table` is over the variables beneath any views, with each
 tuple value translated back through its view, so that every tuple value lies
 in the input range (`power_table.cc:24-46` and `:69-72` at `0a5b4ec6`).
 
-**`Divide` and `Modulus`**, cake's encoding (`divide_modulus.cc:1304-1412`).
+**`Divide` and `Modulus`**, cake's encoding (`divide_modulus.cc:1303-1411`).
 Both reuse the channel and grid emitters, but not the result channel or
 Multiply's sign clauses. With `A = BinEnc(|q|)` over `n_a` bits, `B =
 BinEnc(|y|)` over `n_b` bits and `S` the grid sum:

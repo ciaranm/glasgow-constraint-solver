@@ -778,7 +778,7 @@ specific to it:
 - **Duplicate-variable runs**, bare lanes only: `lex(xs, xs)` in all four
   directions, a shared first position, and repeats within one array, by
   enumeration over `0..2` and `1..3`.
-- **`scp_chain_lex_*`**, sixteen cases since #1183: the propagator class's
+- **`scp_chain_lex_*`**, twenty-four cases: the propagator class's
   twenty-two and `LexSmartTable`'s two `lex_smart_table_*`; see [Cake
   conformity](#cake-conformity).
 - **MiniZinc:** `lex/less.mzn`, `lex/lesseq.mzn`, `lex/bool.mzn`, `lex/reif.mzn`,

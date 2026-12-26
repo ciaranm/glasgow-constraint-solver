@@ -635,7 +635,7 @@ the two fact-checks' runs it was 7–14% on the grid (the second's median of fiv
 that it returns `Enable` while its edge is undecided and both endpoints are
 fixed 1, so it stays awake on an edge that is already entailed, where each of
 the decomposition's comparisons disables itself once entailed
-(`comparison.cc:230`).
+(`comparison.cc:204`).
 
 **The same candidate with an entailment disable**, measured by the second
 fact-check (`tmp/fd-graph/factcheck2/subgraph/pe/edge_subgraph_ent.cc`: one

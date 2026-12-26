@@ -771,7 +771,7 @@ The threshold is about 1.1 KB of stack per level on this build, and will
 differ with compiler, flags and platform. It is not #1085, which is search
 depth (these runs make at most one recursion), nor #1307, the empty array
 (since fixed).
-MiniZinc (`fzn_glasgow.cc:947`), the `.scp` reader (`scp_reader.cc:1174`) and
+MiniZinc (`fzn_glasgow.cc:947`), the `.scp` reader (`scp_reader.cc:1234`) and
 `gcspy` (`gcspy.cc:325`) all post the default `SCC`; XCSP3's `<circuit>` posts
 `SubCircuit`. With proofs on the encoding is `Θ(n²)` rows, so no proof was
 tried at this size. An explicit stack of traversal frames removes the

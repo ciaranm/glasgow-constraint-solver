@@ -104,7 +104,7 @@ which is what `fzn_connected`'s `let { var index_set(ns): r }` does too
 - **`ns` and `es` must lie in `0..1`**, else `prepare()` throws
   (`reachable.cc:116–121`); one `es` per edge, and every endpoint a node
   (`105–111`). The `.scp` reader and `fzn-glasgow` refuse a negative endpoint
-  themselves (`scp_reader.cc:724–725`, `fzn_glasgow.cc:189–190`).
+  themselves (`scp_reader.cc:790–791`, `fzn_glasgow.cc:189–190`).
 - **No edges, one node, self loops, parallel edges** are all accepted and mean
   what they say. A self loop never helps reach anything; two parallel edges each
   stop the other being a bridge.

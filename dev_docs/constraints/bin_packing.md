@@ -283,7 +283,7 @@ status and solution set together. Harnesses and reproducers are in
   Glasgow and satisfiable to ACE, which matches the specification's literal
   reading; it is not counted as wrong. 61 agreeing instances differ from that
   literal reading in the same way, so both solvers read "every bin".
-- **`.scp`:** the reader (`scp_reader.cc:881–904`) posts the default
+- **`.scp`:** the reader (`scp_reader.cc:947–970`) posts the default
   constraint, with `consistency::GAC`, `PerCall` and no Shaw: none of the
   three choices is part of the `.scp`, and `constraint_type()` is
   `binpacking` whatever they are (`bin_packing.cc:2025–2028`).
@@ -499,7 +499,7 @@ over the bit makes both failing proofs verify against its otherwise unchanged
 OPB, so nothing else is involved. `verified_encodings/scp_cases`
 has no `binpacking` case yet, so no chain test covers the family; its proofs
 are checked against the solver's own OPB (workflow 1), where they verify. The
-`.scp` round-trips (`scp_reader_test.cc:1925`).
+`.scp` round-trips (`scp_reader_test.cc:2012`).
 
 ### Proof-time state
 

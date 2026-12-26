@@ -202,7 +202,7 @@ cake conformity.
 labels. `scp_chain_all_equal_sat` (three variables over `0..3`) and
 `scp_chain_all_equal_unsat` (`0..2` against `3..5`) pass the full workflow-2
 chain, with `opbdiff` matching every row
-(`verified_encodings/scp_cases/CMakeLists.txt:102–111`; run at `c9ceea25`).
+(`verified_encodings/scp_cases/CMakeLists.txt:105–114`; run at `c9ceea25`).
 
 Neither case has a hole, so neither reached the wrong-answer bug (#1153). On
 `tmp/fd-small/all_equal/scp/wrong.scp` (`x ∈ {1, 5}` through an `in`,
