@@ -7,8 +7,8 @@
 > family: #310 (range literals cannot be written into the model, so a range
 > literal here throws with proofs on; #1225 is the same throw, filed for
 > reification conditions), #868 (cross-solver).
-> `cake_pb_cp` has no rule for `and_if` / `or_if` (#1100; #953, which asked for `AndIf` and `OrIf`,
-> closed on 2026-09-18 when #958 added them). Tracked under #871.
+> `cake_pb_cp` has had a rule for `and_if` / `or_if` since CakeML `b4a1c2896` (#1100, closed).
+> Tracked under #871.
 
 Four classes over one template and two propagators. `And(lits, r)` says `r ⇔ ∧ lits`, and
 `Or(lits, r)` says `r ⇔ ∨ lits`. `AndIf` and `OrIf` are their half-reified
@@ -37,9 +37,8 @@ Three things to know before touching it.
 - **Every inference is one RUP against one of two model rows.** The encoding is
   `cake_pb_cp`'s: a `pos` row saying the reification implies the conjunction
   (or disjunction), and a `neg` row for the converse, each linear in the number
-  of literals. The half forms have the `pos` row only, and they cannot chain
-  through cake yet: `cake_pb_cp` rejects `and_if` and `or_if` outright (#1100;
-  see [Cake conformity](#cake-conformity)).
+  of literals. The half forms have the `pos` row only, and chain through
+  cake as the full ones do (#1100; see [Cake conformity](#cake-conformity)).
 - **The half-reified forms are reachable only from CPMpy and the `.scp`.**
   MiniZinc turns a half-reified Boolean into plain clauses for this library,
   and XCSP3 has no such form. The `.scp` path is tested; the Python tests of the
@@ -105,8 +104,8 @@ Degenerate shapes:
 |---|---|---|---|---|---|
 | `And` | ✓ `array_bool_and`, `bool_and` | ✓ `and` inside an expression, over an auxiliary result[^xand] | ✓ `and`, and its full reification, through `gcspy`'s `post_and` and `post_and_reif` | ✓ `and` | |
 | `Or` | ✓ `bool_clause` (reification true), `bool_clause_reif`, `bool_or`; also the `set_in` and `set_in_reif` glue[^mznsetin] | ✓ `or`, top level or inside an expression; `imp`[^ximp] | ✓ `or`, its full reification, and `implies`[^cimp] | ✓ `or` | |
-| `AndIf` | `unsupported`[^mznimp] | `n/a` | ✓ `post_and_reif` with `fully_reify` false | ✓ `and_if` | does not chain: cake has no rule[^cakeif] |
-| `OrIf` | `unsupported`[^mznimp] | `n/a` | ✓ `post_or_reif` with `fully_reify` false | ✓ `or_if` | does not chain: cake has no rule[^cakeif] |
+| `AndIf` | `unsupported`[^mznimp] | `n/a` | ✓ `post_and_reif` with `fully_reify` false | ✓ `and_if` | chains, strictly[^cakeif] |
+| `OrIf` | `unsupported`[^mznimp] | `n/a` | ✓ `post_or_reif` with `fully_reify` false | ✓ `or_if` | chains, strictly[^cakeif] |
 
 [^xand]: A top-level `and` is not posted as `And`: the walker posts each conjunct
     on its own. Inside an expression, `and` and `or` get a `{0, 1}` auxiliary,
@@ -125,8 +124,7 @@ Degenerate shapes:
     `post_implies_reif(a, b, x, true)` posts `Or{b, 1 − a, 1 − x}` and, for the
     converse, `And{{a, 1 − b}, 1 − x}`.
 
-[^cakeif]: The `.scp` keeps its own `and_if` / `or_if` keywords, so the chain
-    can start once `cake_pb_cp` gains a rule for them. It has none today
+[^cakeif]: `cake_pb_cp` has read `and_if` / `or_if` since CakeML `b4a1c2896`
     (#1100); see [Cake conformity](#cake-conformity).
 
 [^mznimp]: MiniZinc emits the half-reified `_imp` builtins only for a solver
@@ -244,17 +242,15 @@ label: every inference is a RUP against the database.
 |---|---|---|
 | `scp_chain_and_sat` (`B1 ∧ B2 ⇔ Y`, enumerate) | full workflow 2 | `none` |
 | `scp_chain_or_sat` | full workflow 2 | `none` |
+| `scp_chain_and_if_{sat,unsat}`, `scp_chain_or_if_{sat,unsat}` | full workflow 2 | `strict` |
 
-Both chain-verify at `f28fdef8`. Neither is a label match, only because the
+The first two chain-verify at `f28fdef8`. Neither is a label match, only because the
 variables are `{0, 1}`: cake writes two bound lines per such variable where we
 write one, the binary-encoding case of #358. The rows themselves are cake's.
-`and_if` and `or_if` have no case: cake has no rule for either keyword. Checked
-2026-09-25 with the local `cake_pb_cp` (CakePB-dev `a402078`): `and_sat.scp`
-with its keyword changed to `and_if`, or `or_sat.scp` to `or_if`, prints
-`unsupported constraint: and_if` (resp. `or_if`). What cake would need is the
-`pos` row alone, under the same label; #958, which added the classes and
-closed #953 on 2026-09-18, says so under "What to ask cake for". #1100 now
-tracks the cake side; this review did not find an upstream issue.
+The four half-reified cases are over `0..3` variables, which keeps them clear of
+that case, and they match by label (2026-12-26, CakePB `develop-cp` `03c8b13`).
+cake writes the `pos` row alone, as we do. `logical_test` with the chain probe
+on (`GCS_TEST_CAKE=1`) passed all 720 instances over seeds 1 to 3.
 
 ### Proof-time state
 
@@ -613,7 +609,7 @@ propagation.
 | `logical_constraint_view_mixed_late` | from #1208: the same, with a vacuous row over each view, posted after the one under test (`--late-view-registration`) |
 | `logical_constraint_watched` | the whole of `logical_test` with `GCS_CLAUSE_WATCH_THRESHOLD=0`, so every row in the clause case gets the watched clause however short it is (#1105) |
 | `logical_constraint_watched_view_mixed` | the view-wrapped rows with the threshold at 0 (#1105) |
-| `scp_chain_and_sat`, `scp_chain_or_sat` | see [Cake conformity](#cake-conformity) |
+| `scp_chain_and_sat`, `scp_chain_or_sat`, `scp_chain_and_if_*`, `scp_chain_or_if_*` | see [Cake conformity](#cake-conformity) |
 | `xcsp_intension_boolean` | `and(imp(a, b), iff(b, not(c)))` and `xor(a, c, d)`: the top-level `and` splits, so the only logical constraint it reaches is the `Or` from `imp` |
 | `scp_reader_test` | reads `and_if` and `or_if` back and enumerates them (5 and 7 solutions), and round-trips them |
 | `minizinc-arraybooland` | `array_bool_and` against MiniZinc's default solver |
@@ -889,9 +885,7 @@ off. Only whether it builds reasons differs.
   is the shape MiniZinc's `set_in` glue posts.
 - **A range literal throws with proofs on** (#310; #1225 is the
   reification-condition case).
-- **`AndIf` and `OrIf` do not chain through `cake_pb_cp`**, which has no rule
-  for either keyword (#1100; #953, which asked for them, is closed, and #958
-  added them). No front end but CPMpy posts them.
+- **No front end but CPMpy posts `AndIf` and `OrIf`.**
 
 ### Next steps
 

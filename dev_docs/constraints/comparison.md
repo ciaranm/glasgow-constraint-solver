@@ -448,8 +448,8 @@ Since #915 that covers all five reification kinds rather than three. A
 `MustNotHold` or `NotIf` is written as the comparison it **enforces** — both
 flips, since the negation exchanges the operands and inverts the strictness —
 so it needs no keyword of cake's that did not already exist. Worth contrasting
-with `and_if` / `or_if` (#953), where the negated form genuinely is a new shape
-and cake rejects it until its maintainers add a rule: here the negation stayed
+with `and_if` / `or_if` (#953), which genuinely were a new shape and did not chain
+until cake added a rule for them (#1100): here the negation stayed
 inside the family, which is the same fact that keeps the whole family inside
 one theorem (see [Inference catalogue](#inference-catalogue)).
 

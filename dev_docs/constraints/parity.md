@@ -87,7 +87,7 @@ Degenerate shapes:
 | C++ class | MiniZinc / FlatZinc | XCSP3 | CPMpy | SCP `s_expr` | Notes |
 |---|---|---|---|---|---|
 | `ParityOdd` | ✓ `array_bool_xor`[^mznxor] | ✓ `xor`, top level and inside an expression[^xxor] | ✓ `xor`, through `gcspy`'s `post_xor` | ✓ `parity` | |
-| `ParitySystem` | `frontend gap (#983)` | `frontend gap (#983)` | `frontend gap (#983)` | ✓ `parity_system`, ours alone; cake has no such rule | its propagator is also installed by the presolver, one per component, from posted `ParityOdd`s and Boolean `Equals` / `NotEquals` |
+| `ParitySystem` | `frontend gap (#983)` | `frontend gap (#983)` | `frontend gap (#983)` | ✓ `parity_system`; cake reads it, but not every proof chains (see [Cake conformity](#cake-conformity)) | its propagator is also installed by the presolver, one per component, from posted `ParityOdd`s and Boolean `Equals` / `NotEquals` |
 
 [^mznxor]: `bool_xor` is **not** this class. The two-argument form posts
     `NotEquals` and the reified three-argument form `EqualsIff`. The presolver
@@ -232,8 +232,15 @@ API at the same time.
 Both chain-verify at `f28fdef8`. `none` only because the inputs are `{0, 1}`:
 cake writes two bound lines per such variable, the binary case of #358. The
 propagator's RUP inferences verify against cake's chain directly. `ParitySystem`
-has no case, because cake has no rule for it; `scp_reader_test` checks that its
-`.scp` form round-trips, by counting solutions.
+has no case. cake has read `parity_system` since CakeML `4dea5ec8f` (#1417), with
+our rows and labels, but the system's proof derives its slack rows by the `pol`
+described next, and cake rejects it over two kinds of literal: an equality-type
+literal over a `{0, 1}` variable (#1193), and a constant literal, which we fold
+into the row and cake writes as an atom (`n[1][eq0]`). On 2026-12-26 (CakePB
+`develop-cp` `03c8b13`), 54 of 75 `parity_system_test` instances failed the chain
+over seeds 1 to 3: 42 for the first reason and 12, with no `{0, 1}` variable, for
+the second. `scp_reader_test` checks that the `.scp` form round-trips, by counting
+solutions.
 
 **A gathered system's slack derivation fails the chain** for a `ParityOdd`
 donor with an equality-type literal over a `{0, 1}` variable (`v = 0`, `v = 1`,
