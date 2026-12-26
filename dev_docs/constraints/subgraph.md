@@ -228,10 +228,16 @@ row twice.
 
 ### Cake conformity
 
-`cake_pb_cp` has no `subgraph` encoder: given the solver's `.scp` it prints
-`unsupported constraint: subgraph` (and exits 0). There is no chain case, so
-workflow 2 cannot cover this family. If cake gains one, `fzn_subgraph`'s two
-implications are the obvious encoding and match these rows.
+| Case | Chain | `opbdiff` |
+|---|---|---|
+| `scp_chain_subgraph_sat`, `scp_chain_subgraph_unsat` | full workflow 2 | `none` |
+
+`cake_pb_cp` has encoded `subgraph` since CakeML `4dea5ec8f`, at our request
+(#1417), with the same two rows per edge and the same labels (2026-12-26, CakePB
+`develop-cp` `03c8b13`). The cases are `none` because the node and edge variables
+are `{0, 1}`: we write `[n = 1]` as the bit `i[n][b0]`, and cake as `i[n][eq1]`
+(#1193). Every inference here is a RUP, which reads through that difference, so
+the family is not exposed to #1193's rejections.
 
 ### Proof-time state
 
@@ -722,7 +728,6 @@ the propagator infers the same with proofs on and off.
   it.
 - **An edge endpoint outside `1..N`** in MiniZinc's six-argument spelling is an
   error, where the stdlib forces that edge out.
-- **No `cake_pb_cp` chain**: cake has no encoder.
 
 ### Next steps
 

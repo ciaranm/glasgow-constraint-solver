@@ -421,9 +421,8 @@ namespace
     // reification tuple and maps it to the same ge / eq atom used here.
     //
     // The half-reified forms (`and_if` / `or_if`) are the pos row alone,
-    // which is exactly the direction they state. cake_pb_cp has no rule for
-    // either keyword yet, so they do not chain; the rule to ask it for is this
-    // pos row, under the same label.
+    // which is exactly the direction they state. cake_pb_cp writes the same
+    // row for them, under the same label.
     auto define_cake_logical(ProofModel & model, const ConstraintID & id, const Literals & lits, const Literal & full_reif, bool is_and, bool half)
         -> void
     {

@@ -457,8 +457,9 @@ because it is the one a real model reaches.
 - `gcs/constraints/parity.hh` picks up `parity_system.hh`; `gcs/gcs.hh` needed
   nothing new, since it already includes the umbrella.
 - `gcs/scp_reader.cc` reads the `parity_system` form back, so a `.scp` this
-  writes round-trips. Cake has no such rule, and `Nogoods` is the precedent for
-  a form that is ours alone. Two cases in `gcs/scp_reader_test.cc` are what
+  writes round-trips. Cake has read the form since CakeML `4dea5ec8f` (#1417), but
+  the proofs do not all chain yet; see
+  [`parity.md`](constraints/parity.md#cake-conformity). Two cases in `gcs/scp_reader_test.cc` are what
   check it: one counting solutions over a two-row system, a one-row system, an
   empty system and an even row of constants, plus the arity and row-walk
   errors; one round-tripping a posted `ParitySystem` through write → read →

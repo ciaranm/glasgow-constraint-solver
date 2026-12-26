@@ -139,7 +139,7 @@ section](#lexsmarttable).
 | `LexLessThanIff`, `LexLessThanEqualIff` | ✓ `fzn_lex_less_*_reif`, `fzn_lex_lesseq_*_reif` | n/a | ?[^gcspy] | ✓ `…_iff` | |
 | `LexGreater*Iff` | via the `Less` forms | n/a | ?[^gcspy] | ✓ `…_iff` | |
 | the four `If` forms | n/a: there is no `_imp` builtin, so MiniZinc uses the `_reif` one in a half-reified context | n/a | ?[^gcspy] | ✓ `…_if` | |
-| `MustNotHold`, `NotIf` | — | — | — | ✓ `…_not`, `…_not_if` | general constructor only; no cake counterpart |
+| `MustNotHold`, `NotIf` | — | — | — | ✓ `…_not`, `…_not_if` | general constructor only |
 | `LexSmartTable` | — | — | — | ✓ `lex_smart_table` | C++ and `.scp` only |
 
 [^mznlex]: The standard library defines `lex_greater(x, y)` as
@@ -255,13 +255,13 @@ cite the flags by name, which is how an external tool finds them.
 
 ### Cake conformity
 
-Fourteen chain cases, all `none`: `lex_{greater,less}_{than,equal}_{sat,unsat}`,
-`_if_sat` for two of them, and `_iff_sat` for all four. They chain-verify,
+Twenty-two chain cases, all `none`: `lex_{greater,less}_{than,equal}_{sat,unsat}`,
+`_if_sat` for two of them, and `_iff_sat`, `_not_sat` and `_not_if_sat` for all four. They chain-verify,
 reified ones included, because the flag names and the shared `pref` set match
 cake's (#432). They stay `none` because the operands' `=` and `≥` literal
 encodings still diverge (#358). The writer spells the or-equal forms
-`lex_greater_equal` / `lex_less_equal`, as cake does. `_not` and `_not_if`
-round-trip through the solver's own reader but have no cake counterpart.
+`lex_greater_equal` / `lex_less_equal`, as cake does. `cake_pb_cp`
+has read `_not` and `_not_if` since CakeML `97bbcd816` (#1417).
 
 `LexSmartTable` writes `lex_smart_table`, cake's keyword, and since #1412 its
 OPB is cake's: cake desugars `lex_smart_table` into the same rows, in the same
@@ -779,7 +779,7 @@ specific to it:
   directions, a shared first position, and repeats within one array, by
   enumeration over `0..2` and `1..3`.
 - **`scp_chain_lex_*`**, sixteen cases since #1183: the propagator class's
-  fourteen and `LexSmartTable`'s two `lex_smart_table_*`; see [Cake
+  twenty-two and `LexSmartTable`'s two `lex_smart_table_*`; see [Cake
   conformity](#cake-conformity).
 - **MiniZinc:** `lex/less.mzn`, `lex/lesseq.mzn`, `lex/bool.mzn`, `lex/reif.mzn`,
   and the four `lex*unequal.mzn`.
@@ -828,9 +828,6 @@ at `c9ceea25`.
   made by another constraint are not exercised.
 - **Strength of the reified forms,** deliberately unchecked, which is how the
   incomplete detection went unrecorded.
-- **`NotIf` and `MustNotHold` in an SCP chain case:** cake has no such
-  keyword. (`lex_test` has run both since #1179; before it, nothing did, which
-  is how the rejected `NotIf` proof went unnoticed.)
 - **A shared variable over a wide domain,** or a lex-leader shape with a fixed
   point of `σ`, the corpus's own. The duplicate runs are over `0..2`.
 - **Real instances:** none ported.

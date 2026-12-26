@@ -1,0 +1,1 @@
+( (version 1) (variables (X0 -1 3) (X1 -1 3) (Y0 -1 3) (Y1 -1 3)) (constraints (_1 lex_less_equal_not (X0 X1) (Y0 Y1))) (prob_type enumerate) )

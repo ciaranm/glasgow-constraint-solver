@@ -92,8 +92,8 @@ Three things to know before touching it.
   both ways and bounds on both arrays. The injection form has rows from `x` to
   `y` only and leaves `y` unbounded. So its `y`-side pruning comes from a Hall
   argument ([needed-value](#rule-needed-value)), not from a channelling row, and
-  it is written to the `.scp` under a keyword, `inverse_injective`, that
-  `cake_pb_cp` does not know. (Until #1089 the proof also began with a cubic
+  it is written to the `.scp` under a keyword of its own, `inverse_injective`.
+  (Until #1089 the proof also began with a cubic
   root cost, one at-most-one per value; that is gone, see the
   [re-audit](#re-audit-2026-09-25).)
 
@@ -205,11 +205,8 @@ see [Variable kinds and views](#variable-kinds-and-views).
     argument shape as `inverse`, and `scp_reader` checks that each keyword's
     lengths are its own. **`glasgow_scp_solver` round-trips it:** the `.scp`
     that `xcsp_channel_unequal_free` writes reads back to a byte-identical
-    `.opb`, and the proof verifies. **`cake_pb_cp` does not know the keyword.**
-    Checked on 2026-09-25 against the local build: it prints `unsupported
-    constraint: inverse_injective`, writes no OPB, and exits 0. So the injection
-    form cannot go through the verified chain, and no `scp_chain` case posts it.
-    Spelling it `inverse` would not help: over unequal lengths cake writes a
+    `.opb`, and the proof verifies. **`cake_pb_cp` has read the keyword since CakeML `4dea5ec8f`** (#1417), and
+    two `scp_chain` cases post it. Spelling it `inverse` would not do instead: over unequal lengths cake writes a
     single `BAD_INPUT >= 1` row, a model with no solutions.
 
 CPMpy's upstream GCS interface, checked 2026-09-23, lists `inverse` among its
@@ -342,14 +339,15 @@ line number through the cache.
 | `scp_chain_inverse_sat` | `none` |
 | `scp_chain_inverse_offsets_sat` (arrays starting at 0 and 5) | `none` |
 | `scp_chain_inverse_aliased_unsat` (`X0` twice in `x`, #1088) | `none` |
+| `scp_chain_inverse_injective_{sat,unsat}` | `strict` |
 
-**The injection form has no case, and cannot have one yet**: its keyword,
-`inverse_injective`, is not one `cake_pb_cp` knows (see the frontend table's
-note). It is checked by VeriPB against GCS's own OPB, in `inverse_test` and the
-XCSP3 lanes.
+**The injection form is `strict`** (2026-12-26, CakePB `develop-cp` `03c8b13`):
+its rows are cake's, in cake's order. Ours carry no labels, so `opbdiff` pairs
+them by position. The cases declare `x` one past `y`'s indices at each end, which
+avoids the boundary `ge` rows cake writes with a coefficient 0 (#358).
 
-All three chain-verify: the solver's proof checks against the OPB `cake_pb_cp`
-derives, and cake re-checks the elaborated core. Neither is a label match, for
+The three `inverse` cases chain-verify: the solver's proof checks against the OPB `cake_pb_cp`
+derives, and cake re-checks the elaborated core. None is a label match, for
 three reasons:
 
 - **Cake's rows are labelled and ours are not.** Cake writes the same
@@ -986,9 +984,6 @@ and 60 solutions, and the two view cases cannot reach it.
 
 **What the tests do not cover:**
 
-- **The injection form through the verified chain.** `cake_pb_cp` does not
-  know `inverse_injective`, so no `scp_chain` case can post it; its proofs are
-  checked by VeriPB against GCS's own OPB only.
 - **A wide `y` in the injection form**, which is the one place a declared
   domain survives the root: only this re-audit's probe, until #1302's
   `Inverse/injection` rows, which run only in the guard build.
@@ -1158,8 +1153,6 @@ never through the verified chain.
 - **Slow**: 8–10 times Gecode's time at equal node counts, where it dominates
   (#1048; measured at `00797a97`, and neither fix since touches the per-call
   cost).
-- **The injection form cannot go through `cake_pb_cp`**, which does not know
-  `inverse_injective`.
 - **A first array longer than the second is rejected**, not answered: the
   constructor throws, and XCSP3 reports `s UNSUPPORTED`. The XCSP3
   specification does not define that shape.
