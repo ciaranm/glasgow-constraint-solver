@@ -1,0 +1,1 @@
+( (version 1) (variables (X -1 3) (Y 0 3)) (constraints (_1 greater_equal_not X Y)) (prob_type enumerate) )

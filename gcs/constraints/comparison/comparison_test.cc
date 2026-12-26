@@ -127,9 +127,9 @@ namespace
     //
     // Two of the four combinations, not four: the reification kind and the
     // strictness are independent of each other, and these two between them take
-    // every value of both. What each enforces is the *mirrored* comparison,
-    // which is also what its .scp now says, so the satisfying predicates handed
-    // to the test functions are `>=` and `>` rather than `<` and `<=`.
+    // every value of both. What each enforces is the *mirrored* comparison, so
+    // the satisfying predicates handed to the test functions are `>=` and `>`
+    // rather than `<` and `<=`.
     struct LessThanNot : ReifiedCompareLessThanOrMaybeEqual
     {
         LessThanNot(IntegerVariableID v1, IntegerVariableID v2) : ReifiedCompareLessThanOrMaybeEqual(v1, v2, reif::MustNotHold{}, false)
@@ -338,8 +338,7 @@ auto main(int argc, char * argv[]) -> int
                     run_reif_binary_comparison_test<LessThanIff>(proofs, mode, view_cfg, r1, r2, [](int a, int b) { return a < b; }, true);
                 }
                 else if (mode == "lt_not") {
-                    // MustNotHold on `<`: what it enforces, and what its .scp
-                    // spells it as, is `greater_equal`.
+                    // MustNotHold on `<`: what it enforces is `>=`.
                     run_binary_comparison_test<LessThanNot>(proofs, mode, view_cfg, r1, r2, [](int a, int b) { return a >= b; });
                 }
                 else if (mode == "le") {

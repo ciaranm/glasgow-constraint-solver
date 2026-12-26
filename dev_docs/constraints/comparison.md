@@ -139,8 +139,7 @@ are reachable — `ReifiedCompareLessThanOrMaybeEqual{x, y, reif::MustNotHold{},
 true}` compiles and propagates. They are not a dead branch: the propagator has
 a must-not-hold pass, `define_proof_model` emits the negated row, and
 `constraint_row_test.cc` posts a `NotIf` deliberately. Both write an `.scp`
-term: each is spelled as the comparison it enforces, operands exchanged and
-strictness inverted, so it needs no cake keyword of its own (see [Cake
+term, `less_than_not` and `less_than_not_if` and their relatives (see [Cake
 conformity](#cake-conformity)). Until #915 neither had a spelling and
 `s_expr()` threw on both, leaving a truncated file; [Known
 limitations](#known-limitations) keeps that history.
@@ -444,16 +443,13 @@ above are what cake re-derives, and `constraint_type()` emits cake's own names
 (`less_than`, `less_equal`, `greater_than`, `greater_equal`) with the `_if` and
 `_iff` suffixes appended.
 
-Since #915 that covers all five reification kinds rather than three. A
-`MustNotHold` or `NotIf` is written as the comparison it **enforces** — both
-flips, since the negation exchanges the operands and inverts the strictness —
-so it needs no keyword of cake's that did not already exist. Worth contrasting
-with `and_if` / `or_if` (#953), which genuinely were a new shape and did not chain
-until cake added a rule for them (#1100): here the negation stayed
-inside the family, which is the same fact that keeps the whole family inside
-one theorem (see [Inference catalogue](#inference-catalogue)).
+All five reification kinds have a spelling. `MustNotHold` and `NotIf` are written
+`<cmp>_not` and `<cmp>_not_if`, over the operands as posted, which `cake_pb_cp` has
+read since CakeML `97bbcd816` (#1417). cake writes the opposite comparison's one
+row for them, under the bare `@c[<id>]`, and so do we. Before that they were
+written as the opposite comparison (#915).
 
-**Eleven SCP chain cases, and all eleven are unconditional:**
+**Nineteen SCP chain cases.** Eleven are plain comparisons:
 
 ```
 less_than_sat  less_than_unsat  less_than_aliased_unsat
@@ -466,7 +462,10 @@ multi_comparison_unsat
 `less_than_aliased_unsat` is `LessThan(X, X)`, added by #1088: its row reads
 `0 ≥ 1`, and the propagator's contradiction is RUP against it.
 
-So **four of the twelve variants have a chain case** and the eight reified ones
+The other eight, all `strict`, are the negated forms: `<cmp>_not_sat` and
+`<cmp>_not_if_sat` for each of the four comparisons.
+
+So **four of the twelve named classes have a chain case** and the eight reified ones
 have none, even though the writer emits their keywords and `scp_reader.cc`
 parses them. That is a coverage gap rather than a conformity one; see
 [Tests](#tests) for what does cover them and [Next steps](#next-steps).
@@ -1051,7 +1050,7 @@ What the tests do **not** cover:
   matters — there is no width-proportional work for one to find, and the
   `GCS_LARGE_DOMAIN_GUARD` lane carries three rows for the family. Worth
   stating so that the absence reads as considered.
-- **Eight of the twelve variants have no cake chain case**, and the four `*If`
+- **Eight of the twelve named classes have no cake chain case**, and the four `*If`
   forms are round-tripped nowhere: `scp_reader_test` covers `_iff` but not
   `_if`. The keywords are written and parsed, so this is untested rather than
   broken.
@@ -1318,19 +1317,13 @@ threw `UnexpectedException{"Unexpected reification type in s_expr"}`, after
 writing the `.opb`, a 33-byte `.pbp` and an **88-byte `.scp` cut off
 mid-`(constraints`**.
 
-The audit's guess at the fix was right and its guess at the size was slightly
-wrong in an instructive direction. It expected `constraint_type()` to need a
-swap-and-flip and the `.scp` term to name the operands the other way round.
-The swap-and-flip is there — a `MustNotHold` `less_than` over `(x, y)` writes
-`(id greater_equal x y)` — but the operands need **no** reordering, because
-exchanging them and swapping less for greater cancel. **These two forms needed
-no keyword of their own**: negating an inequality gives another inequality of
-the same family, which is already exactly the row `define_proof_model` emits,
-so naming them for what they enforce describes the model that is actually
-there. The `.opb` a `MustNotHold` `less_than` writes is now byte-identical to
-`GreaterThanEqual{x, y}`'s, and the block comment over the row — which is
-`constraint_type()` — has stopped saying `less_equal` over a row stating the
-opposite.
+#915 wrote each as the opposite comparison, since cake had no name for the
+negated one: a `MustNotHold` `less_than` over `(x, y)` was `(id greater_equal x y)`.
+That has the right row, but it is a rewrite of what was posted. #1417 asked cake
+for `_not` and `_not_if`, and they are now written `(id less_than_not x y)` and
+`(id less_than_not_if (cond) x y)`. The `.opb` rows did not change; the block
+comment over them names the comparison as posted, as it does for every other
+reification kind.
 
 `constraint_row_test.cc` no longer needs its `names.s_expr_file = nullopt`
 workaround, and the negated forms are swept the way the linear family already

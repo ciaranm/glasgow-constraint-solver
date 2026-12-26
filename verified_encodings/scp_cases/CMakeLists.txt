@@ -941,3 +941,20 @@ add_scp_chain_test(difference_unsat  strict)
 # difference, so the chain verifies.
 add_scp_chain_test(subgraph_sat    none)
 add_scp_chain_test(subgraph_unsat  none)
+
+# strict: the negated inequalities, `_not` and `_not_if`, scalar and linear, which
+# cake_pb_cp has read since CakeML 97bbcd816 (#1417). cake writes the opposite
+# inequality's one row for each, under the bare @c[id], and so does the solver. The
+# solver only ever writes lin_less_equal for a linear one, so the other three
+# lin_<cmp>_not spellings would be re-emitted as that; scp_reader_test covers them.
+add_scp_chain_test(less_than_not_sat           strict)
+add_scp_chain_test(less_than_not_if_sat        strict)
+add_scp_chain_test(less_equal_not_sat          strict)
+add_scp_chain_test(less_equal_not_if_sat       strict)
+add_scp_chain_test(greater_than_not_sat        strict)
+add_scp_chain_test(greater_than_not_if_sat     strict)
+add_scp_chain_test(greater_equal_not_sat       strict)
+add_scp_chain_test(greater_equal_not_if_sat    strict)
+add_scp_chain_test(lin_less_equal_not_sat      strict)
+add_scp_chain_test(lin_less_equal_not_if_sat   strict)
+add_scp_chain_test(lin_less_equal_not_unsat    strict)

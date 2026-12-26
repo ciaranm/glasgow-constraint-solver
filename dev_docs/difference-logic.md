@@ -657,17 +657,17 @@ The other three reification kinds are *also* difference constraints:
 - `reif::MustNotHold` and `reif::NotIf` state the integer negation,
   `y - x <= -d-1`. For a comparison, and for a linear `MustNotHold`, that row
   goes out under the same empty role and so *is* citable. These are therefore a
-  **deliberate gap, not an impossibility** — nothing in gcs constructs either
-  form of either family (there is no user-facing class, and for a comparison
-  `s_expr()` throws on both, so they have no `.scp` spelling), and closing the
-  gap is worth doing for both donor families at once rather than for one of them.
+  **deliberate gap, not an impossibility** — only the `.scp` reader constructs
+  these forms, from `less_than_not` and its relatives (there is no user-facing
+  class) — and closing the gap is worth doing for both donor families at once
+  rather than for one of them.
 
   A linear `NotIf` is the same gap. Its row once went out under the role `ltn`
   saying `cond -> sum <= value`, the opposite of what the constraint means; since
   #644 it states the integer negation under `cond`, and since #908 (`f85e63bf`)
-  under the empty role, like `MustNotHold`'s. Nothing constructs a
-  `ReifiedLinearInequality` with `NotIf` (the six derived classes cover
-  `MustHold`, `If` and `Iff`, and `scp_reader` builds only those), and
+  under the empty role, like `MustNotHold`'s. Only `scp_reader`
+  constructs a `ReifiedLinearInequality` with `NotIf` (the six derived classes cover
+  `MustHold`, `If` and `Iff`), and
   `ConstraintProofModelData` publishes nothing for it, so the presolver cannot
   cite it by accident.
 
@@ -749,9 +749,9 @@ was empirical and was answered empirically:
 - The `.opb` byte-diff is exactly one token per comparison row, the added
   `@c[<id>]`.
 
-`MustNotHold` and `NotIf` are labelled too, with the same empty role. Neither has
-a `.scp` spelling — `s_expr()` throws on both — so neither reaches cake, and the
-bare `@c[<id>]` is free for them; the row states the *negated* inequality, so
+`MustNotHold` and `NotIf` are labelled too, with the same empty role. Their
+`.scp` spellings are `less_than_not` and `less_than_not_if`, and cake gives both the
+bare `@c[<id>]` too; the row states the *negated* inequality, so
 anything citing the label has to read the reification condition to know which
 inequality it got. That is the reason the presolver's comparison loop branches on
 the condition rather than on the label.

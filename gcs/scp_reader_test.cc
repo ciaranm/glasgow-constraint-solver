@@ -485,46 +485,85 @@ TEST_CASE("read_scp: comparisons survive write -> read -> write unchanged")
     CHECK_FALSE(scp_a.empty());
 }
 
-TEST_CASE("read_scp: the negated reification forms are written as what they enforce")
+TEST_CASE("read_scp: the negated reification forms are written as what was posted")
 {
-    // MustNotHold and NotIf have no keyword of their own, in either family, and
-    // used to throw from s_expr() rather than be written at all (issue #908).
-    // Each is now written as the constraint it actually enforces: a comparison
-    // mirrors --- operands the other way round and strictness flipped, which
-    // together turn `less` into `greater` over the same two terms --- and a
-    // linear inequality negates every coefficient and its bound. Both land back
-    // on ordinary keywords, so scp_reader rebuilds them without knowing they
-    // were ever negated.
+    // MustNotHold and NotIf used to throw from s_expr() (issue #908), and then
+    // were written as the opposite inequality, because cake_pb_cp had no name for
+    // them. It has since CakeML 97bbcd816 (#1417), so each keeps the comparison,
+    // operands, coefficients and bound it was posted with.
     check_scp_round_trip(
-        "scp_reader_cmp_mustnothold", "(_1 greater_equal X Y)", [](Problem & p, IntegerVariableID x, IntegerVariableID y, IntegerVariableID) {
+        "scp_reader_cmp_mustnothold", "(_1 less_than_not X Y)", [](Problem & p, IntegerVariableID x, IntegerVariableID y, IntegerVariableID) {
             p.post(ReifiedCompareLessThanOrMaybeEqual{x, y, reif::MustNotHold{}, false});
         });
     check_scp_round_trip(
-        "scp_reader_cmp_mustnothold_oe", "(_1 greater_than X Y)", [](Problem & p, IntegerVariableID x, IntegerVariableID y, IntegerVariableID) {
+        "scp_reader_cmp_mustnothold_oe", "(_1 less_equal_not X Y)", [](Problem & p, IntegerVariableID x, IntegerVariableID y, IntegerVariableID) {
             p.post(ReifiedCompareLessThanOrMaybeEqual{x, y, reif::MustNotHold{}, true});
         });
     check_scp_round_trip(
-        "scp_reader_cmp_notif", "(_1 greater_equal_if (C = 1) X Y)", [](Problem & p, IntegerVariableID x, IntegerVariableID y, IntegerVariableID c) {
+        "scp_reader_cmp_notif", "(_1 less_than_not_if (C = 1) X Y)", [](Problem & p, IntegerVariableID x, IntegerVariableID y, IntegerVariableID c) {
             p.post(ReifiedCompareLessThanOrMaybeEqual{x, y, reif::NotIf{c == 1_i}, false});
         });
-    check_scp_round_trip("scp_reader_cmp_notif_oe", "(_1 greater_than_if (C = 1) X Y)",
+    check_scp_round_trip("scp_reader_cmp_notif_oe", "(_1 less_equal_not_if (C = 1) X Y)",
         [](Problem & p, IntegerVariableID x, IntegerVariableID y, IntegerVariableID c) {
             p.post(ReifiedCompareLessThanOrMaybeEqual{x, y, reif::NotIf{c == 1_i}, true});
         });
-    // The already-swapped form mirrors the other way, back to a `less`.
-    check_scp_round_trip(
-        "scp_reader_cmp_mustnothold_swapped", "(_1 less_equal Y X)", [](Problem & p, IntegerVariableID x, IntegerVariableID y, IntegerVariableID) {
+    // The swapped form is a `greater`, with its operands the other way round.
+    check_scp_round_trip("scp_reader_cmp_mustnothold_swapped", "(_1 greater_than_not Y X)",
+        [](Problem & p, IntegerVariableID x, IntegerVariableID y, IntegerVariableID) {
             p.post(ReifiedCompareLessThanOrMaybeEqual{x, y, reif::MustNotHold{}, false, true});
         });
 
-    check_scp_round_trip("scp_reader_lin_mustnothold", "(_1 lin_less_equal (-1 X -1 Y) -2)",
+    check_scp_round_trip("scp_reader_lin_mustnothold", "(_1 lin_less_equal_not (1 X 1 Y) 1)",
         [](Problem & p, IntegerVariableID x, IntegerVariableID y, IntegerVariableID) {
             p.post(ReifiedLinearInequality{WeightedSum{} + 1_i * x + 1_i * y, 1_i, reif::MustNotHold{}});
         });
-    check_scp_round_trip("scp_reader_lin_notif", "(_1 lin_less_equal_if (C = 1) (-1 X 1 Y) -2)",
+    check_scp_round_trip("scp_reader_lin_notif", "(_1 lin_less_equal_not_if (C = 1) (1 X -1 Y) 1)",
         [](Problem & p, IntegerVariableID x, IntegerVariableID y, IntegerVariableID c) {
             p.post(ReifiedLinearInequality{WeightedSum{} + 1_i * x + -1_i * y, 1_i, reif::NotIf{c == 1_i}});
         });
+}
+
+TEST_CASE("read_scp: every negated inequality keyword is the complement of the plain one")
+{
+    // Against the arithmetic rather than against another keyword: a reader that
+    // dropped the _not, or turned the wrong thing round, would still round-trip.
+    struct Op
+    {
+        string name;
+        bool (*holds)(long long, long long);
+    };
+    auto ops =
+        vector<Op>{{"less_than", [](long long a, long long b) { return a < b; }}, {"less_equal", [](long long a, long long b) { return a <= b; }},
+            {"greater_than", [](long long a, long long b) { return a > b; }}, {"greater_equal", [](long long a, long long b) { return a >= b; }}};
+
+    auto check = [](const string & constraint, auto && accepts) {
+        INFO(constraint);
+        auto solutions = enumerate("( (version 1) (variables (X 0 3) (Y 0 3) (C 0 1)) (constraints (_1 " + constraint + ")) (prob_type enumerate) )");
+        std::size_t expected = 0;
+        for (long long x = 0; x <= 3; ++x)
+            for (long long y = 0; y <= 3; ++y)
+                for (long long c = 0; c <= 1; ++c)
+                    expected += accepts(x, y, c) ? 1 : 0;
+        CHECK(solutions.size() == expected);
+        for (const auto & s : solutions)
+            CHECK(accepts(s.at("X"), s.at("Y"), s.at("C")));
+    };
+
+    for (const auto & op : ops) {
+        check(op.name + "_not X Y", [&](long long x, long long y, long long) { return ! op.holds(x, y); });
+        check(op.name + "_not_if (C = 1) X Y", [&](long long x, long long y, long long c) { return c == 0 || ! op.holds(x, y); });
+        check("lin_" + op.name + "_not (2 X -1 Y) 1", [&](long long x, long long y, long long) { return ! op.holds(2 * x - y, 1); });
+        check("lin_" + op.name + "_not_if (C = 1) (2 X -1 Y) 1",
+            [&](long long x, long long y, long long c) { return c == 0 || ! op.holds(2 * x - y, 1); });
+    }
+
+    // cake_pb_cp also reads _not_iff, which is the opposite comparison's _iff and
+    // which nothing writes. Equality has no _not form on either side.
+    for (const auto & bad : {"less_than_not_iff (C = 1) X Y", "lin_less_equal_not_iff (C = 1) (1 X 1 Y) 1", "lin_equals_not (1 X 1 Y) 1",
+             "equals_not X Y", "lin_less_equal_not_not (1 X 1 Y) 1"}) {
+        INFO(bad);
+        CHECK_THROWS(enumerate("( (version 1) (variables (X 0 3) (Y 0 3) (C 0 1)) (constraints (_1 " + string{bad} + ")) (prob_type enumerate) )"));
+    }
 }
 
 TEST_CASE("read_scp: lex comparisons survive write -> read -> write unchanged")
