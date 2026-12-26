@@ -136,8 +136,8 @@ namespace
         // here, because s_expr() threw on the MustNotHold and NotIf forms of
         // both families --- which are exactly the forms this has to cover,
         // since they are the ones whose row states something other than what
-        // its label suggests. Both now spell that row as the comparison or
-        // inequality it actually is (issue #908), so writing it is also a check
+        // its label suggests. Both now have a spelling (issue #908), so
+        // writing it is also a check
         // that posting these forms under proofs gets all the way through.
         static_cast<void>(solve_with(
             p, SolveCallbacks{.solution = [](const CurrentState &) -> bool { return true; }}, make_optional<ProofOptions>(ProofFileNames{basename})));
@@ -213,7 +213,7 @@ TEST_CASE("a linear's published role resolves to a row the .opb contains")
     // check would pass just as well against a constraint that emitted no model
     // at all. MustNotHold's and NotIf's both go out under the empty role,
     // exactly the label a build-it-yourself citer would construct --- and the
-    // label cake_pb_cp gives the negated-sum lin_less_equal they are spelled as;
+    // label cake_pb_cp gives lin_less_equal_not and its _if form;
     // publishing is what keeps them out of a pol.
     CHECK(opb_has_row_labelled(run.opb, "c[" + run.resolved[2].id + "][r]"));
     CHECK(opb_has_row_labelled(run.opb, "c[" + run.resolved[2].id + "][f]"));

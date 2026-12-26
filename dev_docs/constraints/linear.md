@@ -439,10 +439,11 @@ label. The labels are cake's, and matter to `opbdiff`, except for two:
 | `lin_not_equals_{sat,unsat}` | `strict` |
 | `lin_strict_{lt,gt}_edge_sat`, `lin_strict_lt_edge_unsat` (since #1217) | `strict` |
 | `lin_less_equal_iff_sat` | `strict` (since 2026-11-23) |
+| `lin_less_equal_not_{sat,unsat}`, `lin_less_equal_not_if_sat` (cake CakeML `97bbcd816`, #1417) | `strict` |
 | `lin_equals_if_sat`, `lin_equals_iff_sat`, `lin_not_equals_if_sat`, `lin_not_equals_iff_sat` | `strict` (since 2026-11-23) |
 | `lin_strict_lt_edge_iff_sat` (since #1217) | `none` |
 
-Twenty of the twenty-one are byte-for-byte label matches with cake.
+Twenty-three of the twenty-four are byte-for-byte label matches with cake.
 `lin_strict_lt_edge_iff_sat` is chain-only: its condition is a {0,1}
 variable (#1193). The four `lin_strict_*_edge` cases are `.scp`
 strict inequalities (`lin_less_than`, `lin_greater_than`, `lin_less_than_iff`)
@@ -1185,7 +1186,7 @@ the same instances, the same verified proofs.
 | `xcsp_range_sum_wide` | XCSP3 `<sum>` of three terms reaching `(2³¹ − 1)²` against 0, whose least and greatest sums pass the end of `Integer`; it used to be refused as unsupported (#244, #1402) |
 | `mini_linear_constraint` | a private refined-watch test harness (`MiniLinearGreaterEqual`); posts nothing from this family |
 | `linear_utils_test` | `tidy_up_linear` |
-| `scp_chain_lin_*` (18) | see [Cake conformity](#cake-conformity) |
+| `scp_chain_lin_*` (24) | see [Cake conformity](#cake-conformity) |
 | `minizinc-two-term-lin-{eq,ne,le,le-difference-logic}` | the two-term recovery |
 | `rcpsp_deadline`, `rcpsp_mm_deadline` | linear rows as makespan deadlines |
 

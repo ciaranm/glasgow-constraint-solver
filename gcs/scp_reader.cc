@@ -302,7 +302,7 @@ namespace
         return {not_equals ? ReificationCondition{reif::MustNotHold{}} : ReificationCondition{reif::MustHold{}}, false};
     }
 
-    // The comparison family: (label <less|greater>_<than|equal>[_if|_iff]
+    // The comparison family: (label <less|greater>_<than|equal>[_not|_if|_not_if|_iff]
     // [(cond)] v1 v2), in cake_pb_cp's names. The keyword carries the swapped /
     // or-equal / reification flags that the general
     // ReifiedCompareLessThanOrMaybeEqual constructor takes directly, so this
@@ -314,11 +314,14 @@ namespace
         string rest = op.substr(vars_swapped ? sizeof("greater_") - 1 : sizeof("less_") - 1);
         bool or_equal = rest.starts_with("equal");
         rest = rest.substr(or_equal ? sizeof("equal") - 1 : sizeof("than") - 1);
-        // `rest` is now "" (unconditional), "_if" (half-reified) or "_iff".
+        // `rest` is now "" / "_not" (no condition term) or "_if" / "_iff" /
+        // "_not_if" (a (cond) term at terms[2]).
 
         ReificationCondition cond = reif::MustHold{};
         std::size_t v1_index = 2;
-        if (rest.empty()) {
+        if (rest.empty() || rest == "_not") {
+            if (rest == "_not")
+                cond = reif::MustNotHold{};
             if (terms.size() != 4)
                 throw ScpReadError{"comparison '" + op + "' is (label op v1 v2)"};
         }
@@ -330,6 +333,8 @@ namespace
                 cond = reif::If{condition};
             else if (rest == "_iff")
                 cond = reif::Iff{condition};
+            else if (rest == "_not_if")
+                cond = reif::NotIf{condition};
             else
                 throw ScpReadError{"unknown comparison '" + op + "'"};
             v1_index = 3;
@@ -349,10 +354,7 @@ namespace
     // keywords as the scalar family, but over two lists. The keyword carries the
     // swapped / or-equal / reification flags exactly as the general
     // LexCompareGreaterThanOrMaybeEqual constructor takes them, so this
-    // reconstructs the object the writer serialised. (cake supports the plain,
-    // _if and _iff forms; the writer can also emit _not / _not_if for the
-    // MustNotHold / NotIf reifications, which round-trip here but have no cake
-    // counterpart, so they are not exercised by the verified chain.)
+    // reconstructs the object the writer serialised.
     auto read_lex(Problem & problem, const map<string, IntegerVariableID> & variables, const string & op, const vector<SExpr> & terms,
         const string & label) -> void
     {
@@ -400,10 +402,12 @@ namespace
     }
 
     // The linear family: (label lin_<equals|not_equals|less_equal|less_than|greater_equal|greater_than>[_if|_iff]
-    // [(cond)] (c1 v1 c2 v2 ...) value). The keyword selects the constraint and
-    // its reification, matching the general ReifiedLinear* constructors. (The
-    // .scp does not record the GAC flag, so it defaults off; that affects
-    // propagation strength, not the solution set or the written .scp.)
+    // [(cond)] (c1 v1 c2 v2 ...) value), where the four inequalities also have
+    // _not and _not_if forms, saying that the inequality does not hold. The
+    // keyword selects the constraint and its reification, matching the general
+    // ReifiedLinear* constructors. (The .scp does not record the GAC flag, so it
+    // defaults off; that affects propagation strength, not the solution set or
+    // the written .scp.)
     auto read_linear(Problem & problem, const map<string, IntegerVariableID> & variables, const string & op, const vector<SExpr> & terms,
         const string & label) -> void
     {
@@ -422,6 +426,17 @@ namespace
         // the writer/reader symmetry check both key off.
         string base = op.substr(0, op.size() - (iff ? 4 : half ? 3 : 0));
 
+        auto is_inequality = [](const string & s) {
+            return s == "lin_less_equal" || s == "lin_less_than" || s == "lin_greater_equal" || s == "lin_greater_than";
+        };
+        // Equality has no _not form, because its negation is lin_not_equals, and
+        // the writer has no _not_iff to produce: both stay unsupported.
+        bool negated = false;
+        if (! iff && base.ends_with("_not") && is_inequality(base.substr(0, base.size() - 4))) {
+            negated = true;
+            base = base.substr(0, base.size() - 4);
+        }
+
         if (terms.size() != (reified ? 5u : 4u))
             throw ScpReadError{"linear constraint '" + op + "' has the wrong number of parts"};
 
@@ -435,13 +450,13 @@ namespace
 
         auto condition = [&] { return resolve_condition(variables, terms[2]); };
 
-        // cake_pb_cp spells a linear inequality four ways and the writer
-        // produces exactly one of them, because the other three normalise away:
-        // a strict bound is an integer step from the non-strict one, and
-        // LinearGreaterThanEqual and friends negate their coefficients and
-        // right-hand side in their constructors, so a `>=` is written as the
-        // `<=` it became. All four are read, because the reader is the
-        // authority for what we accept and cake writes all four.
+        // cake_pb_cp spells a linear inequality four ways, each with a _not form,
+        // and the writer produces only lin_less_equal, because the other three
+        // normalise away: a strict bound is an integer step from the non-strict
+        // one, and LinearGreaterThanEqual and friends negate their coefficients
+        // and right-hand side in their constructors, so a `>=` is written as the
+        // `<=` it became. All four are read, because the reader is the authority
+        // for what we accept and cake reads all four.
         //
         //   lin_less_equal     sum <= value    posted as it stands
         //   lin_less_than      sum <  value    value - 1
@@ -454,7 +469,7 @@ namespace
         // 2x with x near min. So there, the step goes into the sum instead, as
         // a constant term (`sum + 1 <= value`, `sum - 1 >= value`), which the
         // constraint folds into its right-hand side internally.
-        if (base == "lin_less_equal" || base == "lin_less_than" || base == "lin_greater_equal" || base == "lin_greater_than") {
+        if (is_inequality(base)) {
             bool greater = base.starts_with("lin_greater_");
             if (base.ends_with("_than")) {
                 if (greater ? value < Integer::max_bounded_value() : value > Integer::min_bounded_value())
@@ -463,7 +478,20 @@ namespace
                     coeff_vars += (greater ? -1_i : 1_i) * constant_variable(1_i);
             }
 
-            if (greater) {
+            if (negated) {
+                // No derived class posts a negated form, so `sum >= value` is
+                // turned round here, before saying that it does not hold.
+                if (greater) {
+                    for (auto & term : coeff_vars.terms)
+                        term.coefficient = -term.coefficient;
+                    value = -value;
+                }
+                ReificationCondition cond = reif::MustNotHold{};
+                if (half)
+                    cond = reif::NotIf{condition()};
+                post_constraint(problem, ReifiedLinearInequality{std::move(coeff_vars), value, cond}, label);
+            }
+            else if (greater) {
                 // Posting the derived classes rather than repeating their
                 // negation keeps what the spelling means in the one place that
                 // defines it.

@@ -67,8 +67,8 @@ namespace
     // Each is its own constraint rather than the negation of a posted one, so the
     // satisfying predicate handed to the test functions is `>` where the positive
     // forms pass `<=`: what these enforce, when they enforce anything, is
-    // `sum > value`. The .scp says so as well, spelling both as the lin_less_equal
-    // of the negated sum, which is what scp_reader reads back.
+    // `sum > value`. The .scp spells them lin_less_equal_not and
+    // lin_less_equal_not_if.
     struct LinearLessThanEqualNot : ReifiedLinearInequality
     {
         explicit LinearLessThanEqualNot(WeightedSum coeff_vars, Integer value) :

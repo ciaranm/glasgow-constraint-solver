@@ -125,18 +125,13 @@ identically and the `.scp` described a different problem than the one solved.
 Three related rules that fall out of the same principle — the `.scp` describes
 the *constraint*, not how it was propagated:
 
-- **A form with no keyword of its own is written as the constraint it
-  enforces.** The negated reification kinds are the case in point: a
-  `MustNotHold` comparison enforces the mirrored inequality — operands the
-  other way round, strictness flipped, which together turn `less_than` into
-  `greater_equal` over the same two terms — and a `MustNotHold` linear
-  inequality enforces `lin_less_equal` of the negated sum against
-  `-value - 1`. Both are written that way, and `NotIf` is the `_if` form of
-  each. The reader rebuilds an *equivalent* constraint rather than the one that
-  was posted, which is fine: the `.scp` is a description of the problem, and
-  the row `define_proof_model` emits for these forms is exactly the row the
-  mirrored spelling describes. Reaching for a keyword the verified encoder does
-  not have would be the mistake (issue #908).
+- **A form is written as what was posted, not as an equivalent.** The negated
+  reification kinds are the case in point. A `MustNotHold` `less_than` is
+  written `less_than_not`, and a `NotIf` one `less_than_not_if`, over the
+  operands, coefficients and bound it was posted with; `lin_less_equal` and the
+  `lex_` family do the same. Until cake read those keywords (CakeML
+  `97bbcd816`, #1417) the comparison and linear ones were written as the
+  opposite inequality instead (issue #908), which has the same row.
 - **Alternative propagators share a keyword.** `Regular`, `RegularLegacy` and
   `RegularBacchus` all write `regular`. (Note the encodings do not all match:
   RegularLegacy's OPB is byte-identical to Regular's and chains, whereas
