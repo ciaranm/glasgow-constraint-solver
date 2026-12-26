@@ -487,7 +487,7 @@ worker, as the header anticipates.
 
 1. **Propagation.** No site walks values. Each literal test is
    `literal_is_entailed`: `optional_single_value`, `in_domain`, a bound, or
-   `domain_intersects_with` for `∉` (`state.cc:916-937`). Work per wake is
+   `domain_intersects_with` for `∉` (`state.cc:981-1002`). Work per wake is
    proportional to literals tested, never to width.
 2. **Reason.** `generic_reason(vars)` over the nogood's distinct variables: one
    literal per bound and one per run of holes, found by intervals (#935), and

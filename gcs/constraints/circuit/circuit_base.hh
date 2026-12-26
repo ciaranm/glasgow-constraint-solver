@@ -52,7 +52,8 @@ namespace gcs::innards::circuit
      *
      * `chain` holds the incremental small-cycle chain endpoints, which only
      * circuit::Prevent uses, so it is only allocated when that algorithm is
-     * selected: every constraint-state slot is deep-copied at every search node.
+     * selected. (That once mattered for speed, when every constraint-state slot was
+     * copied at every search node; State now saves a slot only when it is reached.)
      */
     struct CircuitStateHandles
     {

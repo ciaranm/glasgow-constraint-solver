@@ -7,6 +7,7 @@
 #include <util/overloaded.hh>
 
 #include <algorithm>
+#include <cstddef>
 #include <iterator>
 #include <list>
 #include <string>
@@ -36,7 +37,6 @@ using std::move;
 using std::nullopt;
 using std::optional;
 using std::pair;
-using std::prev;
 using std::string;
 using std::tuple;
 using std::vector;
@@ -104,26 +104,98 @@ namespace
     }
 }
 
+namespace
+{
+    // What a slot held before the epoch that saved it first changed it, and which
+    // epoch had saved it before that, so that backtracking can put both back.
+    template <typename T_>
+    struct TrailEntry
+    {
+        unsigned long long index;
+        unsigned long long previously_saved_in;
+        T_ old_value;
+    };
+
+    // Where an epoch's saves begin on each trail, and the serial that marks a slot
+    // as already saved in it.
+    struct EpochMark
+    {
+        unsigned long long serial;
+        std::size_t domain_trail_size;
+        std::size_t constraint_state_trail_size;
+    };
+}
+
+// There is one live copy of every domain and every constraint state, changed in
+// place. A slot is saved onto its trail the first time it is about to change in an
+// epoch, and backtracking pops the trail down to the epoch's mark, so entering an
+// epoch costs nothing and leaving one costs what changed in it. saved_in records
+// which epoch last saved each slot. Serials are never reused, so a sibling epoch at
+// the same depth never mistakes a stale stamp for its own. Writes at the root
+// epoch (serial 0) are never saved, because nothing backtracks past it.
 struct State::Imp
 {
-    ProofLogger * maybe_proof_logger;
+    vector<IntervalSet<Integer>> domains{};
+    vector<unsigned long long> domain_saved_in{};
+    // Only the first domain_trail_size entries are live. The rest are kept, and
+    // saving and restoring both copy-assign, so that each side reuses the storage
+    // it already has rather than allocating and freeing a domain that has spilled
+    // out of its inline intervals each time.
+    vector<TrailEntry<IntervalSet<Integer>>> domain_trail{};
+    std::size_t domain_trail_size = 0;
 
-    list<vector<IntervalSet<Integer>>> integer_variable_states{};
-    list<vector<ConstraintState>> constraint_states{};
-    // epochs popped by backtrack(), kept so that new_epoch() can copy into
-    // their storage: a fresh copy is megabytes on a big model, which glibc
-    // hands back to the kernel on every backtrack (#1063)
-    list<vector<IntervalSet<Integer>>> spare_integer_variable_states{};
-    list<vector<ConstraintState>> spare_constraint_states{};
+    vector<ConstraintState> constraint_states{};
+    vector<unsigned long long> constraint_state_saved_in{};
+    vector<TrailEntry<ConstraintState>> constraint_state_trail{};
+
+    vector<EpochMark> epochs{EpochMark{0, 0, 0}};
+    unsigned long long current_serial = 0;
+    unsigned long long next_serial = 1;
+
     list<vector<function<auto()->void>>> on_backtracks{};
     vector<Literal> guesses{};
     vector<Literal> extra_proof_conditions{};
+
+    // Called immediately before the first mutation of a domain, including one that
+    // will leave it empty: the search backtracks out of a contradiction, so the
+    // domain it emptied has to come back too.
+    auto save_domain(unsigned long long index) -> void
+    {
+        if (domain_saved_in[index] != current_serial)
+            save_domain_onto_trail(index);
+    }
+
+    // Out of line so that the test above is all that each change_state_for_* inlines.
+    [[gnu::noinline]] auto save_domain_onto_trail(unsigned long long index) -> void
+    {
+        auto & saved_in = domain_saved_in[index];
+        if (domain_trail_size == domain_trail.size())
+            domain_trail.push_back(TrailEntry<IntervalSet<Integer>>{index, saved_in, domains[index]});
+        else {
+            auto & entry = domain_trail[domain_trail_size];
+            entry.index = index;
+            entry.previously_saved_in = saved_in;
+            entry.old_value = domains[index];
+        }
+        ++domain_trail_size;
+        saved_in = current_serial;
+    }
+
+    // A propagator reaches its constraint state through a mutable reference from a
+    // const State, so there is no telling a read from a write: the first access in
+    // an epoch saves it.
+    auto save_constraint_state(unsigned long long index) -> void
+    {
+        auto & saved_in = constraint_state_saved_in[index];
+        if (saved_in != current_serial) {
+            constraint_state_trail.push_back(TrailEntry<ConstraintState>{index, saved_in, constraint_states[index]});
+            saved_in = current_serial;
+        }
+    }
 };
 
 State::State() : _imp(make_unique<Imp>())
 {
-    _imp->integer_variable_states.emplace_back();
-    _imp->constraint_states.emplace_back();
     _imp->on_backtracks.emplace_back();
 }
 
@@ -135,11 +207,14 @@ State::~State() = default;
 
 auto State::clone() const -> State
 {
+    // The clone starts at a root of its own, holding what is live here now. Neither
+    // caller backtracks it: one clones Problem's initial state, which is a root
+    // already, and CurrentState::clone() only reads.
     auto result = State{};
-    result._imp->integer_variable_states = _imp->integer_variable_states;
+    result._imp->domains = _imp->domains;
+    result._imp->domain_saved_in.assign(_imp->domains.size(), 0);
     result._imp->constraint_states = _imp->constraint_states;
-    result._imp->on_backtracks = _imp->on_backtracks;
-    result._imp->maybe_proof_logger = _imp->maybe_proof_logger;
+    result._imp->constraint_state_saved_in.assign(_imp->constraint_states.size(), 0);
     return result;
 }
 
@@ -164,28 +239,35 @@ auto State::allocate_integer_variable_with_state(Integer lower, Integer upper) -
                                      "Integer::max_auxiliary_value()); the proof model cannot be written for a domain "
                                      "this wide",
             lower.raw_value, upper.raw_value, Integer::min_auxiliary_value().raw_value, Integer::max_auxiliary_value().raw_value)};
-    _imp->integer_variable_states.back().emplace_back(lower, upper);
-    return SimpleIntegerVariableID{_imp->integer_variable_states.back().size() - 1};
+    // A variable created inside an epoch would outlive the epoch, still holding
+    // whatever its domain had become, so only the root may create one. The
+    // autotabulation presolver, the one thing that creates a variable after
+    // searching, backtracks to the root first.
+    if (_imp->epochs.size() != 1)
+        throw UnexpectedException{"variable created inside a search epoch"};
+    _imp->domains.emplace_back(lower, upper);
+    _imp->domain_saved_in.push_back(0);
+    return SimpleIntegerVariableID{_imp->domains.size() - 1};
 }
 
 auto State::what_variable_id_will_be_created_next() const -> SimpleIntegerVariableID
 {
-    return SimpleIntegerVariableID{_imp->integer_variable_states.back().size()};
+    return SimpleIntegerVariableID{_imp->domains.size()};
 }
 
 auto State::state_of(const SimpleIntegerVariableID & v) -> IntervalSet<Integer> &
 {
-    return _imp->integer_variable_states.back()[v.index];
+    return _imp->domains[v.index];
 }
 
 auto State::state_of(const SimpleIntegerVariableID & v) const -> const IntervalSet<Integer> &
 {
-    return _imp->integer_variable_states.back()[v.index];
+    return _imp->domains[v.index];
 }
 
 auto State::state_of_for_iteration(const SimpleIntegerVariableID & v) const -> const IntervalSet<Integer> &
 {
-    return _imp->integer_variable_states.back()[v.index];
+    return _imp->domains[v.index];
 }
 
 auto State::change_state_for_equal(const SimpleIntegerVariableID & var, Integer value) -> Inference
@@ -195,6 +277,7 @@ auto State::change_state_for_equal(const SimpleIntegerVariableID & var, Integer 
         return Inference::Contradiction;
     if (set.lower() == set.upper())
         return Inference::NoChange;
+    _imp->save_domain(var.index);
     set.clear();
     set.insert_at_end(value);
     return Inference::Instantiated;
@@ -208,6 +291,7 @@ auto State::change_state_for_not_equal(const SimpleIntegerVariableID & var, Inte
     if (set.lower() == set.upper())
         return Inference::Contradiction;
     bool is_bound = (value == set.lower() || value == set.upper());
+    _imp->save_domain(var.index);
     set.erase(value);
     if (set.lower() == set.upper())
         return Inference::Instantiated;
@@ -219,6 +303,7 @@ auto State::change_state_for_less_than(const SimpleIntegerVariableID & var, Inte
     auto & set = state_of(var);
     if (set.upper() < value)
         return Inference::NoChange;
+    _imp->save_domain(var.index);
     set.erase_greater_than(value - 1_i);
     if (set.empty())
         return Inference::Contradiction;
@@ -232,6 +317,7 @@ auto State::change_state_for_greater_than_or_equal(const SimpleIntegerVariableID
     auto & set = state_of(var);
     if (set.lower() >= value)
         return Inference::NoChange;
+    _imp->save_domain(var.index);
     set.erase_less_than(value);
     if (set.empty())
         return Inference::Contradiction;
@@ -253,6 +339,7 @@ auto State::change_state_for_not_in_range(const SimpleIntegerVariableID & var, I
         return Inference::NoChange;
     if (! set.contains_any_of(IntervalSet<Integer>{lo, hi}))
         return Inference::NoChange;
+    _imp->save_domain(var.index);
     set.erase_range(lo, hi);
     if (set.empty())
         return Inference::Contradiction;
@@ -269,6 +356,7 @@ auto State::change_state_for_in_range(const SimpleIntegerVariableID & var, Integ
     auto old_lower = set.lower(), old_upper = set.upper();
     if (old_lower >= lo && old_upper <= hi)
         return Inference::NoChange;
+    _imp->save_domain(var.index);
     set.erase_less_than(lo);
     if (! set.empty())
         set.erase_greater_than(hi);
@@ -751,56 +839,38 @@ auto State::operator()(const IntegerVariableID & i) const -> Integer
     throw VariableDoesNotHaveUniqueValue{"Integer variable " + debug_string(i) + " does not have a unique value"};
 }
 
-namespace
-{
-    // Copy one epoch over the storage of a spare one. For domains, copy
-    // assignment reuses each IntervalSet's own storage too.
-    auto copy_epoch(vector<IntervalSet<Integer>> & to, const vector<IntervalSet<Integer>> & from) -> void
-    {
-        to = from;
-    }
-
-    // Copy assigning a std::any clones, transfers and destroys, which is
-    // dearer than destroying everything and cloning into the kept capacity.
-    auto copy_epoch(vector<ConstraintState> & to, const vector<ConstraintState> & from) -> void
-    {
-        to.clear();
-        to.insert(to.end(), from.begin(), from.end());
-    }
-
-    template <typename T_>
-    auto push_copy_of_back(list<T_> & live, list<T_> & spare) -> void
-    {
-        if (spare.empty())
-            live.push_back(live.back());
-        else {
-            live.splice(live.end(), spare, spare.begin());
-            copy_epoch(live.back(), *prev(live.end(), 2));
-        }
-    }
-
-    template <typename T_>
-    auto pop_to_spare(list<T_> & live, list<T_> & spare, typename list<T_>::size_type new_size) -> void
-    {
-        if (live.size() > new_size)
-            spare.splice(spare.begin(), live, prev(live.end(), live.size() - new_size), live.end());
-    }
-}
-
 auto State::new_epoch(bool subsearch) -> Timestamp
 {
-    push_copy_of_back(_imp->integer_variable_states, _imp->spare_integer_variable_states);
-    push_copy_of_back(_imp->constraint_states, _imp->spare_constraint_states);
+    _imp->current_serial = _imp->next_serial++;
+    _imp->epochs.push_back(EpochMark{_imp->current_serial, _imp->domain_trail_size, _imp->constraint_state_trail.size()});
     _imp->on_backtracks.emplace_back();
 
-    return Timestamp{_imp->integer_variable_states.size() - 1, _imp->guesses.size(),
-        subsearch ? make_optional<unsigned long long>(_imp->extra_proof_conditions.size()) : nullopt};
+    return Timestamp{
+        _imp->epochs.size() - 1, _imp->guesses.size(), subsearch ? make_optional<unsigned long long>(_imp->extra_proof_conditions.size()) : nullopt};
 }
 
 auto State::backtrack(Timestamp t) -> void
 {
-    pop_to_spare(_imp->integer_variable_states, _imp->spare_integer_variable_states, t.when);
-    pop_to_spare(_imp->constraint_states, _imp->spare_constraint_states, t.when);
+    if (_imp->epochs.size() > t.when) {
+        // Every epoch being left has its saves above the mark of the oldest of them,
+        // so one pass down to that mark puts back what each slot held before it.
+        const auto & mark = _imp->epochs[t.when];
+        while (_imp->domain_trail_size > mark.domain_trail_size) {
+            auto & entry = _imp->domain_trail[--_imp->domain_trail_size];
+            _imp->domains[entry.index] = entry.old_value;
+            _imp->domain_saved_in[entry.index] = entry.previously_saved_in;
+        }
+        auto & constraint_state_trail = _imp->constraint_state_trail;
+        while (constraint_state_trail.size() > mark.constraint_state_trail_size) {
+            auto & entry = constraint_state_trail.back();
+            _imp->constraint_states[entry.index] = std::move(entry.old_value);
+            _imp->constraint_state_saved_in[entry.index] = entry.previously_saved_in;
+            constraint_state_trail.pop_back();
+        }
+        _imp->epochs.resize(t.when);
+        _imp->current_serial = _imp->epochs.back().serial;
+    }
+
     _imp->guesses.erase(_imp->guesses.begin() + t.how_many_guesses, _imp->guesses.end());
     if (t.how_many_extra_proof_conditions)
         _imp->extra_proof_conditions.erase(
@@ -943,13 +1013,15 @@ auto State::current() -> CurrentState
 
 auto innards::State::add_constraint_state(const ConstraintState c) -> ConstraintStateHandle
 {
-    _imp->constraint_states.back().push_back(c);
-    return ConstraintStateHandle{static_cast<unsigned long>(_imp->constraint_states.back().size() - 1)};
+    _imp->constraint_states.push_back(c);
+    _imp->constraint_state_saved_in.push_back(0);
+    return ConstraintStateHandle{static_cast<unsigned long>(_imp->constraint_states.size() - 1)};
 }
 
 auto innards::State::get_constraint_state(const ConstraintStateHandle h) const -> ConstraintState &
 {
-    return _imp->constraint_states.back()[h.index];
+    _imp->save_constraint_state(h.index);
+    return _imp->constraint_states[h.index];
 }
 
 namespace gcs

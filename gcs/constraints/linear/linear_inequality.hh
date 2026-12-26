@@ -57,9 +57,10 @@ namespace gcs
 
         // The two directions' backtrackable fold states, allocated in prepare() and
         // consumed by install_propagators(). Each is set only for a direction the
-        // dispatcher can actually reach and that is wide enough to pay for folding:
-        // every constraint-state slot is deep-copied at every search node, so one
-        // allocated for an unreachable direction is a real cost.
+        // dispatcher can actually reach and that is wide enough to pay for folding.
+        // (One for an unreachable direction was a real cost when every
+        // constraint-state slot was copied at every search node; State now saves a
+        // slot only when it is reached.)
         std::optional<innards::ConstraintStateHandle> _incremental_must_hold, _incremental_must_not_hold;
 
         // Whether a direction is decided at install time and loose enough to wake on

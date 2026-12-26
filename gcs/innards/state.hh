@@ -173,8 +173,8 @@ namespace gcs::innards
 
         /**
          * Used by Problem::initial_state() to get started, and for
-         * CurrentState::clone(). Probably not usable elsewhere without code
-         * changes.
+         * CurrentState::clone(). The clone starts at a root of its own: it holds
+         * what is live here, with nothing to backtrack to.
          */
         [[nodiscard]] auto clone() const -> State;
 
@@ -188,7 +188,8 @@ namespace gcs::innards
         /**
          * Used by Problem::create_integer_variable(), which you should be
          * calling instead of this. Allocates a new SimpleIntegerVariableID and
-         * tracks its state.
+         * tracks its state. Only legal at the root epoch: a variable created
+         * inside an epoch would outlive it.
          *
          * \sa Problem::create_integer_variable()
          */
@@ -303,7 +304,9 @@ namespace gcs::innards
 
         /**
          * Create a new epoch, that can be backtracked to. Only legal if we are in a fully
-         * propagated state. If subsearch is true, also clears anything from
+         * propagated state. Costs nothing up front: a domain or constraint state is
+         * saved onto the trail when it is first changed (or, for constraint state,
+         * reached) in the epoch. If subsearch is true, also clears anything from
          * add_extra_proof_condition() when backtracking.
          *
          * \sa State::guess()
@@ -639,7 +642,8 @@ namespace gcs::innards
          * Store a given std::any value as a constraint state that is accessible via
          * the returned handle and restores on backtrack.
          *
-         * Every slot added here is deep-copied on entry to each search node, so only
+         * A slot is copied onto the trail the first time it is reached in each search
+         * node, which for a propagator's own state is every node it runs in, so only
          * add state that genuinely has to backtrack. Data that must survive
          * backtracking (a cache of proof lines already emitted, say) or that never
          * changes after install is not constraint state at all: capture it in the
@@ -648,7 +652,9 @@ namespace gcs::innards
         [[nodiscard]] auto add_constraint_state(const ConstraintState c) -> ConstraintStateHandle;
 
         /**
-         * Return the constraint state for the given handle.
+         * Return the constraint state for the given handle. The first call for a
+         * handle in an epoch saves the slot's value onto the trail, since what is
+         * done with the reference cannot be seen from here.
          */
         [[nodiscard]] auto get_constraint_state(const ConstraintStateHandle h) const -> ConstraintState &;
 
