@@ -87,7 +87,7 @@ Degenerate shapes:
 | C++ class | MiniZinc / FlatZinc | XCSP3 | CPMpy | SCP `s_expr` | Notes |
 |---|---|---|---|---|---|
 | `ParityOdd` | ✓ `array_bool_xor`[^mznxor] | ✓ `xor`, top level and inside an expression[^xxor] | ✓ `xor`, through `gcspy`'s `post_xor` | ✓ `parity` | |
-| `ParitySystem` | `frontend gap (#983)` | `frontend gap (#983)` | `frontend gap (#983)` | ✓ `parity_system`; cake reads it, but not every proof chains (see [Cake conformity](#cake-conformity)) | its propagator is also installed by the presolver, one per component, from posted `ParityOdd`s and Boolean `Equals` / `NotEquals` |
+| `ParitySystem` | `frontend gap (#983)` | `frontend gap (#983)` | `frontend gap (#983)` | ✓ `parity_system` | its propagator is also installed by the presolver, one per component, from posted `ParityOdd`s and Boolean `Equals` / `NotEquals` |
 
 [^mznxor]: `bool_xor` is **not** this class. The two-argument form posts
     `NotEquals` and the reified three-argument form `EqualsIff`. The presolver
@@ -228,35 +228,26 @@ API at the same time.
 |---|---|---|
 | `scp_chain_parity_sat` (`A ⊕ B ⊕ C`, enumerate) | full workflow 2 | `none` |
 | `scp_chain_parity_unsat` (`A ⊕ B` and `A = B`) | full workflow 2 | `none` |
+| `scp_chain_parity_system_{sat,unsat}` (rows over `0..3` variables) | full workflow 2 | `strict` |
+| `scp_chain_parity_system_zero_one_sat`, `scp_chain_parity_system_constant_sat` | full workflow 2 | `none` |
 
-Both chain-verify at `f28fdef8`. `none` only because the inputs are `{0, 1}`:
+The two `parity` cases chain-verify at `f28fdef8`. `none` only because the inputs are `{0, 1}`:
 cake writes two bound lines per such variable, the binary case of #358. The
-propagator's RUP inferences verify against cake's chain directly. `ParitySystem`
-has no case. cake has read `parity_system` since CakeML `4dea5ec8f` (#1417), with
-our rows and labels, but the system's proof derives its slack rows by the `pol`
-described next, and cake rejects it over two kinds of literal: an equality-type
-literal over a `{0, 1}` variable (#1193), and a constant literal, which we fold
-into the row and cake writes as an atom (`n[1][eq0]`). On 2026-12-26 (CakePB
-`develop-cp` `03c8b13`), 54 of 75 `parity_system_test` instances failed the chain
-over seeds 1 to 3: 42 for the first reason and 12, with no `{0, 1}` variable, for
-the second. `scp_reader_test` checks that the `.scp` form round-trips, by counting
-solutions.
+propagator's RUP inferences verify against cake's chain directly. cake has
+read `parity_system` since CakeML `4dea5ec8f` (#1417), with our rows and labels.
 
-**A gathered system's slack derivation fails the chain** for a `ParityOdd`
-donor with an equality-type literal over a `{0, 1}` variable (`v = 0`, `v = 1`,
-`v ≠ 0`, `v ≠ 1`; `array_bool_xor` posts `v ≠ 0`). The chain derivation's
-subproof adds the labelled step clauses and cancels the step's literal by
-spelling, and our OPB writes `v ≠ 0` as `i[v][b0]` where cake writes
-`~i[v][eq0]`, which is #1193's mismatch. VeriPB rejects the presolved proof
-against cake's OPB at the `qed` of the first such subproof, and verifies it
-against ours. Ordering literals and wider variables pass, and so do Boolean
-`Equals` / `NotEquals` donors, whose slack rows are two RUPs. No chain lane
-can run the presolver, so only a by-hand run of the chain's steps 2 to 4 shows
-it; it is recorded on #1193. Re-run at `86caad24` on
-2026-10-20 on two `ParityOdd` rows over three `{0, 1}` variables: without the
-presolver, steps 2 to 4 give `s VERIFIED COMPLETE ENUMERATION OF 2 SOLUTIONS`;
-with it, step 3 rejects at the subproof, and over `0..2` all three pass
-(`tmp/fd-pre/older/cake/ch.cc`).
+**The system's slack derivation restates the chain's rows** rather than citing
+them. It cancels a step's literal by spelling, and cake spells two kinds of
+literal differently from our proof: an equality-type literal over a `{0, 1}`
+variable (`v ≠ 0` is our `i[v][b0]` and cake's `~i[v][eq0]`, #1193), and a
+constant literal, which we fold into the row and cake writes as an atom
+(`n[1][eq0]`). The rows pinning `a_0` meet the second, because `parity`'s
+constant bit is `n[1][ge1]` in cake's. So the derivation first states each row
+it needs by RUP in our spelling, which follows from either OPB. When it cited the
+labels, cake's OPB rejected 54 of 75 `parity_system_test` instances over seeds 1
+to 3, 42 for the first reason and 12 for the second, and the presolver's proofs
+over `ParityOdd` donors in the same way. No chain lane can run the presolver;
+`parity_system_gathering_presolver_test` with `GCS_TEST_CAKE=1` does.
 
 ### Proof-time state
 
@@ -693,7 +684,7 @@ term the OPB pins anyway.
 | `parity_constraint_view_mixed`, `…_view_mixed_late` | the same, positions wrapped in views, minus the repeated-literal rows; the late lane (from #1208) posts a vacuous row over each view after the constraint |
 | `parity_system_constraint`, `…_view_mixed`, `…_view_mixed_late` | `parity_system_test`: 15 fixed systems (no rows, one row, disjoint rows, a cycle that is unsatisfiable with no two rows in conflict, a repeated row, wider domains, constants, an empty row, a duplicate within a row) and 10 random ones, all under `solve_for_tests_checking_gac` at the default `GaussJordan` |
 | `parity_system_gathering_presolver` | the presolver: exact stats counts, equal solution and recursion counts with and without donor retirement, and the strength differentials `parity-system.md` tabulates; its equivalence runs use plain enumeration, so the gathered system's per-node strength is not checked |
-| `scp_chain_parity_sat`, `scp_chain_parity_unsat` | see [Cake conformity](#cake-conformity) |
+| `scp_chain_parity_sat`, `scp_chain_parity_unsat`, `scp_chain_parity_system_*` | see [Cake conformity](#cake-conformity) |
 | `scp_reader_test`, `constraint_enumeration_test` | the `parity_system` `.scp` form: solutions counted, and a separate write → read → write round trip; the presolver's class enumeration finds `ParityOdd` and `ReifiedEquals` |
 | `xcsp_intension_boolean` | `xor(a, c, d)` at the top level |
 | `minizinc-arrayboolxor` | `array_bool_xor` against MiniZinc's default solver |

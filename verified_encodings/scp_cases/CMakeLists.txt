@@ -243,6 +243,17 @@ add_scp_chain_test(or_if_unsat   strict)
 add_scp_chain_test(parity_sat    none)
 add_scp_chain_test(parity_unsat  none)
 
+# parity_system: one parity chain per row, which cake_pb_cp has encoded since CakeML
+# 4dea5ec8f (#1417). The first two are strict. The other two are the shapes whose
+# slack-row derivation cake's OPB used to reject, because it cancelled a literal by
+# spelling: an eq atom over a {0,1} variable (#1193), and a constant literal, which
+# the solver folds and cake writes as an atom. Those same spellings keep them from
+# matching by label, so they are none.
+add_scp_chain_test(parity_system_sat           strict)
+add_scp_chain_test(parity_system_unsat         strict)
+add_scp_chain_test(parity_system_zero_one_sat  none)
+add_scp_chain_test(parity_system_constant_sat  none)
+
 # none (chain-only): inverse channeling chain-verifies; it references the
 # variables' own eq/ge literals, so it trips the same lazy-vs-eager variable-
 # encoding gap as element (#358) (cake's full ge0 ladder + eq0 <=> ge0 & ~ge1),

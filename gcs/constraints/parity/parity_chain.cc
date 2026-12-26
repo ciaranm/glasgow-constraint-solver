@@ -187,7 +187,17 @@ namespace
                 auto s1_line = s1.emit(sub_logger, ProofLevel::Temporary);
 
                 vector<ProofLine> units;
-                for (const auto & clause : {chain.steps[k].c00, chain.steps[k].c10, chain.steps[k].c01}) {
+                // The clauses are restated rather than cited, because cake_pb_cp's
+                // copies need not spell the literal as our proof does: it writes a
+                // {0,1} variable's eq atoms as atoms of their own where we use the
+                // bit (#1193), and a constant literal as an atom where we fold it.
+                // Unit propagation reads through both, and pol through neither.
+                for (const auto & restated : {
+                         WPBSum{} + 1_i * a + 1_i * l + 1_i * ! a_next >= 1_i,
+                         WPBSum{} + 1_i * ! a + 1_i * l + 1_i * a_next >= 1_i,
+                         WPBSum{} + 1_i * a + 1_i * ! l + 1_i * a_next >= 1_i,
+                     }) {
+                    auto clause = sub_logger.emit_rup_proof_line(restated, ProofLevel::Temporary);
                     PolBuilder unit;
                     unit.add(s1_line).add(clause).divide_by(2_i);
                     units.push_back(unit.emit(sub_logger, ProofLevel::Temporary));
@@ -214,16 +224,21 @@ namespace
         // boundary rows each go with exactly one direction --- the d2 sum carries
         // +a_n and only `acc` supplies -a_n, the d1 sum carries -a_n and only the
         // literal axiom supplies +a_n --- so this placement is forced, not chosen.
+        //
+        // The two rows pinning a_0 are not cited, for the same reason as above:
+        // cake's hold the constant parity bit as an atom. a_0 <= 1 is a literal
+        // axiom, and a_0 >= 1 is restated.
         PolBuilder ge;
         for (const auto & d2 : d2_lines)
             ge.add(d2);
-        ge.add(chain.a0_le_1).add(chain.an_le_0);
+        ge.add(tracker.xliteral_for(! chain.accumulators.front()), tracker).add(chain.an_le_0);
         auto ge_line = ge.emit(logger, ProofLevel::Top);
 
         PolBuilder le;
         for (const auto & d1 : d1_lines)
             le.add(d1);
-        le.add(chain.a0_ge_1).add(tracker.xliteral_for(chain.accumulators.back()), tracker);
+        le.add(logger.emit_rup_proof_line(WPBSum{} + 1_i * chain.accumulators.front() >= 1_i, ProofLevel::Temporary))
+            .add(tracker.xliteral_for(chain.accumulators.back()), tracker);
         auto le_line = le.emit(logger, ProofLevel::Top);
 
         return make_optional(pair{ge_line, le_line});
