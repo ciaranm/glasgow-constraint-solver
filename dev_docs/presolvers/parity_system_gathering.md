@@ -7,9 +7,9 @@
 > `ReifiedEquals` whose `neq` flag disagreed with its condition, was lifted
 > with the wrong polarity, and the solve returned wrong solutions); #1380, the pass is
 > quadratic in time and memory in the size of the XOR structure. Commented on
-> #1193: a gathered system's proof fails the cake chain whenever a `ParityOdd`
-> donor has an equality-type literal (`v = c`, `v ≠ c`) over a `{0, 1}`
-> variable, which is #1193's root cause in one more place; and on #1374,
+> #1193: a gathered system's proof failed the cake chain whenever a `ParityOdd`
+> donor had an equality-type literal (`v = c`, `v ≠ c`) over a `{0, 1}`
+> variable (fixed since, by restating the chain's rows); and on #1374,
 > asking to broaden it to every presolver, which takes in this one's `.scp`
 > switch. Already open
 > and touching this presolver: #983 (no front end reaches it, and
@@ -65,16 +65,11 @@ Five things to know before touching it.
   two-row components, setup to the first search node takes 6.7 s and 1.4 GB,
   against 0.13 s and 85 MB without the presolver (#1380). Most of that is the
   pass; the engine added its own quadratic term through #1309, until #1442.
-- **Its proofs are not chain-portable for equality-type literals over Boolean
-  variables.** The header calls
-  in-proof slack rows "the chain-portable option". Against the OPB
-  `cake_pb_cp` re-derives from the `.scp`, the derivation fails for any
-  `ParityOdd` donor with an equality-type literal (`v = 0`, `v = 1`, `v ≠ 0`,
-  `v ≠ 1`) over a `{0, 1}` variable, which is what `array_bool_xor` posts.
-  The two encoders spell those atoms differently (ours the bit, cake's
-  `eq0`/`eq1`), and the derivation cancels by spelling. That is #1193's root
-  cause, met in one more place (commented on #1193). Ordering literals
-  (`v ≥ 1`, `v < 1`) pass. Against the solver's own OPB, every
+- **Its proofs are chain-portable.** The in-proof slack rows are derived from
+  the donors' published rows, restated in the proof's own spelling, so they check
+  against the OPB `cake_pb_cp` re-derives as well as ours. Until that restatement
+  they failed for an equality-type literal over a `{0, 1}` variable, which is what
+  `array_bool_xor` posts (#1193). Against the solver's own OPB, every
   `AssertionLevel::Off` proof in this audit verifies outside #1381's shape.
 
 ## What it is
@@ -361,14 +356,11 @@ here (`c1-cake`):
   (`0..2`, with `≠ 0`, `≥ 1` and `≥ 2` literals). Core verified for each.
 - The same models without the presolver pass all three steps.
 
-So the in-proof derivation is chain-portable in its labels and not in its
-literals. `parity-system.md` ("The constraint") says that the chain lane covers
-the presolver's donors. That is true of their OPB rows. It is not true of a
-presolved proof. A hand-written restatement step, three `rup` lines in the
-tracker's spelling cited by the subproof instead of the labels, verified against
-both OPBs for the derivation's first step (the fact-check's `fixtest.pbp`, a
-truncated proof, `VERIFIED NO CONCLUSION` against each; re-run here), so the fix
-looks local to the derivation.
+**Fixed since.** The derivation now restates each chain row it needs by RUP, in the
+tracker's spelling, instead of citing the label. The failures above are the
+audit's, before that. With it, all 336 instances of
+`parity_system_gathering_presolver_test` over seeds 1 to 8 pass the chain
+(2026-12-26, CakePB `develop-cp` `03c8b13`).
 
 ### Proof-time state
 
@@ -383,11 +375,12 @@ number from a shared vector. The derivation is `parity.md`'s (Proof-time
 state) and `parity-system.md`'s §2. Measured here at the first node
 (`p4-size`):
 
-- **A `ParityOdd` donor over `n` literals**: exactly `10n + 2` proof-file lines,
-  that is two `red` steps per literal, the second with a five-`pol` subproof,
-  then two telescoping `pol`s. Of these, `2n + 2` stay at `Top`. Two rows of
-  `n = 2, 3, 5, 10, 20, 50` added `20n + 4` lines: 44 to 1,004 lines, 1,864 to
-  46,134 bytes.
+- **A `ParityOdd` donor over `n` literals**: exactly `13n + 3` proof-file lines,
+  that is two `red` steps per literal, the second with a subproof of three `rup`s
+  and five `pol`s, then a `rup` and two telescoping `pol`s. Of these, `2n + 2` are
+  at `Top` (re-measured on `parity_system`, 2026-12-26, at `n = 2, 3, 10`). Before
+  the clauses were restated it was `10n + 2`: two rows of `n = 2, 3, 5, 10, 20, 50`
+  added `20n + 4` lines, 44 to 1,004 lines, 1,864 to 46,134 bytes.
 - **A Boolean donor**: exactly two `rup` lines at `Top`, `l₁ + l₂ ≥ 1` and
   `−l₁ − l₂ ≥ −1` (100 lines for 50 `NotEquals`).
 - **Nothing is deleted.** `parity-system.md` argues that the `red` steps
@@ -509,7 +502,7 @@ for scale, not a saving claimed for shipped code.
 
 **2. The installed initialisers**, one per component, at the root, with proofs
 only (they return at once with proofs off): the slack-row derivation above,
-`10n + 2` lines per chain donor and 2 per Boolean donor. Its cost is linear in
+`13n + 3` lines per chain donor and 2 per Boolean donor. Its cost is linear in
 the gathered rows' total length.
 
 **3. The installed propagation during search** is `parity.md`'s: from scratch
@@ -607,8 +600,8 @@ operands.
 2. **Reason side.** The pass gives no reasons. The installed propagator's
    reasons are one literal per decided atom of the derived row's support, in
    atoms (`parity.md`).
-3. **Proof side.** The scaffolding is per literal of each gathered row: `10n
-   + 2` lines per chain donor, 2 per Boolean donor. Never per value. The
+3. **Proof side.** The scaffolding is per literal of each gathered row: `13n
+   + 3` lines per chain donor, 2 per Boolean donor. Never per value. The
    donors' chain rows name each literal once, whatever its variable's
    width. There is no width gate, since nothing is chosen by width.
 4. **Audit lane.** No row in `gcs/large_domain_audit_test.cc` posts the
@@ -650,12 +643,11 @@ These facts hold for every entry:
   initialiser: `redundance` twice per literal, introducing `y_k` by Thm 2.4. The
   second `red` discharges its one real goal by a five-step `pol` subproof that
   divides three times, `parity-system.md`'s §2. Then two telescoping `pol`s,
-  each the sum of the per-step rows and the chain's pins. This is ours: Gocht
+  each the sum of the per-step rows and `a_0`'s and `a_n`'s pins. This is ours: Gocht
   and Nordström's §4.4 recovers the same rows from a CNF by enumeration
   (`parity.md`, Prior art). Preconditions: the four step clauses and three
-  pins of a chain over exactly these literals, in the order posted, and each
-  literal spelled in the proof as the clause spells it (the case commented on
-  #1193 is where that fails).
+  pins of a chain over exactly these literals, in the order posted. The clauses may
+  spell a literal differently from the proof, because each is restated by RUP.
 - **Neutral?** For propagation, yes: a single XOR's unit propagation is subsumed
   by the system's ([retire-gathered-donors](#rewrite-retire-gathered-donors)).
   It is stronger over a repeated literal, which the system cancels and the donor
@@ -666,11 +658,10 @@ These facts hold for every entry:
   derivation from the chain, which is fixed by the rule and cites the chain by
   label: `offline`. The installed rules' verdicts are `parity.md`'s, `search`
   for a gathered system (rule 5).
-- **Proof size.** `10n + 2` file lines at the root for a donor of `n` literals,
-  `2n + 2` of them at `Top`, measured exactly at `n` = 2 to 50. Per later
+- **Proof size.** `13n + 3` file lines at the root for a donor of `n` literals,
+  `2n + 2` of them at `Top`, measured exactly at `n` = 2 to 50 before the restatement added `3n + 1`. Per later
   inference, two slack-row terms per donor in the origin (`parity.md`).
-- **Gaps.** None against the solver's OPB. Against cake's, the derivation
-  fails for a literal over a `{0, 1}` variable (#1193).
+- **Gaps.** `None.`
 - **Tightness.** No committed lane: the presolver has no mutation hooks.
   `parity-system.md` records seven ad hoc mutations of the derivation and the
   fold, not re-run here. Two of them survive, telescoping with `a_0 ≥ 1` and
@@ -1187,9 +1178,8 @@ fixtures.
   enumeration.
 - **Views, constants and root-narrowed operands** as Boolean donors; a
   `ParityOdd` donor with `TrueLiteral`, a view or a fixed variable.
-- **The cake chain** on a presolved proof (no lane can run the presolver),
-  which fails for equality-type literals over `{0, 1}` in `ParityOdd` donors
-  (#1193).
+- **The cake chain** on a presolved proof (no lane can run the presolver;
+  the test binary does it under `GCS_TEST_CAKE=1`).
 - **Scale.** Every fixture has at most six variables; the quadratic pass
   (#1380) is invisible to it.
 - **Running it twice, or with another presolver.**
@@ -1241,7 +1231,7 @@ classes).
 
 ### Proof performance
 
-The presolver's own contribution is the root scaffolding: `10n + 2` lines per
+The presolver's own contribution is the root scaffolding: `13n + 3` lines per
 chain donor of `n` literals, `2n + 2` of them at `Top`, and 2 lines per Boolean
 donor, measured exactly ([Proof-time state](#proof-time-state)). A `ParityOdd`
 donor's `n` counts every literal it was posted with, constants included: each of
@@ -1334,10 +1324,8 @@ elimination, which runs before any unit is inferred.
 - **#1381** (fixed): a mis-polarised Boolean donor's slack row was rejected,
   at every assertion level. The proof never certified the wrong answer, but
   the solve produced one.
-- **#1193's cause**: against cake's OPB, a `ParityOdd` donor with an
-  equality-type literal over a `{0, 1}` variable has an underivable slack row.
-  Against the solver's own OPB, every `Off` proof outside #1381's shape
-  verifies.
+- **#1193's cause** (fixed here): against cake's OPB, a `ParityOdd` donor with an
+  equality-type literal over a `{0, 1}` variable had an underivable slack row.
 - **Above `Off`**, recorded and not filed, all the #1210 / #1330 family:
   - the Boolean slack `rup` over a root-narrowed, range-declared operand is
     rejected at `Links`, `Inferences` and `Backtracking`;
@@ -1361,8 +1349,6 @@ elimination, which runs before any unit is inferred.
   `solve.cc:378` passes none), so an abort flag, and so any `--timeout`, does
   not reach it (#816).
   6.69 s at 32,000 two-row components is spent before any limit is checked.
-- **Not chain-portable for equality-type literals over `{0, 1}` variables**
-  (#1193).
 - **A shared constant joins unrelated rows** into one system, which costs and
   buys nothing (Detection, item 7).
 - **Atoms are syntactic**: two spellings of one literal, or a view and its
@@ -1397,11 +1383,9 @@ Ranked by what they buy for what they cost.
    1.4 GB to 1.4 s and 175 MB; of the remaining 1.4 s, about 72% is
    `install_returning_id` (#1309, since fixed by #1442) and under 2% is the
    pass.
-3. **Make the slack derivation chain-portable (#1193)**: either
-   #1193's "make the encodings agree", or restate each step clause by RUP in
-   the tracker's spelling before the subproof cites it (verified by hand for
-   one step). Add a by-hand chain case; a lane needs a `.scp` presolver switch
-   (#1374).
+3. *Done.* **Make the slack derivation chain-portable (#1193)**, by restating
+   each chain row by RUP in the tracker's spelling. A chain lane for the
+   presolver still needs a `.scp` presolver switch (#1374).
 4. **Read a constant-condition `Iff` or `If` as what it is** (Detection,
    item 2): evaluate a reification condition over a constant before choosing
    the bucket, so that `EqualsIff{a, b, 1 ≠ 1}`, an explicit MiniZinc
@@ -1465,8 +1449,7 @@ Gocht and Nordström as background and does not treat parity. What is this
 solver's, and `parity.md`'s, is deriving the slack form from the accumulator
 chain `cake_pb_cp` defines, in a linear number of steps. What is this
 presolver's is doing that for constraints it did not post, by citing their
-published row names, and the case commented on #1193 shows that this is not
-yet portable to cake's encoding.
+published row names.
 
 ## Further reading
 

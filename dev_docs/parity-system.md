@@ -105,7 +105,7 @@ introducing one fresh in-proof flag `y_k` per step:
 - **`red` 2, witness `y -> 0`:** `a + l + a' - 2y >= 0`. The goal on the new
   constraint is `a + l + a' >= 0`, which normalises to degree 0 and
   auto-discharges. The one real goal is the *first* red's constraint under
-  `y = 0`, namely `-a - l - a' >= 0`, and it needs a five-line `pol` subproof
+  `y = 0`, namely `-a - l - a' >= 0`, and it needs a subproof of five `pol`s
   against the negation `N: 2y - a - l - a' >= 1`:
 
   ```
@@ -115,6 +115,11 @@ introducing one fresh in-proof flag `y_k` per step:
   S4 = S1 + k_0_1  ->  -2l  >= -1  -> /2 ->  -l  >= 0
   S5 = S2 + S3 + S4 + (negated goal, a + l + a' >= 1)  ->  0 >= 1
   ```
+
+  The three clauses are not cited by label. Each is first restated by RUP, so the
+  subproof is eight lines: `cake_pb_cp`'s copies may spell `l_k` differently
+  (#1193), and `l_k` has to cancel. See
+  [`parity.md`](constraints/parity.md#cake-conformity).
 
   The three divisions are where the parity argument lives: unit propagation
   cannot do it, which is why this is not a RUP. **`S5` adds the negated goal**,
@@ -158,14 +163,15 @@ Summing the two directions over `k = 1..n` telescopes the accumulators (every
 therefore part of `B`):
 
 ```
-  sum_k (red2_k) + `0ge` + `acc`                ->  sum_i l_i >= 1 + 2B
+  sum_k (red2_k) + (literal axiom ~a_0) + `acc`                ->  sum_i l_i >= 1 + 2B
   sum_k (red1_k) + `0le` + (literal axiom a_n)  ->  sum_i l_i <= 1 + 2B
   where B = sum_k y_k - sum_{0<j<n} a_j - 1
 ```
 
-which is (4.4a) and (4.4b) with `b = 1`. **Two `pol` lines per donor.**
+which is (4.4a) and (4.4b) with `b = 1`. `0le` is restated by RUP too, since cake's
+holds the constant bit as an atom. **Two `pol` lines per donor, and one `rup`.**
 
-Cost: `2n` `red` lines and `5n` subproof lines per donor of length `n`, all at
+Cost: `2n` `red` lines and `8n` subproof lines per donor of length `n`, all at
 `Top`, plus two `pol`s. The `red`s and the per-step rows are scaffolding — only
 the two summed rows are ever cited again, and nothing downstream needs `y`'s
 definition — so they *should* be deleted immediately afterwards. `Top` is never
@@ -457,9 +463,8 @@ because it is the one a real model reaches.
 - `gcs/constraints/parity.hh` picks up `parity_system.hh`; `gcs/gcs.hh` needed
   nothing new, since it already includes the umbrella.
 - `gcs/scp_reader.cc` reads the `parity_system` form back, so a `.scp` this
-  writes round-trips. Cake has read the form since CakeML `4dea5ec8f` (#1417), but
-  the proofs do not all chain yet; see
-  [`parity.md`](constraints/parity.md#cake-conformity). Two cases in `gcs/scp_reader_test.cc` are what
+  writes round-trips. Cake has read the form since CakeML `4dea5ec8f` (#1417), and
+  four chain cases cover it. Two cases in `gcs/scp_reader_test.cc` are what
   check it: one counting solutions over a two-row system, a one-row system, an
   empty system and an even row of constants, plus the arity and row-walk
   errors; one round-tripping a posted `ParitySystem` through write → read →
