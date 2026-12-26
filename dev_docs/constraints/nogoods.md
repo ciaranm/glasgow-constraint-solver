@@ -54,7 +54,7 @@ being an endorsement:
   (below).
 - **The `.scp` reader**, and so `glasgow_scp_solver`.
   `(label nogoods (((V op v) ...) ...))` posts the fixed
-  form (`scp_reader.cc:979-996`, `:1551-1552`), because `s_expr()` writes that
+  form (`scp_reader.cc:1045-1062`, `:1613-1614`), because `s_expr()` writes that
   form whenever a proof-logged run writes its `.scp`, and the reader has to read
   back what the writer writes (#716). `cake_pb_cp` has no such rule.
 - **Nothing else.** No MiniZinc, XCSP3, `gcspy` or CPMpy constraint posts it.
@@ -266,7 +266,7 @@ when installed, and its nogoods are derived in the proof.
 None: `cake_pb_cp` has no `nogoods` rule (see the frontend footnote), and no
 `verified_encodings/scp_cases` fixture exists. `scp_reader_test` is what checks
 the reader, by enumerating one instance and round-tripping another
-(`scp_reader_test.cc:1909-1923`, `:1925`).
+(`scp_reader_test.cc:1996-2010`, `:2012`).
 
 ### Proof-time state
 
@@ -713,7 +713,7 @@ Facts that hold for rules 1 and 2:
   bound-split and reject-interval branching, optimisation, enumeration
   (six solutions, each reported once), root propagation kept across restarts,
   and two scan-versus-refined differentials, both satisfaction problems
-  (`solve_test.cc:122-465`). VeriPB runs in each proving case.
+  (`solve_test.cc:245-589`). VeriPB runs in each proving case.
 - **Other families' suites that run the learned store under restarts**:
   `logical_test`'s clause sets, with and without every solution blocked, under
   `luby(1)` (`logical_test.cc:380-413`); `disjunctive_2d_test`'s shared-origin
@@ -1190,7 +1190,7 @@ Anything else, which would need work first:
   grows without bound"): not at scale 0 (#1391). Both corrected by #1396.
 - `solve.cc:45-47`: "`RestartCutoffHit` is unused here and is produced once the
   restart loop lands"; it is produced and used. Corrected by #1396.
-- `solve_test.cc:338-341` and `constraints.md:419-422`: "a refined-watch literal
+- `solve_test.cc:461-464` and `constraints.md:419-422`: "a refined-watch literal
   puts its variable in the propagator's scope" holds for `Triggers::refined`,
   not for `ctx.watch`; `solve_test`'s differential agrees because the learned
   store's degree shift is uniform. Both corrected by #1396.
@@ -1200,7 +1200,7 @@ Anything else, which would need work first:
   read by `State::literal_is_entailed`, not `test_literal` (#895); and the driver
   loop calls `on_restart()` on every observer in `conflict_observers()`. Its
   reject-interval paragraph (`:241-249`) is stale as a whole: the generator
-  exists (`value_order::reject_random_interval`, tested in `solve_test.cc:226`),
+  exists (`value_order::reject_random_interval`, tested in `solve_test.cc:349`),
   PR #303 merged on 2026-06-16, and a learned `x ∉ I` reaches the proof; the
   "not-a-plain-condition guard" came to skip only
   proof-scaffolding literals. All corrected by #1396. #1499 dropped the guard:

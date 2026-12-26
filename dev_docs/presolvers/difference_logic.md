@@ -982,7 +982,7 @@ These facts hold for every entry:
 - **Derived mode.** Yes.
 - **Why it is true.** `x ≤ y` is `x − y ≤ 0`, and `x < y` is `x − y ≤ −1`
   over the integers. The row the donor emits is exactly that inequality, under
-  the empty role (`comparison.cc:119–124`).
+  the empty role (`comparison.cc:93–98`).
 - **Proof technique.** As [lift-linear-edge](#rewrite-lift-linear-edge).
 - **Neutral?** As lift-linear-edge. A comparison spelling over offset views
   costs more proof than the linear one. That cost is mostly the view
@@ -1037,7 +1037,7 @@ These facts hold for every entry:
 - **Pattern.** As lift-comparison-edge, with `reif::If{cond}`: `LessThanIf`,
   `LessThanEqualIf`, `GreaterThanIf` and `GreaterThanEqualIf`.
 - **Posts.** A conditional edge, citing `@c[<id>]` under
-  `HalfReifyOnConjunctionOf{cond}` (`comparison.cc:126`). Never retired.
+  `HalfReifyOnConjunctionOf{cond}` (`comparison.cc:100`). Never retired.
 - **Derived mode.** Yes.
 - **Why it is true.** As lift-half-reified-linear-edge.
 - **Proof technique.** As lift-half-reified-linear-edge.

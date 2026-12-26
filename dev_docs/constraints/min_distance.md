@@ -142,7 +142,7 @@ z = min_{0 ≤ i < j < p} D[x_i, x_j]        and, with R,   D[x_i, x_j] ≥ R_ij
     to the frontend support matrix, since retired. `examples/p_dispersion` is
     the only in-tree model.
 
-[^scpmode]: `read_min_distance` (`scp_reader.cc:957`) posts at the default,
+[^scpmode]: `read_min_distance` (`scp_reader.cc:1023`) posts at the default,
     `ForwardBound`, whatever wrote the file, as the regular variants do; a
     `PairSupportMatch` model read back from its `.scp` propagates differently.
     Its comment called `Z` "a lower bound on the pairwise distance between the

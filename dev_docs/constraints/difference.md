@@ -242,7 +242,7 @@ check); [Next steps](#next-steps) says what is known about each.
 
 - **Decomposes into this family.** Nothing: no constraint posts a
   `DifferenceConstraints` as a decomposition. The class is posted by the C++
-  API, the `.scp` reader (`scp_reader.cc:878`) and the two examples.
+  API, the `.scp` reader (`scp_reader.cc:924`) and the two examples.
 - **Posts as children.** Nothing.
 - **Shares code.** `install_difference_propagator`
   (`difference_graph.cc:1149`) is called from exactly two places:
