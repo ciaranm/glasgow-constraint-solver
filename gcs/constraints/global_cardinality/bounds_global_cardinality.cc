@@ -346,10 +346,7 @@ auto gcs::innards::propagate_bounds_global_cardinality(const vector<IntegerVaria
                                     vector<IntegerVariableCondition> atoms;
                                     for (std::size_t v = a; v <= b; ++v)
                                         atoms.push_back(var != values[v]);
-                                    pb.add(recover_am1<IntegerVariableCondition>(*logger, ProofLevel::Temporary, atoms,
-                                        [&](const IntegerVariableCondition & p, const IntegerVariableCondition & q) {
-                                            return logger->emit(RUPProofRule{}, WPBSum{} + 1_i * p + 1_i * q >= 1_i, ProofLevel::Temporary);
-                                        }));
+                                    pb.add(recover_am1(*logger, ProofLevel::Temporary, atoms));
                                 }
                                 for (std::size_t v = a; v <= b; ++v)
                                     if (v != j) {
@@ -405,17 +402,13 @@ auto gcs::innards::propagate_bounds_global_cardinality(const vector<IntegerVaria
                     // never kvar, having no value outside the hall set to lose.
                     if (holds_alternative<ConstantIntegerVariableID>(var))
                         continue;
-                    // recover_am1 takes its atoms negated (x != v), with pairwise
-                    // lines (x != v) + (x != w) >= 1.
+                    // recover_am1 takes its atoms negated (x != v).
                     vector<IntegerVariableCondition> atoms;
                     for (std::size_t v = a; v <= b; ++v)
                         atoms.push_back(var != values[v]);
                     if (kvar == optional<IntegerVariableID>{var})
                         atoms.push_back(var != kw);
-                    pb.add(recover_am1<IntegerVariableCondition>(
-                        *logger, ProofLevel::Temporary, atoms, [&](const IntegerVariableCondition & p, const IntegerVariableCondition & q) {
-                            return logger->emit(RUPProofRule{}, WPBSum{} + 1_i * p + 1_i * q >= 1_i, ProofLevel::Temporary);
-                        }));
+                    pb.add(recover_am1(*logger, ProofLevel::Temporary, atoms));
                 }
                 pb.emit(*logger, ProofLevel::Temporary);
             };

@@ -443,45 +443,28 @@ namespace
     // At most one of the *non-constant* successors takes value v. The all-different
     // encoding only has the pairwise rows, so the clique inequality over them has to be
     // derived -- which is recover_am1_from_pairs's job, so all there is to do here is emit
-    // the pairs it merges and remember the answer.
+    // the pairs it rests on and remember the answer.
     //
-    // Constants are left out because recover_am1_from_pairs needs a `pol` operand naming
-    // each member, and a constant's condition is a plain true or false with no atom behind
-    // it to name. Leaving them out costs nothing: the pigeonhole below counts only over
-    // these members too, and accounts for the constants separately.
-    //
-    // This was a hand-rolled staircase until it turned out to be the fifth copy of one
-    // derivation, four of which predate the shared version. Not for the reason the shared
-    // version's own documentation gives, though, which is worth recording because the next
-    // caller to switch over will read it: recover_am1_from_pairs pins its result with an
-    // `ia` step, on the grounds that every intermediate is sound whatever it is fed, so a
-    // corrupted merge lands on a weaker line VeriPB is right to accept. *At this call site
-    // that pin buys nothing*, measured rather than assumed -- the pigeonhole below consumes
-    // this line coefficient by coefficient, so a merge that lost an input, summed
-    // everything at once, or skipped the final division is already rejected downstream,
-    // hand-rolled and unpinned, in all four cases tried. What the switch does buy is one
-    // derivation instead of five, a refusal rather than an operandless `pol` below two
-    // members, and the induction's scaffolding deleted rather than left live. It costs 0.7%
-    // more `.pbp`.
+    // Constants are left out: a constant's condition is a plain true or false with no
+    // atom behind it to split on. Leaving them out costs nothing: the pigeonhole below
+    // counts only over these members too, and accounts for the constants separately.
     auto need_value_at_most_one(ProofLogger & logger, const vector<IntegerVariableID> & succ, SCCProofCache & cache,
         const ConstantSuccessors & consts, const long v) -> ProofLine
     {
         if (auto found = cache.value_at_most_one.find(v); found != cache.value_at_most_one.end())
             return found->second;
 
-        // The lower triangle, in the order the induction consumes it.
         vector<ProofLiteralOrFlag> members;
-        auto at_most_ones = vector<vector<ProofLine>>(consts.variable_nodes.size());
         for (size_t jj = 0; jj < consts.variable_nodes.size(); ++jj) {
             auto j = consts.variable_nodes[jj];
             members.emplace_back(succ[j] == Integer{v});
             for (size_t ii = 0; ii < jj; ++ii)
-                at_most_ones[jj].emplace_back(logger.emit_rup_proof_line(
+                logger.emit_rup_proof_line(
                     WPBSum{} + 1_i * ! (succ[consts.variable_nodes[ii]] == Integer{v}) + 1_i * ! (succ[j] == Integer{v}) >= 1_i,
-                    ProofLevel::Temporary));
+                    ProofLevel::Temporary);
         }
 
-        auto line = recover_am1_from_pairs(logger, members, at_most_ones, ProofLevel::Top);
+        auto line = recover_am1_from_pairs(logger, members, ProofLevel::Top);
         cache.value_at_most_one.emplace(v, line);
         return line;
     }
@@ -658,6 +641,11 @@ namespace
 
                 need_value_at_least_one(logger, succ, cache, consts, static_cast<long>(x));
 
+                // E(t, x) by cases on which predecessor q takes the value x: each one
+                // the reason does not already exclude sits at t-1 under E(t-1, q), so
+                // is a self loop, and with none of them the pigeonhole has nobody left
+                // to take x.
+                vector<ProofLiteralOrFlag> predecessors;
                 for (size_t q = 0; q < n; ++q) {
                     if (q == x)
                         continue;
@@ -677,14 +665,14 @@ namespace
                     if (cmp_equal(q, *pos_data.anchor))
                         continue;
 
-                    logger.emit_rup_proof_line_under_reason(reason,
-                        guarded(WPBSum{} + 1_i * ! at_t + 1_i * ! (succ[q] == Integer(static_cast<long long>(x)))) >= 1_i, ProofLevel::Temporary);
+                    predecessors.emplace_back(succ[q] == Integer(static_cast<long long>(x)));
                 }
 
-                // E(t, x) itself, at ProofLevel::Current so that the next layer still has it:
-                // that is how the layers chain, and why nothing has to restate a layer.
-                logger.emit_rup_proof_line_under_reason(
-                    reason, guarded(WPBSum{} + 1_i * ! at_t + 1_i * (succ[x] == Integer(static_cast<long long>(x)))) >= 1_i, ProofLevel::Current);
+                // At ProofLevel::Current so that the next layer still has it: that is how
+                // the layers chain, and why nothing has to restate a layer.
+                logger.emit_cases_proof_line_under_reason(reason,
+                    guarded(WPBSum{} + 1_i * ! at_t + 1_i * (succ[x] == Integer(static_cast<long long>(x)))) >= 1_i, predecessors,
+                    ProofLevel::Current);
             }
     }
 
@@ -734,21 +722,19 @@ namespace
 
                 auto at_t = pos_data.pos.at(static_cast<long>(x)) == Integer{t};
 
-                for (long long y = 0; y < n; ++y) {
-                    // A candidate that reaches the anchor is excluded by the reason, and so
-                    // is anything outside the domain; the anchor itself reaches itself, so it
-                    // is never a candidate here, which is why the step row this leans on is
-                    // always the step row and never the wrap one.
-                    if (y == x || reaches[static_cast<size_t>(y)])
-                        continue;
+                // G(t, x) by cases on succ[x]. A candidate that reaches the anchor is
+                // excluded by the reason, and so is anything outside the domain; the
+                // anchor itself reaches itself, so it is never a candidate here, which
+                // is why the step row this leans on is always the step row and never the
+                // wrap one.
+                vector<ProofLiteralOrFlag> successors;
+                for (long long y = 0; y < n; ++y)
+                    if (y != x && ! reaches[static_cast<size_t>(y)])
+                        successors.emplace_back(succ[static_cast<size_t>(x)] == Integer{y});
 
-                    logger.emit_rup_proof_line_under_reason(reason,
-                        guarded(WPBSum{} + 1_i * ! at_t + 1_i * ! (succ[static_cast<size_t>(x)] == Integer{y})) >= 1_i, ProofLevel::Temporary);
-                }
-
-                // G(t, x) itself, at ProofLevel::Current so the layer below still has it.
-                logger.emit_rup_proof_line_under_reason(
-                    reason, guarded(WPBSum{} + 1_i * ! at_t + 1_i * (succ[static_cast<size_t>(x)] == Integer{x})) >= 1_i, ProofLevel::Current);
+                // At ProofLevel::Current so the layer below still has it.
+                logger.emit_cases_proof_line_under_reason(reason,
+                    guarded(WPBSum{} + 1_i * ! at_t + 1_i * (succ[static_cast<size_t>(x)] == Integer{x})) >= 1_i, successors, ProofLevel::Current);
             }
     }
 

@@ -64,17 +64,21 @@ the same cancellation the `Cumulative` window-energy bridges use:
 ```
 
 From those, two state-level transitions are RUP — `¬st_{k-1,u} ∨ x_k ∨ st_{k,u}`
-and `¬st_{k-1,u} ∨ ¬x_k ∨ st_{k,u+c_k}` — and adding those two and saturating
-**resolves them on the item literal**:
+and `¬st_{k-1,u} ∨ ¬x_k ∨ st_{k,u+c_k}` — and they are the two branches of a
+split **on the item literal**, which gives:
 
 ```
     ¬st_{k-1,u}  ∨  st_{k,u}  ∨  st_{k,u+c_k}
 ```
 
-That resolution is the load-bearing step. Unit propagation cannot case-split on
-`x_k`, and a `pol` over the weighted lines cannot either; resolving two clauses
-is how cutting planes does it, which is why the derivation goes through
-clause-shaped intermediates rather than staying with the weighted forms.
+Unit propagation cannot split on `x_k` in general, so this is one `cases` line
+over `x_k` (see [the `cases` rule](veripb-facts.md#the-cases-rule)). Before
+VeriPB had `cases`, the derivation wrote the two RUPs out and added and
+saturated them, which resolves them on `x_k`. On the fixtures the split turns
+out not to be needed: with the case list emptied, all 156 sampled lines in the
+subset-sum, cumulative strengthening and derived `Cumulative` proofs still
+verify. It is kept as `cases` because each branch is one of the RUPs it
+replaced.
 
 **Layer at-least-ones.** `Σ_{v} st_{k,v} ≥ 1` — "the prefix sum is in one of
 these states" — is then a RUP against the previous layer's version: negating it
@@ -84,17 +88,20 @@ previous at-least-one is contradicted.
 **Dead states.** A prefix sum over `B` cannot be completed: the source line
 bounds the whole sum and no coefficient is negative. So states above `B` are
 never created. Instead the clause `¬st_{k-1,u} ∨ ¬x_k` is derived from the
-source line (plus a literal axiom per later item, to cancel the tail), and
-resolved into the transition, which leaves the state with only its stay branch.
+source line (plus a literal axiom per later item, to cancel the tail), and the
+transition's `cases` line over `x_k` then concludes only the stay branch,
+`¬st_{k-1,u} ∨ st_{k,u}`.
 
 **Finishing.** Every state of the last layer is at most `B′` — that is what makes
-`B′` the answer — so each gives `¬st_{n,v} ∨ under`, where `under ⇔ Σ c_i x_i ≤ B′`.
-With the last at-least-one, `under` is a RUP; discharging its forward half
-against that unit is the returned line.
+`B′` the answer — so each gives, by a `pol`, `¬le_{n,v} ∨ under`, where
+`under ⇔ Σ c_i x_i ≤ B′`. `under` is then one `cases` line over the last
+layer's `st` flags, whose at-least-one is already in the database (it used to
+be a RUP per state of `¬st_{n,v} ∨ under`, then a RUP of `under`). Discharging
+its forward half against that unit is the returned line.
 
 Size is O(items × bound) flags in the worst case. In practice: six coprime
-weights against a bound of 83 — sixteen states over seven layers — is about 630
-proof lines and 50 KB. A caller working with a large bound should budget, and
+weights against a bound of 83 — sixteen states over seven layers — is about 540
+proof lines and 48 KB. A caller working with a large bound should budget, and
 reach for this where it pays rather than everywhere.
 
 ## Testing it
@@ -124,7 +131,8 @@ one `pol`, and an `ia` against the result insists it really is one.
 
 The mutations (`SubsetSumMutation`, tests only) are each caught by exactly one
 of those nets, which is the point of keeping them separate: claiming one better
-than the largest reachable sum breaks a RUP step (net 2); skipping a layer's
+than the largest reachable sum breaks the finishing `cases` line, whose branch
+for the largest reachable state does not hold (net 2); skipping a layer's
 transitions leaves its at-least-one unsupported (net 2); and dividing by
 something that does not divide every coefficient is a perfectly sound proof step
 that simply does not establish the claimed bound (net 3, and nothing else would

@@ -270,7 +270,7 @@ auto main(int argc, char * argv[]) -> int
         println(cerr, "subset sum strengthening {}: mutations", fixture.name);
         // Claiming one better makes a step of the derivation unsupported, so
         // it is the satisfiable model that sees it.
-        check_proof(fixture, subset_sum_mutation::ClaimOneBetter{}, Model::SourceOnly, "onebetter", VeripbRejects{GCS_VERIPB_REJECTS_RUP});
+        check_proof(fixture, subset_sum_mutation::ClaimOneBetter{}, Model::SourceOnly, "onebetter", VeripbRejects{GCS_VERIPB_REJECTS_CASES});
         // A divisor that does not divide everything still divides soundly ---
         // the step verifies. What it does not do is establish the claimed
         // bound, and that only shows up where the line gets used.

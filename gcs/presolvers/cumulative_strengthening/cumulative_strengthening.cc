@@ -598,68 +598,32 @@ auto CumulativeStrengthening::run(Problem & problem, Propagators & propagators, 
                     auto total = std::accumulate(
                         running.begin(), running.end(), 0_i, [](Integer so_far, const auto & entry) { return so_far + entry.second; });
 
-                    if (total == 0_i) {
-                        // Nothing else can run here at all, so there is no row
-                        // to raise into and no at-most-one to do it with: the
-                        // claim is only that a flag is at most one.
-                        WPBSum alone;
-                        alone += kappa * flag_for(task);
-                        row = recipe_logger.emit_rup_proof_line(move(alone) <= kappa, ProofLevel::Temporary);
-                        ++stats->raise_lines_emitted;
-                    }
-                    else if (total <= kappa) {
-                        // Everything else fits alongside, so the at-most-ones
-                        // summed are already the row --- at a right hand side
-                        // of `total`, which the implication step then relaxes
-                        // to kappa.
-                        PolBuilder summed;
-                        for (const auto & [other, weight] : running)
-                            summed.add(at_most_one_between(task, other), weight);
-                        row = summed.emit(recipe_logger, ProofLevel::Temporary);
-                        ++stats->raise_lines_emitted;
-
-                        if (total < kappa) {
-                            WPBSum raised;
-                            raised += kappa * flag_for(task);
-                            for (const auto & [other, weight] : running)
-                                raised += weight * flag_for(other);
-                            row = recipe_logger.emit(ImpliesProofRule{*row}, move(raised) <= kappa, ProofLevel::Temporary);
-                        }
-                    }
-                    else {
-                        // The rest overshoots the capacity, so the at-most-ones
-                        // alone do not add up to the row, and cutting planes
-                        // alone raise the coefficient a step at a time --- a
-                        // `pol` per unit of kappa, once the rest sums to at
-                        // least twice kappa. By contradiction instead, in one
-                        // step whatever kappa is (#1242): the negated goal plus
-                        // the row so far saturates to `a_task >= 1`, every
-                        // at-most-one then sets its other task to zero, and
-                        // what is left of the negation reads
-                        // `kappa >= kappa + 1`.
-                        //
-                        // The at-most-ones are derived first, since the closing
-                        // RUP propagates through them. Under the RaiseTooFast
-                        // mutation the claimed coefficient is one too many, the
-                        // negation then survives the propagation, and the RUP
-                        // is rejected.
-                        auto current = row_to_raise_into();
-                        for (const auto & entry : running)
-                            (void)at_most_one_between(task, entry.first);
-                        WPBSum raised;
-                        raised += (raise_too_fast ? kappa + 1_i : kappa) * flag_for(task);
-                        for (const auto & [other, weight] : running)
-                            raised += weight * flag_for(other);
-                        auto subproof = [&](ProofLogger & sub_logger) {
-                            // The negated goal is the last line added when the
-                            // subproof opens.
-                            auto negation = sub_logger.get_current_proof_line();
-                            PolBuilder{}.add(negation).add(current).saturate().emit(sub_logger, ProofLevel::Temporary);
-                            sub_logger.emit_rup_proof_line(WPBSum{} >= 1_i, ProofLevel::Temporary);
-                        };
-                        row = recipe_logger.emit_pbc_proof_line(move(raised) <= kappa, ProofLevel::Temporary, subproof);
-                        ++stats->raise_lines_emitted;
-                    }
+                    // By cases on whether the task runs. If it does, each of its
+                    // at-most-ones sets the other task to zero, and the row
+                    // reads kappa <= kappa. If it does not, the row is the one
+                    // being raised into, where the rest can overshoot kappa;
+                    // where it cannot (total <= kappa, nothing else at all
+                    // included), that branch holds outright. Cutting planes
+                    // would raise the coefficient a step at a time, a `pol` per
+                    // unit of kappa (#1242), and this is one line whatever kappa
+                    // is.
+                    //
+                    // The at-most-ones and the row are derived first, since the
+                    // branches close against them. Under the RaiseTooFast
+                    // mutation the claimed coefficient is one too many, the
+                    // branch where the task runs then fails, and the `cases`
+                    // line is rejected.
+                    if (total > kappa)
+                        (void)row_to_raise_into();
+                    for (const auto & entry : running)
+                        (void)at_most_one_between(task, entry.first);
+                    WPBSum raised;
+                    raised += (raise_too_fast ? kappa + 1_i : kappa) * flag_for(task);
+                    for (const auto & [other, weight] : running)
+                        raised += weight * flag_for(other);
+                    const ProofLiteralOrFlag runs[] = {flag_for(task)};
+                    row = recipe_logger.emit_cases_proof_line_under_reason({}, move(raised) <= kappa, runs, ProofLevel::Temporary);
+                    ++stats->raise_lines_emitted;
 
                     running.emplace(task, kappa);
                 }

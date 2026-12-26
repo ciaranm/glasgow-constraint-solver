@@ -27,7 +27,7 @@ passages, at `0a5b4ec6`.
 
 | Issue | Fixed by | What changed here |
 |---|---|---|
-| #1168, distances near `2⁶³` crashed the proof model, `CheckOnly`, and every mode through an offset view on `z` | #1215 (with #1214) | the constructor checks every distance and requirement against `±(2⁶⁰ − 1)` and throws `IntegerOverflow` outside it (`min_distance.cc:40–42`); #1214 refuses a view offset, and a declared domain, outside the same range. The propagators and `define_proof_model` are unchanged. The summary loses its bullet on it; [Semantics](#semantics), [Robustness and limits](#robustness-and-limits)' **Overflow** (now history), [Tests](#tests) and [Known limitations](#known-limitations) follow; [Next steps](#next-steps) item 3 already had. `min_distance.cc`'s lines after the constructor moved down by four, and the present-tense citations of it moved with them; those of `scp_reader.cc` and `names_and_ids_tracker.cc`, moved by other merges, are re-pointed at `0a5b4ec6` too, and the Overflow record's are labelled `c9ceea25`'s |
+| #1168, distances near `2⁶³` crashed the proof model, `CheckOnly`, and every mode through an offset view on `z` | #1215 (with #1214) | the constructor checks every distance and requirement against `±(2⁶⁰ − 1)` and throws `IntegerOverflow` outside it (`min_distance.cc:43–45`); #1214 refuses a view offset, and a declared domain, outside the same range. The propagators and `define_proof_model` are unchanged. The summary loses its bullet on it; [Semantics](#semantics), [Robustness and limits](#robustness-and-limits)' **Overflow** (now history), [Tests](#tests) and [Known limitations](#known-limitations) follow; [Next steps](#next-steps) item 3 already had. `min_distance.cc`'s lines after the constructor moved down by four, and the present-tense citations of it moved with them; those of `scp_reader.cc` and `names_and_ids_tracker.cc`, moved by other merges, are re-pointed at `0a5b4ec6` too, and the Overflow record's are labelled `c9ceea25`'s |
 
 #1117 (`table`), which the Overflow paragraph compared this to, was closed
 by #1215 too.
@@ -110,12 +110,12 @@ z = min_{0 ≤ i < j < p} D[x_i, x_j]        and, with R,   D[x_i, x_j] ≥ R_ij
 - **`p ≥ 2`**, else `InvalidProblemDefinitionException`, thrown by `prepare()`
   when the problem is solved, not at `post`. So is a non-square, asymmetric,
   empty or negative `D`, a `D` with a non-zero diagonal, and an `R` that is not
-  `p × p` or has a negative entry above the diagonal (`min_distance.cc:52–89`).
+  `p × p` or has a negative entry above the diagonal (`min_distance.cc:55–92`).
   The test's seven rejection cases cover six of these eight checks, squareness
   twice; an empty `D` and `p < 2` are untested (both throw, checked by hand).
 - **Every distance and requirement must lie in `±(2⁶⁰ − 1)`**, the bounded
   range of [`integer-ranges.md`](../integer-ranges.md), since #1215: the
-  constructor checks them (`min_distance.cc:40–42`) and throws
+  constructor checks them (`min_distance.cc:43–45`) and throws
   `IntegerOverflow`, at construction rather than in `prepare()`. `z`'s
   declared domain, and a view's offset on it, must lie in the same range
   (#1214).
@@ -271,9 +271,9 @@ side 100,000, so most but not all distances distinct (`mdroot.cc`):
 square of side 100) the ladder is short: 5,544 lines at `n = 50` with 119
 levels.
 
-**Building it is `Θ(L · n²)`.** `witnesses_at(v)` (`min_distance.cc:239`) scans
+**Building it is `Θ(L · n²)`.** `witnesses_at(v)` (`min_distance.cc:242`) scans
 every candidate pair for the distance `v`, and the ladder calls it once per
-level (`:267`), so the build is quadratic in the pairs when every distance is
+level (`:270`), so the build is quadratic in the pairs when every distance is
 distinct; see [Initialisation](#initialisation-and-global-data).
 
 ### Labels
@@ -320,8 +320,9 @@ write round trip), and every proving test run reads its own `.scp` back
   neighbours, 4,821 of the 5,071 root `pol` lines for 2,418 literals at `n = 50`
   with 1,219 levels. The family writes no scaffolding of its own.
 - **During search:** each inference's lemmas at `ProofLevel::Temporary` (the
-  pair bound's per-value lines, the matching's pairwise clauses, clique folds
-  and sum), except the matching's at-least-ones. Those come from
+  matching's pairwise clauses, clique folds and sum; the pair bounds have
+  none, being one `cases` line each), except the matching's at-least-ones.
+  Those come from
   `need_constraint_saying_variable_takes_at_least_one_value_over_cover`, which
   the tracker emits once per variable (per distinct cover, in the cover form)
   and caches: at `TopAndCore` in the per-value form, at `Top` in the cover form
@@ -511,9 +512,10 @@ than `n`.
    of `x`, materialised by runs (#935) and only when a proof wants it, or a
    short `ExplicitReason`. Constructing one copies a variable list per
    inference even with proofs off; nothing calls `want_reasons()`.
-3. **The proof side.** Two sites emit a line per value, both bounded by `n`:
-   the pair bound's per-value lemmas over the smaller endpoint domain, and the
-   matching's pairwise clauses over the sites' literals. The matching's
+3. **The proof side.** Two sites emit something per value, both bounded by
+   `n`: the pair bound's `cases` line, a case atom per value of the smaller
+   endpoint domain, and the matching's pairwise clauses over the sites'
+   literals. The matching's
    at-least-one per position has **two forms, chosen by width**: the per-value
    at-least-one over the variable's whole definition range when that range is
    at most 100 values, and above that a cover of exactly the sites the
@@ -554,10 +556,10 @@ Facts that hold for every rule:
   `[x_i = a]` sets `u_a` by its reification, two `u`s fire a pair clause, and
   within `z` Theorem 3.3 carries a `[z ≤ D]` or `[z ≥ t]` to any weaker literal.
   Rule 5 is JP 3.9's shape (per-value lemmas, then a collapse by an
-  at-least-one) with a bound as the conclusion, and rule 8 is JP 3.16's Hall
+  at-least-one, here one `cases` line) with a bound as the conclusion, and rule 8 is JP 3.16's Hall
   pigeonhole with a guard literal riding through it.
-- **No hint.** Every rule passes `JustifyUsingRUP{}` or
-  `JustifyExplicitly{…}` with the default `NoHint`, so at the assertion levels
+- **No hint.** Every rule passes `JustifyUsingRUP{}`, `JustifyUsingCases{…}`
+  or `JustifyExplicitly{…}` with the default `NoHint`, so at the assertion levels
   its `a` line carries no `::` annotation at all: on the 5 × 5 grid with
   `p = 6` below, 16,475 of `PairSupportMatch`'s assertions at `Definitions`, all
   bare. A reconstructor must recognise the rule from the clause's shape. The
@@ -677,11 +679,13 @@ Facts that hold for every rule:
 - **Algorithm** — `O(|dom x_i| · |dom x_j|)` per pair.
 - **Why it is true** — whichever sites `x_i` and `x_j` take, their distance is
   at most `u_ij` or they break the requirement; either way `z ≤ u_ij`.
-- **Proof technique** — `RUP sequence`, ours, JP 3.9's shape: for each `a` in
-  the smaller endpoint domain, the lemma `¬[x_loop = a] ∨ [z ≤ u_ij]` by RUP
-  (every partner `b` dies by its pair clause once `z > u_ij`, or by the
-  requirement clause, and the partner's domain closes it); then the conclusion
-  by RUP from the lemmas and `x_loop`'s domain (`ThenRUP::Yes`).
+- **Proof technique** — `cases`, ours, JP 3.9's shape: one line concluding
+  `z ≤ u_ij`, split on `x_loop = a` for each in-range `a` in the smaller
+  endpoint domain. In the branch for `a`, every partner `b` dies by its pair
+  clause once `z > u_ij`, or by the requirement clause, and the partner's
+  domain closes it; the branch where `x_loop` takes none of them is closed by
+  its domain. Until the `cases` rule, each branch was a lemma
+  `¬[x_loop = a] ∨ [z ≤ u_ij]` by RUP, then the conclusion by RUP.
 - **Reason** — both endpoints' domains, `generic_reason({x_i, x_j})`, by runs.
   No `z` literal: negating the conclusion supplies it.
 - **Assertion** — `z ≤ u_ij ∨ ¬reason`. Measured at `Inferences`, the 3 × 3
@@ -692,8 +696,8 @@ Facts that hold for every rule:
 - **Hint** — none.
 - **Offline reconstructibility** — `offline`: the two positions, their
   domains and `u_ij` are in the clause, and either endpoint works as the loop.
-- **Proof size** — `|dom x_loop| + 1` lines, at most `n + 1`, each carrying the
-  two-domain reason.
+- **Proof size** — one `cases` line carrying the two-domain reason, with a
+  case atom per in-range value of `x_loop`, at most `n`.
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.`
 
@@ -706,8 +710,9 @@ Facts that hold for every rule:
 - **Algorithm** — as rule 5.
 - **Why it is true** — no choice of the two sites satisfies both the
   requirement and `z`'s lower bound.
-- **Proof technique** — `RUP sequence`, as rule 5, with lemmas `¬[x_loop = a]`
-  and a closing contradiction.
+- **Proof technique** — `cases`, as rule 5, concluding the contradiction:
+  each branch `x_loop = a` is refuted as the lemma `¬[x_loop = a]` was before
+  the `cases` rule.
 - **Reason** — both endpoints' domains, plus `z ≥ lb z` when some pair
   satisfies the requirement (so the `z` bound is what kills it).
 - **Assertion** — `¬reason`, an explicit `contradiction()`.
@@ -825,8 +830,8 @@ Facts that hold for every rule:
   edge and per unmatched site, a guarded at-most-one over the positions' `= site`
   literals, from pairwise clauses `¬l ∨ ¬l′ ∨ g` (each RUP: cross-site by the
   pair clause, same-site by the count row, same-position by the variable's own
-  at-most-one) folded by `recover_am1_from_pairs` with the guard at coefficient
-  `|L| − 1`, each pinned by an `ia`; then each non-constant position's
+  at-most-one) folded by `recover_am1_from_pairs` (one `cases` line over the literals) with
+  the guard at coefficient `|L| − 1`; then each non-constant position's
   at-least-one (per value over its definition range up to 100 values, else a
   cover of every site its install-time domain held, lost or not; see [Interval
   efficiency](#interval-efficiency)); one `pol` sums and divides by the
@@ -849,13 +854,14 @@ Facts that hold for every rule:
   is deterministic, and any matching with `|A| − |M| < p` will do), then writes
   the counting derivation. Nothing solver-side is needed.
 - **Proof size** — per edge `C(|L_ab|, 2)` guarded clauses with `|L_ab| ≤ 2p`,
-  per unmatched site `C(|P_c|, 2)`, so `O(|A| · p²)` RUP lines; a fold of `|L|
-  − 1` `pol`s and one `ia` per clique; an at-least-one per position on its
+  per unmatched site `C(|P_c|, 2)`, so `O(|A| · p²)` RUP lines; one `cases`
+  line per clique for the fold; an at-least-one per position on its
   first use only in the per-value form, which the tracker caches at
   `TopAndCore` (in the cover form, one per distinct cover, cached at `Top`);
   one summing `pol`; the closing RUP. The prototype's root inference, the first
-  use, is 85 lines: 62 guarded clauses, four at-least-ones, 14 fold `pol`s,
-  three `ia` pins, one sum and one closing RUP.
+  use, was 85 lines before the fold became one `cases` line: 62 guarded
+  clauses, four at-least-ones, 14 fold `pol`s, three `ia` pins, one sum and
+  one closing RUP. The fold now takes one line per clique.
 - **Gaps** — none known. Until #1362, VeriPB could reject the closing RUP
   when a position's at-least-one took the cover form (a definition range over
   100 values) and the position had lost a site of its install-time domain: the
@@ -869,12 +875,13 @@ Facts that hold for every rule:
   (`.pbp:42657`), and the same run on #1362's head verifies
   (`tmp/fd-wrapup/fc/fc3/mine/p120/RESULTS.txt`). The cover is now given
   exactly the sites the at-most-ones name, lost or not.
-- **Tightness** — shown once, not in the tree: #805 removed the `ia` pin and
-  found `DropAnAtMostOne`, `NaiveOneShot` and `SkipFinalDivision` each rejected
-  at this call site (recorded in `am1_from_pairs.hh`). `am1_from_pairs_test`
-  runs lanes on the helper itself in "min_distance's shape", with the guard
-  riding through: honest control lanes on synthetic cliques of 2 to 12 members,
-  and guarded mutation lanes on cliques of 2 to 9.
+- **Tightness** — `am1_from_pairs_test` runs lanes on the helper itself in
+  "min_distance's shape", with the guard riding through: honest lanes on
+  synthetic cliques of 2 to 12 and 20 members, and guarded mutation lanes (a
+  missing at-most-one, a claim one stronger), each rejected at the fold's
+  `cases` line. Before the fold was a `cases` line, #805 removed its `ia` pin
+  and found the induction's `DropAnAtMostOne`, `NaiveOneShot` and
+  `SkipFinalDivision` mutations each rejected at this call site.
 
 ### Rule: matching-contradiction
 
@@ -1162,8 +1169,9 @@ the same with proofs on or off.
    repeated-variable spec to `min_distance_test`.
 7. **Bring `min-distance-proofs.md` up to date:** its prototype certificate is
    "combined by 4 pol lines", and its cost `O(|M|)` pol lines, both from before
-   #805's shared fold (now 14 fold `pol`s, three `ia` pins and one sum on the
-   same instance, and a fold's worth of `pol`s per clique; corrected by
+   #805's shared fold (then 14 fold `pol`s, three `ia` pins and one sum on the
+   same instance, and a fold's worth of `pol`s per clique, until the fold
+   became one `cases` line; corrected by
    #1396); its at-least-one is now the tracker's cached one, a cover of the
    sites the at-most-ones name above 100 values of definition range (#939,
    #1362);

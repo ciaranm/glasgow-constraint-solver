@@ -220,7 +220,7 @@ final state. Every other state flag is false in every solution.
      different states leave from different states, or on different
      values, or are the same choice between two targets, which picks only
      one. Then `recover_am1_from_pairs` turns the pairs into the
-     cardinality constraint.
+     cardinality constraint, by cases on the members.
 5. **Pinning.** For each live state flag, a guard `e` with
    `e ⇒ (c[i][q] ⇒ state_i_is_q)`, each introduced on its own by
    `red … : e -> 0`. The other direction is not needed: once `c` picks a

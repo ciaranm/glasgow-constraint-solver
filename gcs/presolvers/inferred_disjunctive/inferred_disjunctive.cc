@@ -290,7 +290,7 @@ auto InferredDisjunctive::run(Problem & problem, Propagators & propagators, Stat
                 // a conflict witnessed by the donor those come from is assumed
                 // to be at the same position, so that no bridge is needed. The
                 // conflict scan would naturally record the later appearance, the
-                // at-most-one would land on its flags, the syntactic `ia` pin
+                // at-most-one would land on its flags, the clique inequality
                 // would sum the first one's, and VeriPB would refuse an
                 // otherwise honest proof. One appearance per (task, donor)
                 // restores the invariant; what it costs is a conflict this
@@ -625,8 +625,8 @@ auto InferredDisjunctive::run(Problem & problem, Propagators & propagators, Stat
 
                 // The bridges and the pairwise at-most-ones go one proof level
                 // deeper than the caller's and are forgotten on the way out.
-                // They exist only to reach the line recover_am1_from_pairs pins,
-                // and at Top there are order k squared of them per time point,
+                // They exist only to reach the line recover_am1_from_pairs
+                // derives, and at Top there are order k squared of them per time point,
                 // none of which is ever deleted -- 180k live constraints from
                 // one presolver on a realistic instance, taxing every later
                 // unhinted RUP (issue #666).
@@ -662,7 +662,6 @@ auto InferredDisjunctive::run(Problem & problem, Propagators & propagators, Stat
                 // row: weaken every other task out, saturate, divide by the
                 // margin. Then carry it onto the flags this constraint is
                 // expressed in.
-                vector<vector<ProofLine>> at_most_ones(here.size());
                 for (size_t b = 1; b < here.size(); ++b)
                     for (size_t a = 0; a < b; ++a) {
                         const auto & c = *conflicts[here[a]][here[b]];
@@ -719,12 +718,11 @@ auto InferredDisjunctive::run(Problem & problem, Propagators & propagators, Stat
                         // divisor is the larger demand instead and the bound
                         // comes back as zero: neither task may run, which is
                         // true (neither can) and is a strictly stronger line.
-                        // What carries that through is that the coefficients
-                        // are units either way, so the induction below still
-                        // advances --- with degree to spare rather than
-                        // exactly enough --- and the pin it ends on is an
-                        // implication check, which a stronger line passes.
-                        // `pair_both_over` in the test file is the fixture.
+                        // What carries that through is that the fold below is
+                        // by cases on the members, and a line saying neither
+                        // may run propagates at least as strongly as one
+                        // saying at most one may. `pair_both_over` in the test
+                        // file is the fixture.
                         PolBuilder pair_amo;
                         build_am1_from_row(pair_amo, *reduced, {c.demand_u, c.demand_v}, weaken_out, c.capacity, tracker);
 
@@ -746,10 +744,10 @@ auto InferredDisjunctive::run(Problem & problem, Propagators & propagators, Stat
                             pair_amo.add(*bridged_v);
                         if (bridged_u || bridged_v)
                             pair_amo.saturate();
-                        at_most_ones[b].push_back(pair_amo.emit(recipe_logger, ProofLevel::Temporary));
+                        pair_amo.emit(recipe_logger, ProofLevel::Temporary);
                     }
 
-                return recover_am1_from_pairs(recipe_logger, flags, at_most_ones, ProofLevel::Top, std::nullopt,
+                return recover_am1_from_pairs(recipe_logger, flags, ProofLevel::Top, std::nullopt,
                     claim_rhs_zero ? Am1FromPairsMutation{am1_from_pairs_mutation::ClaimOneMore{}}
                                    : Am1FromPairsMutation{am1_from_pairs_mutation::None{}});
             },

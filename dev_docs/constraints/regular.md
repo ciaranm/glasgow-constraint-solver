@@ -152,7 +152,7 @@ contiguous.
 | `Regular`, non-deterministic | `decompose`[^mznnfa] | ✓ `regular` (#1204) | ?[^gcspy] | ✓ `regular` (read back since #1335) | |
 | `Regular`, regex | ✓, as a deterministic `fzn_regular`[^mznrx] | n/a | ?[^gcspy] | written as the compiled automaton | gcs's own regex compiler is C++ only |
 | alphabet not starting at 1 | `decompose`[^mznset] | ✓ | ?[^gcspy] | ✓ | |
-| reified | `unsupported` (2.9.7); ✓ via `glasgow_regular` (2.10.1)[^mznreif] | n/a | ? | n/a | no reified class; 2.10.1 reached #1328 |
+| reified | ✓ via `glasgow_regular`, through our own `fzn_regular_reif`[^mznreif] | n/a | ? | n/a | no reified class; 2.10.1's own route reached #1328 |
 | `cost_regular` | `decompose` (standard library) | n/a | ? | n/a | no cost variant; #653 |
 
 [^mznreg]: `minizinc/mznlib/fzn_regular.mzn` hands `x`, `Q`, `S`, the
@@ -208,8 +208,17 @@ contiguous.
     `fzn_regular_set`, which gcs does not override; the standard library
     decomposes it. Agrees with Gecode (`set0.mzn`).
 
-[^mznreif]: MiniZinc 2.9.7's `fzn_regular_reif` aborts ("Reified regular
-    constraint is not supported") for every solver. 2.10.1's decomposes only
+[^mznreif]: Since #1006, `minizinc/mznlib/fzn_regular_reif.mzn` replaces
+    the standard library's, on every MiniZinc version. It builds an augmented
+    automaton like 2.10's (below), reading `x` and then a marker for `b`, with
+    one more symbol standing for any value outside `1..S`, so that such a value
+    makes `b` false rather than being forbidden. A variable whose domain lies
+    inside `1..S` is passed through; one that can leave it gets a stand-in
+    variable, equal to it inside `1..S`. The lanes `minizinc-regular-reif` and
+    `-regular-reif-enum` check it against `-G std`'s answers on 2.10 and 2.11.
+    What follows is the history. MiniZinc 2.9.7's `fzn_regular_reif` aborts
+    ("Reified regular constraint is not supported") for every solver. 2.10.1's
+    decomposes only
     when `fzn_regular_is_decomposed` is set, which gcs's `mznlib` does not
     set; otherwise it rewrites `b <-> regular(x, Q, S, d, q0, F)` into a plain
     `fzn_regular` over `Q + 2` states and `S + 2` symbols with one more
@@ -217,7 +226,12 @@ contiguous.
     (`reif.mzn` flattens to `glasgow_regular` with 4 states and `q0 = 1`).
     With `q0 = 1` Gecode and gcs agree (`reif.mzn`); with `q0 = 2`
     (`reif_q0.mzn`) both found 8 solutions, but different ones until #1361:
-    #1328's bug on a second route.
+    #1328's bug on a second route. That construction is wrong for every solver
+    with its own `fzn_regular` when `x` can leave `1..S`: the native regular has
+    no transition for such a value, so it is forbidden where the control should
+    be false. A reified `regular` over an enum whose transition table covers
+    only part of it meets this, and native Gecode and Chuffed then lose
+    solutions that `-G std` finds.
 
 [^gcspy]: `gcspy` binds nothing in this family, so CPMpy cannot post it
     natively. Whether CPMpy decomposes `Regular` before it reaches `gcspy` was
@@ -241,7 +255,7 @@ two more (an NFA whose start is reached only as a target, and a permuted
 is `std::variant<proof_strategy::Upfront, proof_strategy::PerCall,
 proof_strategy::Bacchus>`; the default is `Upfront`. It is proof-only: the
 three install the same algorithm (three copies of the propagator and its
-graph type, `regular.cc:94`/`:280`, `regular_legacy.cc:81`/`:285`,
+graph type, `regular.cc:94`/`:280`, `regular_legacy.cc:81`/`:342`,
 `regular_bacchus.cc:72`/`:173`) and draw the same inferences, and on every
 benchmark here their search statistics are identical.
 `Upfront` is the class's own path; for the other two, `prepare()` builds the
@@ -306,10 +320,12 @@ each position's tracked bounds, views and constants included
 
 ### Reification
 
-`None.` There is no reified class. MiniZinc 2.10.1 rewrites `regular_reif`
-into a plain `regular` over a larger automaton, which reaches
-`glasgow_regular` (and reached #1328 when `q0 ≠ 1`, until #1361); 2.9.7
-refuses it. A native reified
+`None.` There is no reified class. Our own `fzn_regular_reif.mzn` rewrites
+`regular_reif` into a plain `regular` over a larger automaton, which reaches
+`glasgow_regular`, on every MiniZinc version (the footnote to the frontend
+table has the construction). Before #1006, 2.9.7 refused it, and 2.10.1's own
+rewrite forbade values outside the alphabet and reached #1328 when `q0 ≠ 1`,
+until #1361. A native reified
 form would want its own
 encoding (the state flags half-reified on the condition) and is not obviously
 worth it: no Challenge model posts one.
@@ -403,7 +419,7 @@ Six chain cases, all `none`: `regular_sat` (a parity automaton),
 `regular_unsat` (an unreachable accepting state), `regular_ternary_sat` (a
 sum-mod-3 automaton over `0..2`), `regular_narrow_domain_sat` (since #1409,
 below), and since #1335 the two non-deterministic ones below
-(`verified_encodings/scp_cases/CMakeLists.txt:406-431`). They chain-verify
+(`verified_encodings/scp_cases/CMakeLists.txt:407-432`). They chain-verify
 because the state flags carry cake's names; they stay `none` because the
 transition literals are spelt over the lazy bit encoding where cake uses eager
 `=` literals (the case comment's #358). The first four are deterministic.
@@ -474,11 +490,11 @@ need the static dead lines (#1203's analysis, `canonical_run.hh`), and
 **`PerCall`, at the root:** the canonical run if ambiguous, else, if the
 automaton is non-deterministic, `emit_regular_static_dead_states` (static dead
 flags at `Top`, its per-value chains at `Temporary`), written as real steps at
-every level (`regular_legacy.cc:543-551`). It verifies at every level when
+every level (`regular_legacy.cc:598-606`). It verifies at every level when
 unit propagation can recover the sequence variables' bounds, and is rejected
 at `Inferences` and `Backtracking` otherwise (#1330).
 
-**`PerCall`, during search** (every call, `regular_legacy.cc:350-435`): with
+**`PerCall`, during search** (every call, `regular_legacy.cc:342-427`): with
 `short_reasons` on, a flag `f ⇔ R` defined by two `red` lines at
 `ProofLevel::Current`, deleted on backtrack with the lines that name it; then
 McIlree's per-edge lemmas, each stated under `f` at `Current`. Until #1465
@@ -521,7 +537,7 @@ included, need the variable's bound pins, so above `Links` they meet #1330
 like the rest of the scaffold. [`dev_docs/regular.md`](../regular.md) gives
 each line's RUP argument and why the order matters.
 
-**The canonical run** (`emit_regular_canonical_run`, `canonical_run.cc:176-370`;
+**The canonical run** (`emit_regular_canonical_run`, `canonical_run.cc:176-369`;
 derivation in [`regular.md`](../regular.md), "Ambiguous automata"), over the
 *live* `(layer, state)` pairs under the root domains:
 
@@ -585,10 +601,9 @@ for the live targets of `(q, v)`. From `canonical_run.cc`:
 
 - the per-layer at-most-one writes, for every pair of non-constant states at
   layer `i`, one pair line plus one exclusion line per edge choice into the
-  lower-numbered state of the pair (`:310-337`). That is `M_i(M_i − 1)/2` pair
+  lower-numbered state of the pair (`:310-336`). That is `M_i(M_i − 1)/2` pair
   lines and up to `(M_i − 1) · Σ_q e_q` exclusion lines, then from
-  `recover_am1_from_pairs` `M_i` lines for `M_i ≥ 3` (one for `M_i = 2`),
-  whose `pol` steps cite `O(M_i²)` lines in all;
+  `recover_am1_from_pairs` one `cases` line over the `M_i` flags;
 - the at-least-one takes `L_{i−1}` step lines of `L_i + 1` terms each, then
   the at-least-one itself (`:299-308`);
 - the lemmas that the state flags' run is co-reachable and the rows over `c`
@@ -644,7 +659,7 @@ passes, and on the regex form before the constraint exists. A domain
 | `Upfront` initialiser | — | — | scaffolding, canonical run | `Upfront`, proofs on | — | — |
 | `Regular` (`propagate_regular`, `regular.cc:280-351`) | `on_change`, every position | derived: **every sequence variable** | 1, 2 | `Upfront` (default) | never claims | never |
 | `PerCall` initialiser | — | — | canonical run, or static dead flags for an NFA | `PerCall`, proofs on | — | — |
-| `RegularLegacy` (`regular_legacy.cc:350-435`) | `on_change`, every position | derived: every sequence variable | 1, 2 | `PerCall` | never claims | never |
+| `RegularLegacy` (`regular_legacy.cc:342-427`) | `on_change`, every position | derived: every sequence variable | 1, 2 | `PerCall` | never claims | never |
 | `Bacchus` initialiser | — | — | Bacchus scaffold | `Bacchus`, proofs on | — | — |
 | `RegularBacchus` (`regular_bacchus.cc:173-212`) | `on_change`, every position | derived: every sequence variable | 2 only (rule 1 missing) | `Bacchus` | never claims | never |
 
@@ -682,7 +697,7 @@ every value of every root domain** (strictly, of each domain at the
 propagator's first call, which another propagator may already have narrowed),
 because the first call's backward pass and
 every call's pruning loop look values up with `operator[]` (`regular.cc:203`,
-`:347`; `regular_legacy.cc:177`, `:373`; `regular_bacchus.cc:117`, `:208`),
+`:347`; `regular_legacy.cc:177`, `:420`; `regular_bacchus.cc:117`, `:208`),
 and those entries are never removed (#1339). `Upfront` adds the
 `DeadCache`, a `vector<set<long>>`
 of states whose dead line this search path has written. `RegularLegacy` and
@@ -772,7 +787,7 @@ and the XCSP3 check has negative symbols. FlatZinc numbers symbols `1..S`, and
 
 **Long sequences exhaust the stack (#1351).** `decrement_outdeg` and
 `decrement_indeg` recurse once per layer (`regular.cc:234-278`,
-`regular_legacy.cc:223-283`, `regular_bacchus.cc:141-171`), so a cascade that
+`regular_legacy.cc:293-340`, `regular_bacchus.cc:141-171`), so a cascade that
 runs the length of the sequence needs `n` native stack frames, at one decision
 level. Over distinct `0..1` variables, a three-state automaton accepting
 exactly `0ⁿ` and `1ⁿ` (`0 →0→ 1`, `0 →1→ 2`, `1 →0→ 1`, `2 →1→ 2`, finals
@@ -862,8 +877,8 @@ the OPB, in the root's proof and in the regex front end.
    so every pruning copied it through `Reason`'s converting constructor: with
    proofs off a call that pruned `p` values cost `O(p · n)` in copies. Since
    #1445 `PerCall` builds the reason only when a logger or the tracker will
-   read it (`regular_legacy.cc:357`) and converts it to one `Reason` at the
-   first pruning (`:428-429`), and since #1446 the short-reason flag is defined
+   read it (`regular_legacy.cc:350`) and converts it to one `Reason` at the
+   first pruning (`:421-422`), and since #1446 the short-reason flag is defined
    only when a line or an inference first cites it. `Upfront` passes the declarative reason
    (`regular.cc:346`), so with proofs off it copies nothing; with proofs on,
    the inference tracker materialises that generic reason at every removal
@@ -978,7 +993,7 @@ row and the exactly-one.
 
 - **Infers** — a contradiction.
 - **Fires when** — `vars` is empty and state 0 is not final, on the first call
-  (`regular.cc:290-300`, `regular_legacy.cc:300-310`), under `Upfront` and
+  (`regular.cc:290-300`, `regular_legacy.cc:359-368`), under `Upfront` and
   `PerCall`; under `Bacchus`, since #1366, as an initial contradiction
   justified by RUP with `hints::RegularBacchus` (`regular_bacchus.cc:344-355`).
   Before #1366 `Bacchus` had no such rule and accepted the empty word
@@ -1049,10 +1064,10 @@ row and the exactly-one.
   **Under
   `Upfront` and `PerCall` it is not** (#1352): the main loop finds the edges
   of a removed `(q, v)` by scanning all of `q`'s live targets
-  (`regular.cc:321-323`, `regular_legacy.cc:346-348`), and when a node dies by
+  (`regular.cc:321-323`, `regular_legacy.cc:387-389`), and when a node dies by
   its out-degree, each in-edge `(l, v)` removed calls `still_supports`, which
   scans all of `l`'s remaining live targets for `v` (`regular.cc:145-151`,
-  `:253`; `regular_legacy.cc:215-221`, `:235`). For a deterministic automaton
+  `:253`; `regular_legacy.cc:285-291`, `:305`). For a deterministic automaton
   that scan always fails and so always runs to the end. So each removed edge
   costs up to its source's number of distinct live targets, at most
   `min(S, |Σ| · t)`: for a fixed automaton a constant factor, but a state
@@ -1087,24 +1102,26 @@ row and the exactly-one.
     two directions. The cascade order matters and is commented in the code:
     `decrement_outdeg` writes a node's line before recursing to its parents
     (`regular.cc:239-246`, `7abd37d5`).
-  - *`PerCall`:* `RUP sequence`, the thesis's procedures. For a state
-    unreachable at the first pass, per-predecessor lines
-    `x_i ≠ v ∨ ¬s[i][q] ∨ ¬s[i+1][q']` for each value, then
-    `¬s[i][q] ∨ ¬s[i+1][q']`, then `¬s[i+1][q']` (`regular_legacy.cc:143-161`);
+  - *`PerCall`:* `RUP sequence` with `cases`, the thesis's procedures. For a
+    state unreachable at the first pass, one `cases` line, `¬s[i+1][q']` by
+    cases on the previous layer's live states (`log_dead_state`,
+    `regular_legacy.cc:191-200`; before PR #421, `x_i ≠ v ∨ ¬s[i][q] ∨
+    ¬s[i+1][q']` for each value, then `¬s[i][q] ∨ ¬s[i+1][q']` per state,
+    then the unit);
     in the first call's backward pass, `x_i ≠ v ∨ ¬s[i][q]` per edge with no
-    live target and `¬s[i][q]` per state left unsupported (`:191-195`,
-    `:203-204`); per node killed by its out-degree, one `x_{i−1} ≠ v ∨
+    live target and `¬s[i][q]` per state left unsupported (`:264`, `:274`);
+    per node killed by its out-degree, one `x_{i−1} ≠ v ∨
     ¬s[i−1][l]` per incoming edge whose source keeps no other edge on that
-    value (JSP 5.3, "dec outdeg inner", `:235-240`), then `¬s[i][k]` ("dec
-    outdeg", `:245-246`); per node killed by its in-degree the three-step
-    pattern again (JSP 5.4, `regular_legacy.cc:250-270`). All under the
+    value (JSP 5.3, "dec outdeg inner", `:307-309`), then `¬s[i][k]` ("dec
+    outdeg", `:316`); per node killed by its in-degree the same one
+    `cases` line (JSP 5.4; before PR #421 the three-step pattern again). All under the
     short-reason flag `f`, at `Current`; then the closing RUP (JP 5.1). The
     edge removals the main loop makes for a value that has left a domain write
-    nothing, as the thesis says: they are not "explicit". In the in-degree pattern the
-    per-value lines name `x_i`, the variable *after* the dead node at layer
-    `i`, where the forward rows into it read `x_{i−1}`; they verify because
-    each pair line is RUP from the predecessor's own lines regardless, so the
-    per-value lines carry nothing. Argued, not measured.
+    nothing, as the thesis says: they are not "explicit". (In the old in-degree
+    pattern the per-value lines named `x_i`, the variable *after* the dead
+    node, where the forward rows into it read `x_{i−1}`; they verified because
+    each pair line was RUP from the predecessor's own lines regardless. That is
+    why a `cases` line over the predecessor states needs no value split.)
   - *`Bacchus`:* `not logged`, by design (`NoJustificationNeeded`): Bacchus
     (CP 2007) shows unit propagation on his encoding achieves GAC, so the
     next backtrack line's RUP re-derives every pruning. **Until #1366 this
@@ -1155,8 +1172,10 @@ row and the exactly-one.
 - **Proof size** — per pruned value one line of `O(n + holes)` literals. The
   lemmas: under `Upfront` at most one dead-state line per `(layer, state)` per
   search path (the cache), each `O(n + holes)` literals; under `PerCall`
-  `O(S · |D_i|)` lines per node found unreachable or killed by its
-  in-degree, and one per incoming edge of a node killed by its out-degree, each
+  one `cases` line per node found unreachable or killed by its in-degree
+  (`O(S · |D_i|)` lines before PR #421, which made `PerCall` proofs 3 to 6
+  times larger on nonogram), and one per incoming edge of a node killed by
+  its out-degree, each
   of one to three literals plus `f` (on `nono 25 1 50`: 26,379 lines with two
   terms, 118,223 with three and 194,542 with four, `f` included), and two
   `red` lines per call for `f`, at `Current` since #1465. Measured shares are under [Proof
@@ -1214,7 +1233,8 @@ row and the exactly-one.
   split-and-fail, split-and-meet, domain-dependent and length-dependent cases.
 - **`scp_chain_regular_*`**: three deterministic cases; see [Cake
   conformity](#cake-conformity).
-- **MiniZinc:** `regex.mzn` (a hand-built table, `q0 = 1`), `nurses.mzn`.
+- **MiniZinc:** `regular/regex.mzn` (a hand-built table, `q0 = 1`),
+  `models/nurses.mzn`.
   **XCSP3:** `regular.xml`, `regular_nfa.xml`.
 - **Audit lane:** the three rows above.
 

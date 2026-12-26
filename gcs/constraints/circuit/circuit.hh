@@ -107,7 +107,7 @@ namespace gcs
         auto with_prune_skip(std::optional<bool> enable = true) -> Circuit &;
         /// SCC-only: fix required (back-)edges. No-op under circuit::Prevent.
         auto with_fix_req(std::optional<bool> enable = true) -> Circuit &;
-        /// SCC-only: prove at-most-one position facts by contradiction. No-op under circuit::Prevent.
+        /// SCC-only: prove each position at-most-one as one `cases` line over its atoms, not from pairs. No-op under circuit::Prevent.
         auto with_prove_am1_by_contradiction(std::optional<bool> enable = true) -> Circuit &;
         /// SCC-only: reify a short "reason" flag rather than citing the full reason each time. No-op under circuit::Prevent.
         auto with_short_reasons(std::optional<bool> enable = true) -> Circuit &;

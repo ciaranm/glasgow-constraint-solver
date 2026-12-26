@@ -23,6 +23,8 @@
 #include <deque>
 #include <fstream>
 #include <optional>
+#include <set>
+#include <span>
 #include <sstream>
 #include <type_traits>
 
@@ -50,9 +52,12 @@ using std::ios;
 using std::ios_base;
 using std::make_unique;
 using std::map;
+using std::nullopt;
 using std::optional;
 using std::ostream;
 using std::pair;
+using std::set;
+using std::span;
 using std::string;
 using std::stringstream;
 using std::to_string;
@@ -1119,6 +1124,89 @@ auto ProofLogger::emit_rup_proof_line_under_reason(
     return emit_under_reason(RUPProofRule{}, ineq, level, reason);
 }
 
+auto ProofLogger::emit_cases_proof_line_under_reason(const ReasonLiterals & reason, const SumLessThanEqual<Weighted<PseudoBooleanTerm>> & ineq,
+    span<const ProofFlag> case_variables, ProofLevel level) -> ProofLine
+{
+    vector<ProofLiteralOrFlag> as_general{case_variables.begin(), case_variables.end()};
+    return emit_cases_proof_line_under_reason(reason, ineq, span<const ProofLiteralOrFlag>{as_general}, level);
+}
+
+auto ProofLogger::emit_cases_proof_line_under_reason(const ReasonLiterals & reason, const SumLessThanEqual<Weighted<PseudoBooleanTerm>> & ineq,
+    span<const ProofLiteralOrFlag> case_variables, ProofLevel level) -> ProofLine
+{
+    log_stacktrace();
+
+    // The reason is written much as emit_under_reason writes an unhinted
+    // RUP's: as its abbreviation flag, at the guard's own temporary level, if
+    // an earlier line has already defined it, and otherwise with the assumed
+    // (root-fixed) literals left out. Both are sound for the same reason as
+    // there: every branch of a `cases` step is checked by unit propagation (or
+    // by an implication that propagation would also find), which sees an
+    // abbreviation's definition and an assumed literal's unit for itself. A
+    // `cases` line does not define the abbreviation itself, though: it is
+    // usually the guard's only line, and then the definition costs more than
+    // it saves (ArrayMinMax's union rule on talent, 1% larger and 3% slower to
+    // check when it did).
+    const ReasonLiterals * use_reason = &reason;
+    bool abbreviated = false;
+    if (! _imp->abbreviated_reasons.empty() && ProofLevel::Temporary == level && 0 == _imp->keep_assumed_reason_literals) {
+        auto & innermost = _imp->abbreviated_reasons.back();
+        if (innermost.decided && innermost.level == temporary_proof_level() &&
+            (innermost.reason == &reason || std::ranges::equal(*innermost.reason, reason))) {
+            if (! innermost.as_flag.empty()) {
+                abbreviated = true;
+                use_reason = &innermost.as_flag;
+            }
+        }
+    }
+
+    optional<AssumedReasonLiteralFilter> filter;
+    if (! abbreviated && ! reason.empty() && ! _imp->assumption_frames.empty() && 0 == _imp->keep_assumed_reason_literals)
+        filter.emplace(*this, _imp->assumption_frames.back(), false);
+
+    LineBufferLease lease{_imp->line_buffers, _imp->line_buffer_depth};
+    auto & rule_line = lease.buffer();
+
+    rule_line += "cases ";
+
+    // EnsureNames::Yes: see emit() above.
+    if (! use_reason->empty())
+        emit_reified_inequality_to(names_and_ids_tracker(), ineq, *use_reason, rule_line, EnsureNames::Yes, filter ? &*filter : nullptr);
+    else
+        emit_inequality_to(names_and_ids_tracker(), ineq, rule_line, EnsureNames::Yes);
+
+    // The case list is bare variables, not literals: a split over ~x is the
+    // same split as over x, and VeriPB's grammar rejects the negation, so each
+    // entry is written as the variable it names. VeriPB also requires them to be
+    // distinct, and two entries can name one variable (x == v and x != v, or a
+    // flag and its negation), so repeats are dropped. A literal that folds to a
+    // constant names no variable and splits nothing, so it is dropped too.
+    auto & tracker = names_and_ids_tracker();
+    set<long long> seen;
+    rule_line += " :";
+    for (const auto & case_variable : case_variables) {
+        auto xlit = overloaded{//
+            [&](const ProofLiteral & lit) -> optional<XLiteral> {
+                return overloaded{//
+                    [&](const TrueLiteral &) -> optional<XLiteral> { return nullopt; },
+                    [&](const FalseLiteral &) -> optional<XLiteral> { return nullopt; },
+                    [&]<typename T_>(const VariableConditionFrom<T_> & cond) -> optional<XLiteral> { return tracker.xliteral_for_ensuring(cond); }}
+                    .visit(simplify_literal(tracker, lit));
+            },
+            [&](const ProofFlag & flag) -> optional<XLiteral> { return tracker.xliteral_for(flag); },
+            [&](const ProofBitVariable & bit) -> optional<XLiteral> {
+                return tracker.get_bit(bit).second;
+            }}.visit(case_variable);
+        if (! xlit || ! seen.insert(xlit->id).second)
+            continue;
+        rule_line += ' ';
+        rule_line += tracker.pb_file_string_for(XLiteral{.id = xlit->id, .negated = false});
+    }
+    rule_line += " ;";
+
+    return emit_proof_line(rule_line, level);
+}
+
 auto ProofLogger::emit_rup_proof_line_under_reason_then_deview(
     const ReasonLiterals & reason, const SumLessThanEqual<Weighted<PseudoBooleanTerm>> & ineq, ProofLevel level) -> ProofLine
 {
@@ -1221,16 +1309,21 @@ auto ProofLogger::start_proof(const ProofModel & model) -> void
 
 auto ProofLogger::record_proof_line(ProofLineNumber line, ProofLevel level) -> ProofLineNumber
 {
+    // A line derived inside a subproof is gone once its `qed;` is checked, so
+    // it is not ours to delete later. A level's lines are deleted by `del range`
+    // where they are contiguous, which skips ids that are already gone, so this
+    // was harmless while every subproof body was several lines long; a body of
+    // one line (a `cases` step, say) gets a `del id` of its own, which VeriPB
+    // rejects for an id it has already deleted.
+    if (_imp->subproof_depth > 0)
+        return line;
+
     switch (level) {
     case ProofLevel::Top: _imp->proof_lines_by_level.at(0).insert_at_end(line.number); break;
     case ProofLevel::TopAndCore:
         _imp->proof_lines_by_level.at(0).insert_at_end(line.number);
-        // Into VeriPB's core set as well: see ProofLevel::TopAndCore. Not from
-        // inside a subproof, where the constraint does not survive the `qed;`
-        // and `core id` would be addressing something the outer database has
-        // never seen.
-        if (0 == _imp->subproof_depth)
-            move_to_core(line);
+        // Into VeriPB's core set as well: see ProofLevel::TopAndCore.
+        move_to_core(line);
         break;
     case ProofLevel::Current: _imp->proof_lines_by_level.at(_imp->active_proof_level).insert_at_end(line.number); break;
     case ProofLevel::Temporary: _imp->proof_lines_by_level.at(_imp->active_proof_level + 1).insert_at_end(line.number); break;

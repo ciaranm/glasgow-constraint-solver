@@ -40,7 +40,7 @@ written.
 | [`arithmetic.md`](arithmetic.md) | `multiply/`, `divide_modulus/`, `plus_minus/`, `power/`, and the `plus.hh` / `minus.hh` / `divide.hh` / `modulus.hh` headers | One family over several directories; `arithmetic-proofs.md` stays, as its design note |
 | [`abs.md`](abs.md) | `abs/` | The candidate merge into `arithmetic`, settled: separate. The view-proof gap that first kept it apart has closed; it shares no code or encoding with the product family |
 | [`at_most_one.md`](at_most_one.md) | `at_most_one/` | `AtMostOne`, and `AtMostOneSmartTable`, whose engine is `smart_table`'s. Not merged with `counting`: the meaning of `Count` with a counter in `0..1`, but no shared code |
-| [`bin_packing.md`](bin_packing.md) | `bin_packing/` | One class, `BinPacking`, in its two forms (variable loads, constant capacities), with its three stages: Stage 2 bounds, Stage 3 under `consistency::GAC` with the `PerCall` and `Upfront` proof strategies, and the opt-in Stage 4 (`bin_packing::Shaw`). The `Upfront` Stage 3 is a `k = 1` copy of `Knapsack`'s upfront diagram, documented here as a copy and cited to `knapsack.md` for what is identical; `PerCall` shares nothing with `Knapsack`'s. Not merged with `knapsack`: items are bin indices, one diagram per bin, no shared code. `bin-packing.md` and `decision-diagram-proof-strategies.md` stay as long notes; filed #1345 (XCSP3 condition-form wrong answers), #1347 (front-end refusals: MiniZinc out-of-range item domains, `var opt` over 1-based bins, negative loads; XCSP3 aborts), #1346 (Stage 3's missing commitment), #1349 (the constant-capacity Stage 3 waste, no change to the fixpoint) and #1348 (no load coherence); commented on #1340 and #1210 |
+| [`bin_packing.md`](bin_packing.md) | `bin_packing/` | One class, `BinPacking`, in its two forms (variable loads, constant capacities), with its three stages: Stage 2 bounds, Stage 3 under `consistency::GAC` with the `PerCall` and `Upfront` proof strategies, and the opt-in Stage 4 (`bin_packing::Shaw`). The `Upfront` Stage 3 is a `k = 1` copy of `Knapsack`'s upfront diagram, documented here as a copy and cited to `knapsack.md` for what is identical; `PerCall` shares nothing with `Knapsack`'s. Not merged with `knapsack`: items are bin indices, one diagram per bin, no shared code. `bin-packing.md` and `decision-diagram-proof-strategies.md` stay as long notes; filed #1345 (XCSP3 condition-form wrong answers), #1347 (front-end refusals: MiniZinc out-of-range item domains, `var opt` over 1-based bins, negative loads, fixed by #1006; XCSP3 aborts), #1346 (Stage 3's missing commitment), #1349 (the constant-capacity Stage 3 waste, no change to the fixpoint) and #1348 (no load coherence); commented on #1340 and #1210 |
 | [`circuit.md`](circuit.md) | `circuit/` | `Circuit` and `SubCircuit`, one document: they share the directory, the hint header and `all_different`'s value consistent pass and clique, and no propagator or position encoding. `subcircuit-proof-logging.md` stays as the long note. No shared code or encoding with `path`, `tree`, `dag`, `reachable` or `subgraph`, whose reachability proofs use `connectivity-proofs.md`'s unfolding instead of a labelling |
 | [`counting.md`](counting.md) | `count/`, `among/`, `global_cardinality/`, `n_value/` | The candidate merge, settled: four classes (`Count`, `Among`, `NValue`, `GlobalCardinality` at `BC` and `GAC`), no shared propagation code and four encodings, so one document and no code merge |
 | [`comparison.md`](comparison.md) | `comparison/` | Twelve classes over `ReifiedCompareLessThanOrMaybeEqual`; **not** merged with `equals` — same reified-dispatcher pattern, no shared code, separate encodings |
@@ -54,7 +54,7 @@ written.
 | [`in.md`](in.md) | `in/` | One class over constants and variable candidates; also the machinery behind every `create_integer_variable(vector)`. `range_literals_spec.md` stays the range-literal reference |
 | [`increasing.md`](increasing.md) | `increasing/` | `Increasing`, `StrictlyIncreasing`, `Decreasing` and `StrictlyDecreasing` over one `IncreasingChain`. Not merged with `comparison`: the same row and theorem, no shared code |
 | [`inverse.md`](inverse.md) | `inverse/` | One class; its propagator runs `all_different`'s generalised arc consistent algorithm on one array, and is documented there as well |
-| [`knapsack.md`](knapsack.md) | `knapsack/` | One class, `Knapsack`, with two proof strategies over one OPB: `PerCall` (default; Demirović et al.'s per-call diagram) and `Upfront` (`knapsack_upfront.{hh,cc}`, the static diagram at `Top`). Shares no code: `BinPacking`'s upfront diagram is a `k = 1` copy, and `subset_sum_strengthening` is not this family's (its callers are `cumulative` and the `cumulative_strengthening` presolver). `knapsack.md` and `decision-diagram-proof-strategies.md` stay as long notes; filed #1337 (negative values from the front ends), #1340 (the quadratic interior pass), #1334 (unchecked row lengths; fixed by #1447) and #1341 (the `multi-knapsack` root); commented on #1229 (at `AssertionLevel::Off`, reachable from MiniZinc) and #1070 |
+| [`knapsack.md`](knapsack.md) | `knapsack/` | One class, `Knapsack`, with two proof strategies over one OPB: `PerCall` (default; Demirović et al.'s per-call diagram) and `Upfront` (`knapsack_upfront.{hh,cc}`, the static diagram at `Top`). Shares no code: `BinPacking`'s upfront diagram is a `k = 1` copy, and `subset_sum_strengthening` is not this family's (its callers are `cumulative` and the `cumulative_strengthening` presolver). `knapsack.md` and `decision-diagram-proof-strategies.md` stay as long notes; filed #1337 (negative values from the front ends; MiniZinc's fixed by #1006), #1340 (the quadratic interior pass), #1334 (unchecked row lengths; fixed by #1447) and #1341 (the `multi-knapsack` root); commented on #1229 (at `AssertionLevel::Off`, reachable from MiniZinc) and #1070 |
 | [`lex.md`](lex.md) | `lex/`, `lex_smart_table.hh` | The twelve named `Lex*` forms over `LexCompareGreaterThanOrMaybeEqual`, and `LexSmartTable`, whose engine is `smart_table`'s |
 | [`linear.md`](linear.md) | `linear/` | Note `linear-slack-waking.md` is folded into its Developer commentary (#1043); `subset-sum-strengthening.md` is not this family's (an `innards/proofs` helper for `cumulative` and the `cumulative_strengthening` presolver; `knapsack` does not use it) |
 | [`logical.md`](logical.md) | `logical/` | `And`, `Or`, `AndIf`, `OrIf` over one template and two propagators, the scan and, for a long clause, the watched clause |
@@ -589,7 +589,8 @@ variant](TEMPLATE.md#the-presolver-variant).
   piece saves 23.5% and leaves them 95%; #1312); and the directed forcing searches once per candidate per
   node and per edge on every call, 3.3 ms a call at 400 nodes against 0.16 ms
   undirected (#1316). An empty node set is a solver error rather than unsatisfiable
-  through MiniZinc's int spelling (#1305, shared with `tree` and `path`). The design note's "not implemented" section
+  through the C++ API and `.scp`, and was through MiniZinc's int spelling until #1006
+  (#1305, shared with `tree` and `path`). The design note's "not implemented" section
   is stale.
 - [`dag.md`](dag.md) — `Dag`, MiniZinc's `dag`: the selected part of a fixed
   digraph has no directed cycle and every selected edge has both endpoints
@@ -643,8 +644,8 @@ variant](TEMPLATE.md#the-presolver-variant).
   leave the root fixpoint standing with no solution. 1,930 random instances (and
   a fact-check re-run that also catches solver errors) agree across both
   MiniZinc versions, both index conventions, the `.scp` reader and Gecode; the
-  empty graph is a solver error through MiniZinc where the standard library says
-  unsatisfiable (#1305).
+  empty graph was a solver error through MiniZinc where the standard library says
+  unsatisfiable, until #1006, and still is through the C++ API and `.scp` (#1305).
 - [`path.md`](path.md) — `Path` and `DPath`, MiniZinc's `path` and `dpath`: a
   decomposition with rows of its own. It posts a `Reachable` / `DReachable`
   child from the start and a `LinearEquality` child for `Σ es = Σ ns − 1`,
@@ -657,8 +658,9 @@ variant](TEMPLATE.md#the-presolver-variant).
   full enumerations at one seed (and again at a second in an independent
   re-run), 1,200 random proofs that all verify, and every MiniZinc route on
   both versions and the `.scp` route against Gecode. The one exception is an
-  empty node set, which errors from MiniZinc's `int` spelling instead of
-  reporting unsatisfiable (#1305), as the rooted `reachable` and `tree` do. It
+  empty node set, which errored from MiniZinc's `int` spelling instead of
+  reporting unsatisfiable until #1006, and still errors from the C++ API and
+  `.scp` (#1305), as the rooted `reachable` and `tree` do. It
   is far from GAC, chiefly because nothing states the **degree lower bound**:
   posting it as redundant rows cuts a 5 × 5 grid path enumeration from 887,711
   nodes to 26,481 (#1313). Its own rows are at most `5n` against the
@@ -771,8 +773,8 @@ variant](TEMPLATE.md#the-presolver-variant).
   Challenge `multi-knapsack` models spend 43 to 125 s and up to 25 GB in the
   root with proofs off and wrote over 40 GB of proof with them on (#1341); the
   interior-value pass is quadratic in a wide item (#1340); a negative item
-  value or total errors from MiniZinc (whose own definition constrains them
-  non-negative), and a negative item value aborts XCSP3, where a negative
+  value or total errored from MiniZinc (whose own definition constrains them
+  non-negative) until #1006 declared them from 0, and a negative item value aborts XCSP3, where a negative
   weight or profit is `s UNSUPPORTED` since #1447 (#1337); until #1334 (fixed by #1447) `PerCall` silently dropped excess
   coefficients; and #1229's
   constant-total crash with proofs at `AssertionLevel::Off`, reachable from
@@ -801,9 +803,10 @@ variant](TEMPLATE.md#the-presolver-variant).
   wrong-answer route, in a front end: XCSP3's single-`<condition>` form
   constrained bins no item can take, so it proved satisfiable instances
   `UNSATISFIABLE` and lost solutions (7 of 400 against ACE and a brute
-  force; #1345, fixed by #1360). MiniZinc errors on item domains reaching outside the bins,
+  force; #1345, fixed by #1360). MiniZinc errored on item domains reaching outside the bins,
   on `var opt` models over 1-based bins and on negative load lower bounds,
-  all of which its own definition constrains away, and XCSP3 aborts on
+  all of which its own definition constrains away, until #1006 declared each
+  item over the bins and each load from 0; XCSP3 aborts on
   negative sizes, limits and loads, variable loads included (#1347, the
   shape of #1337). On strength, Stage 3 is not the per-bin GAC its header
   claims: it never commits an item to a bin its load forces it into (#1346);

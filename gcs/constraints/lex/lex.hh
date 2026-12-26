@@ -57,9 +57,11 @@ namespace gcs
      * additionally allowed for non-strict. For Iff, two encodings are
      * installed (one for the constraint, one for its negation) with
      * separate flag sets, half-reified on the cond and its negation
-     * respectively. Inferences emit RUP scaffolding lines via
-     * JustifyExplicitly{…, ThenRUP::Yes} so VeriPB's PB unit propagation can
-     * verify each step in isolation.
+     * respectively. The enforcing inferences split on those flags with
+     * VeriPB `cases` lines (JustifyUsingCases, or `cases` lines inside
+     * JustifyExplicitly{…, ThenRUP::Yes}), so the checker settles each flag
+     * that unit propagation can follow but not choose. Inferring the
+     * reification literal emits RUP scaffolding lemmas instead.
      *
      * \ingroup Constraints
      * \ingroup Innards

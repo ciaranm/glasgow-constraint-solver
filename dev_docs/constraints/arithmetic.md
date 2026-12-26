@@ -151,7 +151,7 @@ Degenerate shapes, per class:
   consistency was asked for (`power.hh:22`). It has no size budget (#845).
 - **A constant zero divisor.** `Divide` and `Modulus` write a trivially false
   row and an initial contradiction, with a stats note
-  (the row at `divide_modulus.cc:1086-1089`, the initialiser at `:1193-1201`, #722). A view whose underlying variable is
+  (the row at `divide_modulus.cc:1307-1310`, the initialiser at `:1423-1432`, #722). A view whose underlying variable is
   fixed where the view maps to 0 takes the normal path, where the zero is pruned.
 - **Aliasing.** `Plus{x, x, r}`, `Multiply{x, x, z}` (a square),
   `Multiply{x, y, x}`, `Power{x, 2, x}`, `Divide{x, x, q}` and their relatives
@@ -182,7 +182,7 @@ Degenerate shapes, per class:
     models posts `int_plus`. Nothing posts `Minus`.
 [^xplus]: The XCSP3 intension walker posts `add` and `sub` as
     `LinearEquality`s into auxiliary results
-    (`xcsp_glasgow_constraint_solver.cc:1386-1409`); it never posts either
+    (`xcsp_glasgow_constraint_solver.cc:1476-1499`); it never posts either
     class.
 [^cplus]: CPMpy's upstream GCS interface, as copied on 2026-09-23. Every
     comparison whose left-hand side is a `sum` is caught first and posted as a
@@ -197,7 +197,7 @@ Degenerate shapes, per class:
 [^xdiv]: The intension walker gives `div` and `mod` an auxiliary result over
     `[−M, M]`, with `M` the largest magnitude of the dividend's bounds for
     `div` and of the divisor's for `mod`
-    (`xcsp_glasgow_constraint_solver.cc:1526-1541`). So an XCSP3 `div`'s
+    (`xcsp_glasgow_constraint_solver.cc:1616-1632`). So an XCSP3 `div`'s
     quotient always spans zero, and a `div` whose dividend's domain contains 0
     is the shape of #1065. Since #1081 a dividend in `[0, n]` (or `[−n, 0]`)
     pins the quotient's sign once the divisor's is decided; one that spans
@@ -232,8 +232,8 @@ What each tag installs:
   at most 100, which counts the enumeration tree's leaves; with its interior
   nodes the derivation can write up to about twice as many lines. It is
   overridable once per process by `GCS_TABULATION_THRESHOLD`
-  (`tabulation.cc:234-242`), and the largest-domained variable that the others
-  determine is left out of the product (`tabulation.cc:244-267`). In practice:
+  (`tabulation.cc:281-288`), and the largest-domained variable that the others
+  determine is left out of the product (`tabulation.cc:290-313`). In practice:
   - `Plus` / `Minus`: only when two positions alias, and every aliased shape
     has a determined variable to leave out. The budget is `|D(x)|` for
     `x + y = x`, `min(|D(x)|, |D(r)|)` for `x + x = r`, and 1 for `x + x = x`.
@@ -258,12 +258,12 @@ What each tag installs:
   observed; #724 asks for the decision to be reported.
 - **`Dynamic`** re-decides at every step of every call: an exact step
   combines `|intervals(o1)|·|intervals(o2)|` pairs, and past 1024 it prunes
-  against the other operand's hull instead (`gac.cc:365-380`). 1024 is
+  against the other operand's hull instead (`gac.cc:366-381`). 1024 is
   `default_interval_pairs_threshold()`, overridable by
-  `GCS_INTERVAL_PAIRS_THRESHOLD` (`gac.cc:404-412`); the header's rationale is
+  `GCS_INTERVAL_PAIRS_THRESHOLD` (`gac.cc:405-410`); the header's rationale is
   that no #192 model where GAC paid ever exceeded 289.
 - **No option changes the OPB.** The tabulation is derived inside the proof
-  (`tabulation.hh:119-128`); the encoding is the same under every tag.
+  (`tabulation.hh:120-134`); the encoding is the same under every tag.
 - **Testing-only:** `Plus::with_proof_mutation()` corrupts the interval
   propagator's derivation, for the mutation lanes. "Never use this outside a
   test" (`plus.hh:77`).
@@ -310,8 +310,9 @@ id and told apart by `LinkNaming`.
 
 - **`innards/product_encoding`, `product_justify` and `product_bounds`**,
   between `Multiply`, `Power` and `Divide` / `Modulus`. A change to
-  `product_justify` is a change to all four. `Divide` / `Modulus` call the
-  sign-case resolution without subproof hints.
+  `product_justify` is a change to all four. `Multiply` and `Power` resolve
+  sign cases by a hinted subproof (`conclude_by_hinted_sign_cases`), and
+  `Divide` / `Modulus` by one `cases` line (`conclude_by_sign_cases`).
 - **`innards/tabulation`**, between all six and `LinearEquality`: the `Auto`
   budget, the in-proof table derivation, and the extensional propagator from
   `extensional_utils`, which is the table family's.
@@ -346,7 +347,7 @@ argument's `BinEnc`, with constants folded into the degree:
 ```
 
 **`Multiply`**, `x · y = z`, cake_pb_cp's signed encoding
-(`product_encoding.cc`, `signed_multiply.cc:42-57`), in emission order:
+(`product_encoding.cc`, `signed_multiply.cc:39-56`), in emission order:
 
 - **A magnitude channel per operand slot**: a proof-only bit vector
   `BinEnc(|x|)` over `[0, max(|lb x|, |ub x|)]` of the initial bounds, with no
@@ -390,7 +391,7 @@ Since #1216 that `Table` is over the variables beneath any views, with each
 tuple value translated back through its view, so that every tuple value lies
 in the input range (`power_table.cc:24-46` and `:69-72` at `0a5b4ec6`).
 
-**`Divide` and `Modulus`**, cake's encoding (`divide_modulus.cc:1083-1182`).
+**`Divide` and `Modulus`**, cake's encoding (`divide_modulus.cc:1304-1412`).
 Both reuse the channel and grid emitters, but not the result channel or
 Multiply's sign clauses. With `A = BinEnc(|q|)` over `n_a` bits, `B =
 BinEnc(|y|)` over `n_b` bits and `S` the grid sum:
@@ -463,10 +464,11 @@ are always the verbose ones and the two cannot drift apart that way.
   `multiply_square_sat` byte-match and run `strict`, and the other five differ
   only by the second class, on `[v ≥ 0]` terms and on order literals at a
   bound, which their comment now says. For `Divide` and `Modulus`, #1066's
-  tidying re-ran all 23 cases in `strict` and `aux` (2026-11-25, same cake):
-  every one chain-verifies, and every difference is one of the two classes
-  (each case has the four `eq0` definition rows of the first), so they stay
-  `none` and their comment now says why.
+  tidying re-ran all 23 cases in `strict`, and two of them in `aux`
+  (2026-11-25, same cake): every one chain-verifies, and every difference is
+  one of the two classes (each case has the four `eq0` definition rows of the
+  first, which `aux` does not excuse either), so they stay `none` and their
+  comment now says why.
 - **The chain never isolates `Multiply`'s bounds proofs.** All seven
   `multiply` cases are tiny, so under the default `Auto` they tabulate, and
   the bounds propagator runs beside a GAC table. Whether any bounds inference
@@ -530,7 +532,7 @@ are always the verbose ones and the two cannot drift apart that way.
 - **Tabulation, at the root**: per accepted tuple two `red` lines introducing
   a selector literal, and per node of the enumeration tree one backtrack RUP,
   at `ProofLevel::Current`. **Skipped entirely at the assertion levels**
-  (`tabulation.cc:102, 163, 172`), so a hints-only proof has no selectors.
+  (`tabulation.cc:126, 195, 219`), so a hints-only proof has no selectors.
 - **Everything else is `Temporary`**, deleted by range when the justification
   ends.
 - **Naming, for an external tool**: every row above is found from the
@@ -595,7 +597,7 @@ until a pass infers nothing:
   one pass per value** (#1068).
 - The interval propagator's single exact pass is already the fixpoint over
   distinct variables, because a survivor of each step keeps its support
-  through the later steps (`gac.cc:53-62`). It repeats only when positions
+  through the later steps (`gac.cc:54-63`). It repeats only when positions
   alias or a step fell back to a hull. Under aliasing that is also one pass
   per value on `Plus{x, y, x}` (#1068).
 - `Multiply`, `Power` and `Divide` / `Modulus` loop until
@@ -850,7 +852,7 @@ under an explicit `Tabulated`.
      `LargeDomainIterationCounter`. The repeat loop under aliasing is not, and
      it too can take one pass per value (#1068).
    - **The tabulation initialiser** walks values (`each_value_mutable`,
-     `tabulation.cc:142`) by design, bounded by 100 leaves under
+     `tabulation.cc:167`) by design, bounded by 100 leaves under
      `Auto` and unbounded under `Tabulated` (#880). The extensional
      propagator's support scan is per value; it is the table family's.
    - **`PowerTable`** walks `D(base) × D(exponent)` with no budget (#845).
@@ -864,7 +866,7 @@ under an explicit `Tabulated`.
    - **`Plus` / `Minus` interval**: one literal per interval of two domains,
      per run, guarded by `want_reasons()`. But the lists are **rebuilt for
      every removed run of a step**, although they are the same for all of that
-     step's runs, and they include holes that no lemma uses (`gac.cc:340-347`).
+     step's runs, and they include holes that no lemma uses (`gac.cc:341-348`).
      So the finding work is `O(runs × (k_Y + k_Z))` per step.
 3. **Proof.** No per-value line on any bounds or interval path:
    - `Plus` / `Minus`: at most `2·(interior intervals) + 2` lemmas per removed
@@ -946,18 +948,25 @@ Facts that hold across the family:
   bounds, and **every 7.2 chain contains `proof by contradiction` subproofs**,
   one per row. So any rule below that cites such a chain uses both, even
   when its entry names only the `pol` that consumes the chain.
-  Sign cases are resolved by `conclude_by_sign_cases`, which is ours: one
-  proof by contradiction whose subproof adds each live sign pattern's premise
-  to the negated goal and cuts one sign dimension at a time. `[v ≥ 0]` and
-  `[v < 0]` are complementary atoms, so no separate zero cases are needed.
+  Sign cases are resolved by two functions of ours. For `Multiply` and
+  `Power`, `conclude_by_hinted_sign_cases` is one proof by contradiction whose
+  subproof adds each live sign pattern's premise to the negated goal and cuts
+  one sign dimension at a time, with every RUP hinted. For `Divide` and
+  `Modulus`, `conclude_by_sign_cases` is one `cases` line over the sign atoms,
+  each live pattern closing from its premise, through a lemma by
+  contradiction where the premise does not cancel against the conclusion.
+  `[v ≥ 0]` and `[v < 0]` are complementary atoms, so no separate zero cases
+  are needed. `Multiply` keeps the subproof for checking speed: VeriPB cannot
+  be given hints for a `cases` line's propagation, and on `n_fractions` a
+  `cases` line there made checking seven times slower.
 - **Two derivation shapes close an inference.** `Multiply` and `Power` pass
   `ThenRUP::No` and emit their own closing **hinted** RUP, citing the sign-case
   resolution's line and the concluded literal's definitions; the larger kit of
   channel rows, sign clauses, grid `[r]` halves and atom definitions is on the
   per-case JSP 7.4 RUPs.
   `Divide` and `Modulus` pass `ThenRUP::Yes`, so the inferred literal follows
-  by a hint-free RUP; their subproofs are hint-free too, because their premises
-  drag view bits into the cut.
+  by a hint-free RUP; their lemmas' subproofs are hint-free too, because their
+  premises drag view bits in.
 - **Vocabulary.** The product group uses two techniques this document adds to
   [Appendix A](TEMPLATE.md#appendix-a-proof-technique-vocabulary): `ia`
   (VeriPB's implied-constraint step), and `proof by contradiction` (a `pbc`
@@ -1038,7 +1047,7 @@ Facts that hold across the family:
 - **Proof technique** — `pol` then `RUP`, ours (no published procedure;
   `large-domains.md` states it). The lemmas are `pol`s, each saturated into a
   clause, at `Temporary`, each "one of the bounds propagator's six rules,
-  stated at an interval's endpoints" (`gac.cc:214-232`); one RUP then closes
+  stated at an interval's endpoints" (`gac.cc:215-233`); one RUP then closes
   the conclusion. Not a `RUP sequence`: the lemmas are cutting-planes lines,
   not RUP steps. For a removed run of `X`, each interval of `Y` defines a window
   of `Z`, the third variable. Then there is an optional prefix lemma, in which
@@ -1047,7 +1056,7 @@ Facts that hold across the family:
   window, and `Z` pushes `Y` past the interval. An optional suffix lemma
   pushes `Z` past its far bound. `X` itself is never pushed; its run is the
   conclusion. The closing RUP walks `Y` upwards through the reason's hole
-  literals. `Y` is the operand with fewer intervals (`gac.cc:238-316`). The emitter
+  literals. `Y` is the operand with fewer intervals (`gac.cc:239-317`). The emitter
   checks that every lemma's conditions contradict its half and throws
   otherwise.
 - **Reason** — `Y`'s and `Z`'s domains, stated exactly as the lists the
@@ -1143,7 +1152,7 @@ Facts that hold across the family:
   minimum at the endpoint of least magnitude.
 - **Proof technique** — `ia`, `pol`, `hinted RUP` and `proof by contradiction`,
   by thesis Justification Procedure 7.6, cake flavour
-  (`signed_multiply.cc:123-187`):
+  (`signed_multiply.cc:122-184`):
   1. four operand-bound lines, each an `ia` citing the bound atom's
      definition, or a RUP for a constant or a primitive atom;
   2. per live sign pattern (at most four; a square's mixed patterns are dead):
@@ -1151,8 +1160,8 @@ Facts that hold across the family:
      directions being inferred**, the grid-sum bound (JSP 7.1 or 7.2), then
      channel the grid sum to `z` (JSP 7.4, a `pol` against `mag_Z` and a
      hinted RUP of the bound);
-  3. per direction, `conclude_by_sign_cases` with subproof hints, and a
-     closing hinted RUP citing its line and the literal's definitions.
+  3. per direction, `conclude_by_hinted_sign_cases`, and a closing hinted
+     RUP citing its line and the literal's definitions.
 
   Preconditions: the premises' sum terms cancel exactly against the negated
   goal, which is why the subproof's RUPs can be hinted. Order-bridge `pol`
@@ -1208,8 +1217,8 @@ Facts that hold across the family:
   - clash, by `pol` and `saturate`, with whichever of `z`'s bounds is
     violated. The code throws `UnexpectedException` if neither is.
 
-  Then `conclude_by_sign_cases`, using the clash clauses directly, and the
-  closing hinted RUP.
+  Then `conclude_by_hinted_sign_cases`, using the clash clauses directly, and
+  the closing hinted RUP.
 - **Reason** — `{z ≥ z_lo, z ≤ z_hi, cof ≥ cof_lo, cof ≤ cof_hi}` and the
   target's current bound on the far side. Not minimal: only one of `z`'s
   bounds does the clash.
@@ -1512,13 +1521,15 @@ Facts that hold across the family:
 - **Algorithm** — constant-time arithmetic on bounds.
 - **Why it is true** — both sides are valid bounds on `S`, so an empty
   intersection is a contradiction.
-- **Proof technique** — `pol` then `RUP`, over chains that themselves contain
+- **Proof technique** — `pol`, `cases` for an undecided sign, then `RUP`, over
+  chains that themselves contain
   `ia` lines and, for JSP 7.2, `proof by contradiction` subproofs (see the
   preamble). The two chain lines are added by `pol`, because "RUP cannot
   combine two opposing linear bounds on the grid sum". A magnitude side is a
   JSP 7.1 or 7.2 chain; a dividend side is one `pol` over
   a remainder or identity row plus cached operand bounds; an undecided sign
-  is a `proof by contradiction` over `[x ≥ 0]` / `[x < 0]`.
+  is one `cases` line over `[x ≥ 0]` / `[x < 0]` (`conclude_by_sign_cases`),
+  after a lemma by `proof by contradiction` for each live sign.
 - **Reason** — the literals of whichever side set each bound. It may repeat a
   literal when both sides are the hull.
 - **Assertion** — `reason ⇒ ⊥`.
@@ -1678,13 +1689,13 @@ Facts that hold across the family:
 - **Strength** — `partial`: the filter is sound but not exact.
 - **Algorithm** — constant time.
 - **Why it is true** — `t ≥ hi + 1` would give `S ≥ (hi + 1)·o_lo > w_hi`.
-- **Proof technique** — `ia`, `pol`, `proof by contradiction` and `RUP`:
+- **Proof technique** — `ia`, `pol`, `cases` and `RUP`:
   assume the excluded range with one `ia`, take the grid lower bound (JSP 7.1)
   against the cofactor's lower bound, add the chain for `w_hi` by `pol` with
   `saturate`, and conclude by `conclude_by_sign_cases`. With no sign
-  dimensions it still emits its `pbc` and subproof, using the clash directly.
-  When the cofactor's lower bound is 0, a RUP line `[o ≠ 0] ⇒ o ≥ 1`, the
-  chain for `w_lo`, and a zero-refutation unit instead.
+  dimensions that is a `cases` line with an empty case list, which the clash
+  closes. When the cofactor's lower bound is 0, a RUP line `[o ≠ 0] ⇒ o ≥ 1`,
+  the chain for `w_lo`, and `[o ≠ 0]` as the one case variable instead.
 - **Reason** — the literals of the side that set `w_hi`, and `o ≥ o_lo`. With a
   zero cofactor endpoint, `o ≥ o_lo` is dropped and the literals of the side
   that set `w_lo` are added (`divide_modulus.cc:766-768`).
@@ -1707,9 +1718,9 @@ Facts that hold across the family:
 - **Strength** — `partial`.
 - **Algorithm** — constant time.
 - **Why it is true** — `t ≤ lo − 1` would give `S ≤ (lo − 1)·o_hi < w_lo`.
-- **Proof technique** — as magnitude-filter-upper (`ia`, `pol`, `proof by
-  contradiction` and `RUP`), with JSP 7.2, whose rows add their own
-  subproofs, and the chain for `w_lo`.
+- **Proof technique** — as magnitude-filter-upper (`ia`, `pol`, `cases` and
+  `RUP`), with JSP 7.2, whose rows add `proof by contradiction` subproofs of
+  their own, and the chain for `w_lo`.
 - **Reason** — the literals of the side that set `w_lo`, and `o ≤ o_hi`.
 - **Assertion** — `reason ⇒ [t ≥ lo]`.
 - **Hint** — `hints::Divide` / `hints::Modulus`: `originator` (`ConstraintID`).
@@ -1753,15 +1764,16 @@ Facts that hold across the family:
 - **Strength** — `partial`.
 - **Algorithm** — constant time.
 - **Why it is true** — `|y| ≥ k` excludes `(−k, k)`.
-- **Proof technique** — `ia`, `pol`, `proof by contradiction` and `RUP`: cached
+- **Proof technique** — `ia`, `pol`, `cases` and `RUP`: cached
   operand-bound lines (`ia`), two `pol`s against `Yge0_ge` and `Ylt0_le`, one
-  a clash with `saturate`, then `conclude_by_sign_cases` over `[y ≥ 0]` /
-  `[y < 0]`, then the closing RUP.
+  a clash with `saturate`, then one `cases` line over `[y ≥ 0]` / `[y < 0]`
+  (`conclude_by_sign_cases`), then the closing RUP.
 - **Reason** — `{|y| ≥ b_lo, y ≤ y_hi}` (or `y ≥ y_lo`).
 - **Assertion** — `reason ⇒ [y ≤ −b_lo]` / `reason ⇒ [y ≥ b_lo]`.
 - **Hint** — `hints::Divide` / `hints::Modulus`: `originator` (`ConstraintID`).
 - **Offline reconstructibility** — `hinted`.
-- **Proof size** — about seven lines.
+- **Proof size** — a constant number of lines: the cached bounds, two `pol`s,
+  one `cases` line and the closing RUP.
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.`
 
@@ -1778,12 +1790,12 @@ Facts that hold across the family:
 - **Strength** — `partial`.
 - **Algorithm** — three reads: `v`'s two bounds and `|v|`'s upper bound.
 - **Why it is true** — `|v| ≤ u` puts `v` in `[−u, u]` whatever its sign.
-- **Proof technique** — `ia`, `pol`, `proof by contradiction` and `RUP`: a
+- **Proof technique** — `ia`, `pol`, `cases` and `RUP`: a
   cached `|v| ≤ u` line (`ia`), one `pol` adding it to the channel row for the
   case that can violate the bound (`[v ≥ 0] ⇒ v ≤ |v|` for the upper bound,
-  `[v < 0] ⇒ −v ≤ |v|` for the lower), at `Temporary`, then
-  `conclude_by_sign_cases` over `[v ≥ 0]` / `[v < 0]`, the other case holding
-  outright, and a hint-free closing RUP.
+  `[v < 0] ⇒ −v ≤ |v|` for the lower), at `Temporary`, then one `cases` line
+  over `[v ≥ 0]` / `[v < 0]` (`conclude_by_sign_cases`), the other case
+  holding outright, and a hint-free closing RUP.
 - **Reason** — `{|v| ≤ u}`. Minimal.
 - **Assertion** — `[|v| ≤ u] ⇒ [v ≤ u]` / `⇒ [v ≥ −u]`. For `x ∈ [−20, 20]`,
   `y ∈ [3, 4]`, `q ∈ [−50, 50]`: `a 1 ~i[q][ge7] 1 i[aux_divide_qmag4][ge7] >=
@@ -1807,10 +1819,10 @@ Facts that hold across the family:
 - **Algorithm** — constant time.
 - **Why it is true** — a value in `[v_lo, v_hi]` has magnitude at most the
   larger of `−v_lo` and `v_hi`.
-- **Proof technique** — `ia`, `pol`, `proof by contradiction` and `RUP`: two
+- **Proof technique** — `ia`, `pol`, `cases` and `RUP`: two
   cached bound lines on `v` (`ia`), two `pol`s adding each to the channel row
-  of its sign case, at `Temporary`, then `conclude_by_sign_cases` over `[v ≥
-  0]` / `[v < 0]` and a hint-free closing RUP.
+  of its sign case, at `Temporary`, then one `cases` line over `[v ≥ 0]` /
+  `[v < 0]` (`conclude_by_sign_cases`) and a hint-free closing RUP.
 - **Reason** — `{v ≥ v_lo, v ≤ v_hi}`. Minimal.
 - **Assertion** — `[v ≥ v_lo] ∧ [v ≤ v_hi] ⇒ [|v| ≤ cap]`. For `q ∈ [−5, 5]`:
   `a 1 ~i[aux_divide_qmag4][ge6] 1 ~i[q][ge-5] 1 i[q][ge6] >= 1`.
@@ -1835,8 +1847,8 @@ Facts that hold across the family:
 - **Strength** — `partial`.
 - **Algorithm** — one `in_domain` check.
 - **Why it is true** — a non-zero integer has magnitude at least 1.
-- **Proof technique** — `proof by contradiction` and `RUP`:
-  `conclude_by_sign_cases` over `[v ≥ 0]` / `[v < 0]` with no premises, since
+- **Proof technique** — `cases` and `RUP`: one `cases` line over `[v ≥ 0]` /
+  `[v < 0]` (`conclude_by_sign_cases`) with no premises, since
   in each case `[v ≠ 0]` and the channel row give `|v| ≥ 1` by unit
   propagation, then a hint-free closing RUP.
 - **Reason** — `{v ≠ 0}`. Minimal.
@@ -1844,7 +1856,7 @@ Facts that hold across the family:
   `a 1 i[aux_divide_qmag4][ge1] 1 i[q][eq0] >= 1`.
 - **Hint** — `hints::Divide` / `hints::Modulus`: `originator` (`ConstraintID`).
 - **Offline reconstructibility** — `hinted`.
-- **Proof size** — one sign-case subproof and one RUP; not measured.
+- **Proof size** — one `cases` line and one RUP; not measured.
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.`
 
@@ -1882,12 +1894,15 @@ Facts that hold across the family:
   under `Auto`, unbounded under `Tabulated` (#880).
 - **Why it is true** — the table is the relation restricted to the domains at
   the time the initialiser runs.
-- **Proof technique** — `redundance` and `RUP`: two `red` lines per accepted
-  tuple defining a selector value, and one backtrack RUP per node of the
-  enumeration tree. That RUP is valid because every rejected complete
-  assignment unit-propagates to a conflict against the structural encoding,
-  and a determined variable's level can be skipped because unit propagation
-  pins it (`tabulation.hh:45-67, 115-128`). For `Power`, that propagation runs
+- **Proof technique** — `redundance` and `cases`: two `red` lines per
+  accepted tuple defining a selector value, then one `cases` line over the
+  variables' value atoms per largest subtree of at most 8,192 leaves (the
+  whole tree, under `Auto`), with a backtrack RUP at any node above those.
+  That split is valid because every rejected complete assignment
+  unit-propagates to a conflict against the structural encoding, and a
+  determined variable's level can be skipped because unit propagation pins it
+  (`tabulation.hh`). Before PR #421 it was one backtrack RUP per node, each
+  carrying every selector recorded so far. For `Power`, that propagation runs
   through the whole chain of grids. Ours.
 - **Reason** — none: it runs at the root.
 - **Assertion** — none: the lines are a derivation, not an assertion.
@@ -1898,8 +1913,9 @@ Facts that hold across the family:
   relation, which the hint's `originator` identifies, over the root domains.
   The solver's enumeration order and selector numbering are not recorded, and
   a rebuild does not need them.
-- **Proof size** — one line per enumeration node and two per accepted tuple,
-  at the root: bounded by the budget under `Auto`.
+- **Proof size** — two lines per accepted tuple and one `cases` line, at the
+  root (before PR #421, a line per enumeration node, which on a tabulated
+  linear benchmark made proofs 25 to 50 times larger).
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.`
 
@@ -1910,7 +1926,8 @@ Facts that hold across the family:
 - **Strength** — `checker`.
 - **Algorithm** — as tabulate-relation.
 - **Why it is true** — the relation has no tuple over the current domains.
-- **Proof technique** — `RUP`, after tabulate-relation's backtrack lines.
+- **Proof technique** — tabulate-relation's `cases` line, whose target with
+  no tuple accepted is the empty clause.
 - **Reason** — empty.
 - **Assertion** — the empty clause.
 - **Hint** — the class's own hint (`hints::Plus`, `hints::Multiply`, …),
@@ -1953,7 +1970,7 @@ Facts that hold across the family:
 | `plus_minus_constraint_dynamic_fallback` | the same binary with `GCS_INTERVAL_PAIRS_THRESHOLD=0`, so every step falls back |
 | `plus_mutation_control`, `plus_mutation_{lemmas,hole_lemmas,window_holes}` | the interval propagator's derivation; see [sum-interval-prune](#rule-sum-interval-prune) |
 | `multiply_constraint` (`multiply_test`), `…_view_mixed`, `…_view_mixed_late` (since #1208) | `Auto`, `BC` and `Tabulated` over small boxes, views, negatives and zero; six aliasing shapes; constant operands and a constant result; wide `Auto` rows; eight random forced-`BC` boxes, four with random view wraps; one forced `Tabulated` box. GAC checked at every node except under `BC`, on the wide rows, on the constant-operand rows and on `x · x = x`, which use plain `solve_for_tests` under every tag |
-| `power_constraint` (`power_test`), `…_view_mixed`, `…_view_mixed_late` (since #1208) | a variable exponent, including negative exponents; `k ∈ {0, 1, 2, 3, −2, 100, −3}` under each tag; views at `k = 2, 3`; `x^2 = x`; pinned `9^18` (`9^19` until #1214 moved it inside the range, `power_test.cc:340-345` at `0a5b4ec6`), `10^20`, `0^0` and `0^−2` |
+| `power_constraint` (`power_test`), `…_view_mixed`, `…_view_mixed_late` (since #1208) | a variable exponent, including negative exponents; `k ∈ {0, 1, 2, 3, −2, 100, −3}` under each tag; views at `k = 2, 3`; `x^2 = x`; pinned `9^18` (`9^19` until #1214 moved it inside the range, `power_test.cc:341-346` at `0a5b4ec6`), `10^20`, `0^0` and `0^−2` |
 | `divide_modulus_constraint` (`divide_modulus_test`), `…_view_mixed`, `…_view_mixed_late` (since #1208) | both classes over signs and aliasing shapes (`x op x = y`, `x op y = x`, `y op x = x`), seeded random rows, and constant-slot, zero-divisor and two-constant rows; GAC checked where tabulation promises it, solutions only on the bounds propagator. **Since #1081**, for both classes under `BC`: seven root-hull fixtures over sign-open or weakly signed operands (eight for `Divide`), each checking that the root bounds are exactly the relation's hull; and four fixtures with a weakly signed dividend and a constant divisor, checking the result's bounds (the harness's `BC`, which is `bounds(Z)`) at every node |
 | `product_bounds` | every `product_bounds.hh` function, exhaustively over small ranges, with the quotient filter's known inexactness pinned; since #1079, the saturating corners too |
 | `wide_product` (since #1079) | #1064's shapes for all four product classes, without proofs, each solution checked against a direct listing |
@@ -2388,8 +2405,8 @@ with a per-node bounds check on weakly signed fixtures; #1081).
   encoding. What is ours:
   - the move to cake_pb_cp's sign-magnitude encoding, so the model is
     chain-verified;
-  - `conclude_by_sign_cases`, with complementary sign atoms in place of
-    separate zero cases;
+  - `conclude_by_sign_cases` and `conclude_by_hinted_sign_cases`, with
+    complementary sign atoms in place of separate zero cases;
   - the RUP hint kits, and the line caches for `Divide` / `Modulus`;
   - the in-proof tabulation, which keeps every table out of the OPB;
   - `Divide`, `Modulus` and `Power` as grid-based encodings.

@@ -850,7 +850,8 @@ namespace
                 auto premises =
                     vector<optional<pj::ConditionalBound>>{pj::ConditionalBound{WPBSum{}, 1_i, HalfReifyOnConjunctionOf{d.y >= 0_i}, pos_clause},
                         pj::ConditionalBound{WPBSum{} + -1_i * d.y, b_lo_now, HalfReifyOnConjunctionOf{d.y < 0_i}, neg_line}};
-                pj::conclude_by_sign_cases(*logger, reason, WPBSum{} + -1_i * d.y >= b_lo_now, dims, premises);
+                pj::conclude_by_sign_cases(
+                    *logger, reason, WPBSum{} + -1_i * d.y >= b_lo_now, dims, premises, {}, pj::PremiseShape::CancelsAgainstConclusion);
             };
             inference.infer(logger, d.y < -b_lo_now + 1_i, JustifyExplicitly{justf, ThenRUP::Yes, Hint_{owner}},
                 as_reason({d.mag_b >= b_lo_now, d.y <= y_hi_now}));
@@ -869,7 +870,8 @@ namespace
                 auto premises = vector<optional<pj::ConditionalBound>>{
                     pj::ConditionalBound{WPBSum{} + 1_i * d.y, b_lo_now, HalfReifyOnConjunctionOf{d.y >= 0_i}, pos_line},
                     pj::ConditionalBound{WPBSum{}, 1_i, HalfReifyOnConjunctionOf{d.y < 0_i}, neg_clause}};
-                pj::conclude_by_sign_cases(*logger, reason, WPBSum{} + 1_i * d.y >= b_lo_now, dims, premises);
+                pj::conclude_by_sign_cases(
+                    *logger, reason, WPBSum{} + 1_i * d.y >= b_lo_now, dims, premises, {}, pj::PremiseShape::CancelsAgainstConclusion);
             };
             inference.infer(
                 logger, d.y >= b_lo_now, JustifyExplicitly{justf, ThenRUP::Yes, Hint_{owner}}, as_reason({d.mag_b >= b_lo_now, d.y >= y_lo_now}));
@@ -913,7 +915,8 @@ namespace
                     auto premises = vector<optional<pj::ConditionalBound>>{
                         pj::ConditionalBound{WPBSum{} + -1_i * mag, -v_hi, HalfReifyOnConjunctionOf{v >= 0_i}, pos_line},
                         pj::ConditionalBound{WPBSum{} + -1_i * mag, v_lo, HalfReifyOnConjunctionOf{v < 0_i}, neg_line}};
-                    pj::conclude_by_sign_cases(*logger, reason, WPBSum{} + -1_i * mag >= -cap, dims, premises);
+                    pj::conclude_by_sign_cases(
+                        *logger, reason, WPBSum{} + -1_i * mag >= -cap, dims, premises, {}, pj::PremiseShape::CancelsAgainstConclusion);
                 };
                 inference.infer(logger, mag < cap + 1_i, JustifyExplicitly{justf, ThenRUP::Yes, Hint_{owner}}, as_reason({v >= v_lo, v <= v_hi}));
             }
@@ -929,7 +932,8 @@ namespace
                     auto dims = vector<pj::SignCaseDimension>{{v >= 0_i, v < 0_i}};
                     auto premises = vector<optional<pj::ConditionalBound>>{
                         pj::ConditionalBound{WPBSum{} + -1_i * v, -u, HalfReifyOnConjunctionOf{v >= 0_i}, pos_line}, nullopt};
-                    pj::conclude_by_sign_cases(*logger, reason, WPBSum{} + -1_i * v >= -u, dims, premises);
+                    pj::conclude_by_sign_cases(
+                        *logger, reason, WPBSum{} + -1_i * v >= -u, dims, premises, {}, pj::PremiseShape::CancelsAgainstConclusion);
                 };
                 inference.infer(logger, v < u + 1_i, JustifyExplicitly{justf, ThenRUP::Yes, Hint_{owner}}, as_reason({mag <= u}));
             }
@@ -942,7 +946,8 @@ namespace
                     auto dims = vector<pj::SignCaseDimension>{{v >= 0_i, v < 0_i}};
                     auto premises = vector<optional<pj::ConditionalBound>>{
                         nullopt, pj::ConditionalBound{WPBSum{} + 1_i * v, -u, HalfReifyOnConjunctionOf{v < 0_i}, neg_line}};
-                    pj::conclude_by_sign_cases(*logger, reason, WPBSum{} + 1_i * v >= -u, dims, premises);
+                    pj::conclude_by_sign_cases(
+                        *logger, reason, WPBSum{} + 1_i * v >= -u, dims, premises, {}, pj::PremiseShape::CancelsAgainstConclusion);
                 };
                 inference.infer(logger, v >= -u, JustifyExplicitly{justf, ThenRUP::Yes, Hint_{owner}}, as_reason({mag <= u}));
             }

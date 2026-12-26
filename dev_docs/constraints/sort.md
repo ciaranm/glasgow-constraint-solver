@@ -43,9 +43,10 @@ Four things to know before touching it.
 - **Its proofs are expensive in `n` twice over.** A root derivation of the
   permutation facts is `Θ(n³)` lines: 1.3 million, and 118 s to check, at
   `n = 80`, before search. And an order-statistic inference is `Θ(n²)` lines
-  and `Θ(n²)` literals: most of its lines are three-literal clauses, and only
-  about `n` carry the `O(n)` reason. A Hall inference is `O(n²)` lines, not
-  measured for literals.
+  and `Θ(n²)` literals: most of its lines are three-literal clauses, and since
+  PR #421 only three carry the `O(n)` reason (about `n` before). A Hall
+  inference is `O(n)` lines (`O(n²)` before PR #421), not measured for
+  literals.
 
 ## What it is
 
@@ -60,7 +61,7 @@ Four things to know before touching it.
   index: `x[p[j]−offset] = x[p[j+1]−offset] ⇒ p[j] < p[j+1]`. The offset
   defaults to 0. `p` is a permutation for every `n`, including `n = 1`, as
   MiniZinc documents; MiniZinc's own decomposition leaves `p` free when `n = 1`,
-  which `argsortshapes.mzn` notes and avoids. Different lengths throw.
+  which `arg_sort/shapes.mzn` notes and avoids. Different lengths throw.
 - **A repeated variable** is accepted: `Sort{(a, a), (b, c)}` means `b = c = a`.
 
 ### Concrete constraints and frontend coverage
@@ -69,7 +70,7 @@ Four things to know before touching it.
 |---|---|---|---|---|---|
 | `Sort` | ✓ `fzn_sort` | n/a[^xsort] | ?[^gcspy] | ✓ `sort` | |
 | `ArgSort` | ✓ `fzn_arg_sort_int`, with `offset` read off `x`'s index set[^mznarg] | n/a[^xsort] | ?[^gcspy] | ✓ `arg_sort`, with the offset as a trailing atom | |
-| reified `sort` | ✓ in part: MiniZinc's function form still posts a native `glasgow_sort` inside the reified decomposition | n/a | — | — | no lane covers it |
+| reified `sort` | ✓ in part: `fzn_sort_reif.mzn` posts a native `glasgow_sort` through the function form, plus reified equalities with `y` | n/a | — | — | `sort/reif.mzn`, `reif_index.mzn` |
 | reified `arg_sort` | `decompose`: the stdlib's `fzn_arg_sort_int_reif`, fully | n/a | — | — | |
 | `arg_sort` over floats | `unsupported` | n/a | — | — | no float variables |
 
@@ -82,13 +83,19 @@ Four things to know before touching it.
     binding passes `min(index_set(x))` as the offset, and guards the empty
     case. Getting this wrong was #987, a wrong answer on arrays not indexed
     from 1 that the certified chain verified, because the chain starts at the
-    `.scp`. `argsortoffset.mzn` and `argsortshapes.mzn` (from #1006) pin it: `x`
+    `.scp`. `arg_sort/offset.mzn` and `arg_sort/shapes.mzn` (from #1006) pin it: `x`
     indexed from −3, from 0, from 100 and by an enum, repeated variables, and
     the function form over one element. `fzn_arg_sort_int.mzn` also includes the
     stdlib's reified decomposition explicitly, since a reified call cannot
     flatten a builtin body.
 
-`sort` is positional, and so is `Sort`: no index set matters there.
+`sort` is positional, and so is `Sort`: no index set matters there. The
+standard library's reified `sort` forgot that: it compares `sort(x)`, indexed
+like `x`, with `y` directly, so arrays with different index sets fail to
+flatten ("Index set mismatch") for every solver, as does a pair of empty
+arrays (the function form takes the bounds of an empty `x`). Since #1006
+`fzn_sort_reif.mzn` is ours: it compares `array1d`s and decides empty arrays
+as true.
 
 ### Options
 
@@ -105,9 +112,13 @@ its own proof variable. **Not separately exercised:** neither test has a
 
 No reified class. From MiniZinc, a reified `arg_sort` decomposes fully in the
 standard library, while a reified `sort` decomposes into a native `Sort` on a
-fresh array (the function form) plus reified equalities with `y`. No lane
-covers the latter, and nothing in the corpus posts either constraint at all
-(see [Benchmarks](#benchmarks-and-examples)).
+fresh array (the function form) plus reified equalities with `y`, in
+`fzn_sort_reif.mzn` since #1006 (see [Concrete constraints and frontend
+coverage](#concrete-constraints-and-frontend-coverage) for why it is ours).
+`sort/reif.mzn` covers it, and `reif_index.mzn`
+the shapes the standard library's version refuses, against a checked-in
+answer. Nothing in the corpus posts either constraint at all (see
+[Benchmarks](#benchmarks-and-examples)).
 
 ### Relation to other families
 
@@ -219,9 +230,12 @@ went when cake changed.
   is `Θ(n³)` lines**, paid once. It runs only at `AssertionLevel::Off`; at the
   assertion levels it is skipped, since the rules are asserted.
 - **At the root, `ArgSort`:** a second initialiser, at `SimpleDefinition`
-  priority, derives `y[j] ≥ min lb(x)` and `y[j] ≤ max ub(x)` for each `j` by a
-  case split on `p[j]`, keeping only the two bounds at `Top`. Also `Off` only.
-- **During search:** each inference's lemmas, at `Temporary`.
+  priority, derives `y[j] ≥ min lb(x)` and `y[j] ≤ max ub(x)` for each `j`, each
+  as one `cases` line over `p[j]`'s value atoms at `Top` (before PR #421, RUPs
+  at a scratch level, keeping only the two bounds). Also `Off` only.
+- **During search:** each inference's lemmas and `cases` lines, at
+  `Temporary`, except the x-bounds' intersection case, whose one `cases` line
+  is the inference itself.
 - **Naming:** the flags and bits as above; `pos[i] = j` atoms are introduced
   lazily under `pos`'s name.
 - **Proof-only auxiliaries determined on a solution:** yes: `pos` by `x`
@@ -343,8 +357,8 @@ the propagation path, for a value only the proof uses.**
    allocation even with proofs off; only the domain walk is deferred. Nothing
    in the family calls `want_reasons()`. None is minimal: see the rules.
 3. **The proof side.** No line is per value. The root is `Θ(n³)` lines, an
-   order-statistic inference `Θ(n²)` lines of which about `n` carry the
-   `O(n)` reason, and a Hall-case one `O(n²)` lines: see
+   order-statistic inference `Θ(n²)` lines of which three carry the `O(n)`
+   reason, and a Hall-case one `O(n)` lines: see
    [Proof performance](#proof-performance). All of it is in `n`.
 4. **The audit lane.** Two rows, both `Clean`: `Sort` over three and three wide
    plain variables, and `ArgSort` over three wide `x` and a narrow `p`; and
@@ -424,18 +438,22 @@ proofs off it was the cost measured below.
   `find_band`, `O(n²)` (`O(n³)` until #1140, and run with proofs off too).
 - **Why it is true** — a set `S` of elements can only take ranks in `[a, b]`,
   and there are more of them than ranks.
-- **Proof technique** — `RUP sequence` plus a `pol`, ours: the normalised
-  window lemmas `y[k] ≤ uy[k]`, `y[k] ≥ ly[k]`; per `i ∈ S`, the exclusions
-  `pos[i] ≠ k` for `k` outside `[a, b]` and the restricted at-least-one; then a
-  `pol` of those against the injectivity lines for `[a, b]`.
+- **Proof technique** — `RUP sequence`, `cases` and a `pol`, ours: the
+  normalised window lemmas `y[k] ≤ uy[k]`, `y[k] ≥ ly[k]`; per `i ∈ S`, one
+  `cases` line over `pos[i]`'s atoms for the ranks outside `[a, b]`, each of
+  which the reason rules out, concluding the restricted at-least-one
+  (`pin_to_band`); then a `pol` of those against the injectivity lines for
+  `[a, b]`. (Before PR #421, one RUP exclusion `pos[i] ≠ k` per outside rank,
+  then the restricted at-least-one.)
 - **Reason** — the whole scope.
 - **Assertion** — `¬reason`.
 - **Hint** — `hints::Sort`.
 - **Offline reconstructibility** — `search`: the band is not in the hint, and
   finding one is the `O(n²)` scan `find_band` does (or a matching algorithm);
   it is in the baseline context, since it follows from the reason's bounds.
-- **Proof size** — `O(n)` window lemmas plus `O(|S|·n)` exclusions: `O(n²)`
-  lines, most of them emitted under the `O(n)` reason. Not measured.
+- **Proof size** — `O(n)` window lemmas plus `|S|` `cases` lines, each over up
+  to `n` rank atoms: `O(n)` lines, all but the `pol` under the `O(n)` reason.
+  (`O(n²)` lines before PR #421.) Not measured.
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.`
 
@@ -457,11 +475,14 @@ proofs off it was the cost measured below.
   has lower bound `L`; (b) *order statistic*, at least `n − j` elements are
   individually forced `≥ L`, so the `(j+1)`-th smallest is; (c) *Hall*, the
   bound follows from the windows of the other `y`s confining some elements.
-- **Proof technique** — `RUP sequence`, per case: (a) the monotonicity chain;
-  (b) the count line, the rank bridges and per-element
-  `(pos[i] ≠ j) ∨ (y[j] ≥ L)` lines, then the surjectivity `pol` for rank `j`;
-  (c) the rule-2 pigeonhole under the negated goal, with the goal literal ORed
-  into each assumption-dependent clause. See `sortedness.md` for each.
+- **Proof technique** — `RUP sequence`, `pol` and `cases`, per case: (a) the
+  monotonicity chain; (b) the count line, the rank bridges, the surjectivity
+  `pol` for rank `j`, then one `cases` line over the `pos[i] = j` atoms, by
+  cases on who holds rank `j`; (c) the rule-2 pigeonhole under the negated
+  goal, with the goal literal ORed into each assumption-dependent clause and
+  into each band `cases` line. See `sortedness.md` for each. (Before PR #421,
+  (b) wrote one `(pos[i] ≠ j) ∨ (y[j] ≥ L)` line per element in place of the
+  `cases` line, and (c) one RUP per outside rank in place of each band line.)
 - **Reason** — the whole scope.
 - **Assertion** — `y[j] ≥ L ∨ ¬reason`.
 - **Hint** — `hints::Sort`.
@@ -470,18 +491,19 @@ proofs off it was the cost measured below.
   rule 2.
 - **Proof size** — (a) `O(j)`; (b) `Θ(n²)` lines and `Θ(n²)` literals: for
   the lower bound, `n(n − 1)` three-literal pivot RUPs and `n(n − 1)` inner
-  `pol`s (`sort.cc`, around lines 525–546); for the upper bound, `n(n − 1)`
-  three-literal RUPs folded into `n` `pol`s (around 693–714). Only about
-  `n + 2` file lines carry the `O(n)` reason's literals: the count line, the
-  `n` per-element lines and the closing RUP (around 555, 560, 565, 722, 729
-  and 739). The `n` folds of the count line into the rank bounds (`RANKUB2`,
-  `RANKLB2`) are short `pol a b +` lines; they depend on the reason, which is
-  why `2n + 1` derived constraints do, but they do not print it. Measured as
-  lines longer than `2n` literals per order-statistic inference: 12.1 at
-  `n = 10` and 24.4 at `n = 20`
-  (`tmp/fd-ordering/factcheck3/sort/linesizes.py`). (c) `O(n²)` lines, most
+  `pol`s (`sort.cc`, around lines 577–598); for the upper bound, `n(n − 1)`
+  three-literal RUPs folded into `n` `pol`s (around 730–749). Only three file
+  lines carry the `O(n)` reason's literals: the count line, the `cases` line
+  and the closing RUP (around 607, 627 and 630, and 759, 790 and 793). The `n`
+  folds of the count line into the rank bounds (`RANKUB2`, `RANKLB2`) are short
+  `pol a b +` lines; they depend on the reason, which is why `n + 2` derived
+  constraints do, but they do not print it. Before PR #421 the `n`
+  per-element lines carried the reason too (`2n + 1` derived constraints),
+  measured then as lines longer than `2n` literals per order-statistic
+  inference: 12.1 at `n = 10` and 24.4 at `n = 20`
+  (`tmp/fd-ordering/factcheck3/sort/linesizes.py`). (c) `O(n)` lines, most
   under the `O(n)` reason (the `j + 1` chain lines and the final `pol` are
-  not); not measured.
+  not), where it was `O(n²)` before PR #421; not measured.
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.`
 
@@ -512,14 +534,19 @@ proofs off it was the cost measured below.
 - **Why it is true** — two cases: *intersection*, `x[i]` cannot sit below
   `jl` because every lower `y` window ends below `x[i]`'s; *Hall*, the other
   elements' windows fill the lower ranks.
-- **Proof technique** — `RUP sequence`: intersection, the per-rank clauses
-  `(pos[i] ≠ k) ∨ (x[i] ≥ L)`, closed by `pos[i]`'s at-least-one; Hall, the
-  pigeonhole under the negated goal.
+- **Proof technique** — intersection, `cases`: one line over `pos[i]`'s rank
+  atoms, each branch giving `x[i] ≥ L` or contradicting the reason, and
+  `pos[i]`'s at-least-one closing the rest. Hall, `RUP sequence`, `cases` and a
+  `pol`: the pigeonhole under the negated goal, with `i`'s band `cases` line
+  carrying the goal literal. (Before PR #421, intersection was one RUP clause
+  `(pos[i] ≠ k) ∨ (x[i] ≥ L)` per rank, closed by the at-least-one, and Hall
+  one RUP per outside rank in place of each band line.)
 - **Reason** — the whole scope.
 - **Assertion** — `x[i] ≥ L ∨ ¬reason`.
 - **Hint** — `hints::Sort`.
 - **Offline reconstructibility** — intersection `offline`; Hall `search`.
-- **Proof size** — intersection `n` lines; Hall `O(n²)`.
+- **Proof size** — intersection one `cases` line (`n` lines before PR #421);
+  Hall `O(n)` lines (`O(n²)` before).
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.`
 
@@ -651,8 +678,9 @@ as rule 5, mirrored.
   deliberately, since `x` and `p` are not `bounds(Z)`.
 - **`scp_chain_{sort,arg_sort}_{sat,unsat}`:** see [Cake
   conformity](#cake-conformity).
-- **MiniZinc:** `sorttest.mzn`, `argsorttest.mzn`, `argsortoffset.mzn`,
-  `argsortreif.mzn`, `argsortshapes.mzn`.
+- **MiniZinc:** `sort/basic.mzn`, `sort/shapes.mzn`, `sort/reif.mzn`,
+  `sort/reif_index.mzn`, `arg_sort/basic.mzn`, `arg_sort/offset.mzn`,
+  `arg_sort/reif.mzn`, `arg_sort/shapes.mzn`.
 - **Audit lane:** the `Sort` and `ArgSort` rows.
 
 **Runtime caps.** No lane sets or clears one, and the default caps never fire:
@@ -682,7 +710,7 @@ while the proofs were written; neither is in the tree.
   share no variable).
 - **`ArgSort` with repeated variables, offsets other than 0 and 1, or `p`
   domains wider than the index range,** in C++; MiniZinc's
-  `argsortshapes.mzn` covers all three (a repeat, offsets −3 and 100, wider
+  `arg_sort/shapes.mzn` covers all three (a repeat, offsets −3 and 100, wider
   `p`). **Holey initial `p` domains** are untested everywhere. Holes in `p`
   do arise during search, from `ArgSort`'s own propagators and from the test
   brancher: an `ArgSort` with `x` of length three in `0..3` and `p` in `0..2`
@@ -691,7 +719,6 @@ while the proofs were written; neither is in the tree.
   `holes_seed.cc`), and at 12 of 21 under in-order smallest-first branching,
   which makes none itself (`tmp/fd-codex-1005/ordering/probes/holes2.cc`).
   `arg_sort_test` checks enumeration and proofs there, not consistency.
-- **A reified `sort`,** which MiniZinc still sends to the native builtin.
 - **`n` beyond five,** so neither the `Θ(n³)` root nor the `O(n³)` per-call
   searches show up as cost.
 - **A tie over a wide domain,** which is what reaches the `ArgSort` walk.
@@ -866,7 +893,7 @@ Hall counts were asserted; they are all certified now.)
 - **`ArgSort` is up to cubic per call,** and **stalls on a tie over a wide
   domain,** in proportion to the width.
 - **The proof of either costs `Θ(n³)` lines before search,** and `Θ(n²)` lines
-  per order-statistic inference, `O(n²)` per Hall inference.
+  per order-statistic inference, `O(n)` per Hall inference.
 
 ### Next steps
 

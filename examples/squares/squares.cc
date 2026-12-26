@@ -130,10 +130,13 @@ auto main(int argc, char * argv[]) -> int
                 cxxopts::value<string>())                                                                        //
             ("all", "Enumerate every packing rather than stopping at the first")                                 //
             ("timeout", "Abort the solve after this many seconds", cxxopts::value<double>()->default_value("0")) //
-            ("instance", "Built-in instance to solve", cxxopts::value<string>()->default_value("tight"))         //
-            ("sizes", "Comma-separated square sizes, instead of a built-in instance", cxxopts::value<string>())  //
-            ("width", "Box width, with --sizes", cxxopts::value<int>())                                          //
-            ("height", "Box height, with --sizes", cxxopts::value<int>());                                       //
+            ("node-limit",
+                "Stop the search once it has taken this many branches, failed ones included (0 = no limit); deterministic, unlike --timeout",
+                cxxopts::value<unsigned long long>()->default_value("0"))                                       //
+            ("instance", "Built-in instance to solve", cxxopts::value<string>()->default_value("tight"))        //
+            ("sizes", "Comma-separated square sizes, instead of a built-in instance", cxxopts::value<string>()) //
+            ("width", "Box width, with --sizes", cxxopts::value<int>())                                         //
+            ("height", "Box height, with --sizes", cxxopts::value<int>());                                      //
 
         options_vars = options.parse(argc, argv);
     }
@@ -257,7 +260,8 @@ auto main(int argc, char * argv[]) -> int
     p.post(Disjunctive2D{xs, ys, sizes, sizes}.with_rules(rules));
 
     auto enumerate = options_vars.contains("all");
-    auto stats = gcs::bench::solve_with_timeout(options_vars["timeout"].as<double>(), p,
+    gcs::bench::LimitedSolveCounts limit_counts;
+    auto stats = gcs::bench::solve_with_limits(options_vars["timeout"].as<double>(), options_vars["node-limit"].as<unsigned long long>(), p,
         SolveCallbacks{.solution = [&](const CurrentState & s) -> bool {
                            // One line per square: where its bottom-left corner went.
                            for (size_t k = 0; k < xs.size(); ++k)
@@ -266,9 +270,11 @@ auto main(int argc, char * argv[]) -> int
                            return enumerate;
                        },
             .branch = branch_with(variable_order::dom_then_deg(branch_vars), value_order::smallest_first())},
-        options_vars.contains("prove") ? make_optional<ProofOptions>(options_vars["proof-files-basename"].as<string>()) : nullopt);
+        options_vars.contains("prove") ? make_optional<ProofOptions>(options_vars["proof-files-basename"].as<string>()) : nullopt, &limit_counts);
 
     println("packings: {}", stats.solutions);
+    println("branches: {}", limit_counts.branches);
+    println("node limit reached: {}", limit_counts.node_limit_reached ? "yes" : "no");
     if (options_vars.contains("stats"))
         print("{}", stats);
 

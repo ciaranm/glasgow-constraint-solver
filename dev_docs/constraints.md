@@ -542,6 +542,7 @@ inference. The kinds:
 | `JustifyUsingRUP{}`                     | Inference is RUP-derivable from the OPB + reason             |
 | `JustifyExplicitly{emit, ThenRUP::Yes}` | Emit explicit proof lines via `emit`, then close with a RUP  |
 | `JustifyExplicitly{emit, ThenRUP::No}`  | Emit explicit proof lines via `emit`; the steps conclude it  |
+| `JustifyUsingCases{case_variables}`     | Inference is RUP-derivable under each assignment to the case variables |
 
 The vast majority of inferences want `JustifyUsingRUP{}`. Use
 `JustifyExplicitly{emit, ThenRUP::Yes}` when VeriPB can't unit-propagate
@@ -549,6 +550,18 @@ to the inference on its own — typically for chains involving auxiliary
 flags or longer inference paths. The `ThenRUP` argument is mandatory:
 `Yes` RUPs the inferred literal after the explicit steps, `No` lets the
 steps conclude it themselves.
+
+`JustifyUsingCases{case_variables}` concludes the inference with one VeriPB
+`cases` line instead of a RUP: the inference must follow by propagation once
+the case variables (proof flags, or literals naming atoms to split on; see
+`innards/proofs/case_variables.hh`) are assigned, in every assignment.
+It suits "whichever selector holds" reasoning, where the code would otherwise
+write one RUP per branch or a `pol` combination of them. A split that needs
+lemmas first is a `JustifyExplicitly` whose steps end with
+`logger->emit_cases_proof_line_under_reason`. A `cases` line cannot carry RUP
+hints, so where the derivation it would replace is hinted, measure checking
+time before converting it; [`veripb-facts.md`](veripb-facts.md#the-cases-rule)
+has what the rule checks, what it costs, and which VeriPB has it.
 
 The `emit` callback receives a `const ReasonLiterals &` and can emit
 proof lines via `logger->emit_rup_proof_line_under_reason`,
@@ -1446,19 +1459,25 @@ standing regression test.
       (see the `adjacent_find` site in
       `all_different/gac_all_different.cc` and
       `install_clique_duplicate_contradiction_initialiser` in
-      `all_different/encoding.cc`).
+      `all_different/encoding.cc`). `NotEquals`, `LessThan`,
+      `GreaterThan`, `Circuit` and `Inverse` take this route too: they
+      used to throw, until #1047 found front ends legitimately posting
+      the shape (MiniZinc whenever a model equates two arguments, XCSP3
+      through intension), so an aliased post is now unsatisfiable rather
+      than an error (`circuit/circuit_dup_test.cc`).
     - **Throw `InvalidProblemDefinitionException`** at construction
       when alias has no meaningful semantics, the propagator path is
-      unsafe, or the proof encoding can't tolerate it. The Bucket A
-      family — `NotEquals`, `LessThan`, `GreaterThan`, `Circuit`,
-      `Inverse`, `innards::MultiplyBC` (via `Multiply`), `SmartTable` `BinaryEntry` — uses this.
+      unsafe, or the proof encoding can't tolerate it. `SmartTable`'s
+      `BinaryEntry` with both ends on one underlying variable is the
+      remaining user of this pattern. (`Multiply` used to throw as
+      well, through `innards::MultiplyBC`; it now handles aliases, the
+      `xxy`, `xyx` and `xxx` shapes in `multiply_test.cc`.)
       By convention the check is gated on
       `! is_constant_variable(...)` so two slots pinned to the same
       constant remain a well-formed (if often trivially infeasible)
       model. Test with a `try { ... } catch (const
       InvalidProblemDefinitionException &) { ... }` block (see
-      `circuit/circuit_dup_test.cc`,
-      `smart_table_dup_test.cc` for the small-binary pattern).
+      `smart_table/smart_table_dup_test.cc`).
 
    The threshold for "alias" depends on the constraint. For most
    constraints, the structural variant `operator==` is the right
@@ -1483,8 +1502,8 @@ standing regression test.
    over a contiguous slice of the sorted cover, the GAC arm gives each
    entry its own value node — and a repeated value doubled the demand
    for it, losing solutions and emitting an inference VeriPB rejected
-   (#922). It took the same three-way choice and the same answer as a
-   Bucket A alias: `InvalidProblemDefinitionException` at construction,
+   (#922). It took the same three-way choice and the same answer as an
+   aliased `BinaryEntry`: `InvalidProblemDefinitionException` at construction,
    `sort` plus `adjacent_find` as `AllDifferent` does it. And while you
    are there, check the sizes of argument lists that are indexed against
    each other: the same constructor let `values` and `counts` differ in

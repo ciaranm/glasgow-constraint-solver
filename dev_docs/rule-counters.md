@@ -1,7 +1,7 @@
 # Per-rule firing counters
 
-`GCS_SCHEDULING_RULE_STATS=1` makes `Cumulative` and `Disjunctive` print, at
-exit, one line per propagation rule:
+`GCS_SCHEDULING_RULE_STATS=1` makes `Cumulative`, `Disjunctive` and
+`Disjunctive2D` print, at exit, one line per propagation rule:
 
 ```
 $ GCS_SCHEDULING_RULE_STATS=1 ./build/rcpsp --size 12 --seed 3 \
@@ -38,6 +38,7 @@ which is cheaper. That decides what `already_true` means:
 | | order | so `firings + already_true` is |
 |---|---|---|
 | `Disjunctive` edge-finding | condition, then live bound | a **detection count** |
+| `Disjunctive2D` pair pushes and relaxation edge-finding | condition, then live bound | a **detection count** |
 | everything else | live bound, then condition | a **candidate count** |
 
 For the candidate rows, whether the rule's condition would *also* have held for
@@ -45,6 +46,10 @@ a skipped candidate is not evaluated and the number does not say. Getting a true
 detection count everywhere would mean evaluating each condition for candidates
 the rule currently skips — the expensive half of the sweep — and every solve
 would pay for a number only a measurement wants.
+
+`Disjunctive2D`'s `relaxation_time_table_*` rows always read zero here: that scan
+looks only at times the live bound has not cleared, so it never reaches a
+conclusion that already holds.
 
 Every rule that can skip a candidate counts it, including the time-table
 pushes, so `already_true = 0` on a row with firings means *measured* zero and
@@ -140,6 +145,17 @@ rule that has no sweep.
 `presence`, `detectable_precedences_lb`, `detectable_precedences_ub`,
 `edge_finding_lb`, `edge_finding_ub`, `not_first`, `not_last`, `overload`,
 `zero_length_escape`.
+
+`Disjunctive2D`: `pair_overlap`, `pair_presence`, `pair_push_lb`,
+`pair_push_ub`, `relaxation_overflow`, `relaxation_time_table_lb`,
+`relaxation_time_table_ub`, `relaxation_overload`, `relaxation_edge_finding_lb`,
+`relaxation_edge_finding_ub`, `relaxation_time_table_edge_finding_lb`,
+`relaxation_time_table_edge_finding_ub`, `zero_area_escape`. The two time axes
+share a row. Its time-table edge-finding has rows of its own because it can be
+live beside edge-finding: a push counts as the time-table rule's exactly when
+some rectangle outside the window contributes its mandatory part, as the proof
+comment says. A projection run by `Cumulative`'s propagator is counted under
+`Cumulative`'s rows.
 
 Labelled by rule *family* and direction, not by strengthening: TTEF and the
 energetic accounting share edge-finding's call site, and the published

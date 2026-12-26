@@ -13,8 +13,10 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <sstream>
 #include <utility>
+#include <vector>
 
 using namespace gcs;
 using namespace gcs::innards;
@@ -23,6 +25,7 @@ using std::make_unique;
 using std::map;
 using std::move;
 using std::size_t;
+using std::span;
 using std::string;
 using std::stringstream;
 using std::unique_ptr;
@@ -208,24 +211,22 @@ auto ValuePrecede::install_propagators(Propagators & propagators) -> void
         // that flag false from pos[t] <= i alone: it is opposing bounds on one
         // bit sum (Theorem 2.7) only once the flag is assumed, so it only
         // falls out by itself when the bound happens to fix a high bit. So
-        // each inference first states x[i] = t -> not [pos[t] >= n], and then
-        // RUPs.
-        auto t_absent = _absent_flags.empty() ? std::nullopt : std::optional{_absent_flags.at(t)};
+        // each inference is by cases on [pos[t] >= n]: if t is absent, x[i] = t
+        // opposes it on pos[t]'s bits; if not, the precede row is on, and the
+        // contradictory triple closes it.
+        vector<ProofLiteralOrFlag> t_absent_split;
+        if (! _absent_flags.empty())
+            t_absent_split.emplace_back(_absent_flags.at(t));
 
         propagators.install(
             constraint_id(),
-            [vars = _vars, s, t, t_absent, owner = constraint_id()](
+            [vars = _vars, s, t, t_absent_split = move(t_absent_split), owner = constraint_id()](
                 const State & state, auto & inference, ProofLogger * const logger) -> PropagatorState {
                 auto n = vars.size();
 
-                // States x[i] = t -> not [pos[t] >= n], then RUPs: see above.
-                auto t_at_means_t_present = [&](size_t i) {
-                    return JustifyExplicitly{[&, i](const ReasonLiterals &) -> void {
-                                                 if (logger && t_absent)
-                                                     logger->emit_rup_proof_line(
-                                                         WPBSum{} + 1_i * (vars[i] != t) + 1_i * ! *t_absent >= 1_i, ProofLevel::Temporary);
-                                             },
-                        ThenRUP::Yes, hints::ValuePrecede{owner}};
+                // By cases on whether t is absent: see above.
+                auto t_at_means_t_present = [&](size_t) {
+                    return JustifyUsingCases{span<const ProofLiteralOrFlag>{t_absent_split}, hints::ValuePrecede{owner}};
                 };
 
                 size_t alpha = n;

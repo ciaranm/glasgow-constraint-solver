@@ -154,7 +154,7 @@ The degenerate cases, where the frontends and the tests disagree most often:
     as `alldifferent_except(vs, {0})`, which reaches `fzn_alldifferent_except`,
     so a model gets `AllDifferentExcept{vars, {0}}` and never the
     `AllDifferentExceptZero` class. Checked on the flattened model of
-    `minizinc/tests/alldifferentexceptzero.mzn`: its one constraint is
+    `minizinc/tests/all_different/except_zero.mzn`: its one constraint is
     `glasgow_all_different_except_int`.
 
 [^sym]: Until #997, `fzn_symmetric_all_different(x) =
@@ -179,9 +179,9 @@ The degenerate cases, where the frontends and the tests disagree most often:
     it. Every row above now agrees with the default solver, and so does an
     index set starting at −2 — checked against a hand-written standard-library
     decomposition instead, since Gecode's native `inverse` errors on a negative
-    offset. `minizinc/tests/symmetricalldifferentoffset.mzn`, over `array[0..3]`
+    offset. `minizinc/tests/symmetric_all_different/offset.mzn`, over `array[0..3]`
     and `array[2..5]`, fails on the old front end; the 1-based
-    `symmetricalldifferent.mzn`, the only test before it, never could. See
+    `symmetric_all_different/basic.mzn`, the only test before it, never could. See
     [Known limitations](#known-limitations) for what the proof did with it.
 
 ### Options
@@ -413,9 +413,9 @@ only kind whose reason states runs.
   and deleted by #1001; see [Proof-logging gaps](#proof-logging-gaps).
 - **Lazily, per value: an at-most-one**, the first time a Hall argument needs
   that value. `C(n, 2)` pairwise `rup` clauses at `ProofLevel::Temporary`,
-  folded into one cardinality line by `recover_am1_from_pairs` at
-  **`ProofLevel::Top`** — so the clauses are deleted and the fold survives for
-  the rest of the proof. The line number is cached in a
+  then one cardinality line, a `cases` line over the value's atoms written by
+  `recover_am1_from_pairs`, at **`ProofLevel::Top`** — so the clauses are
+  deleted and the cardinality line survives for the rest of the proof. The line number is cached in a
   `map<Integer, ProofLine>` the propagator owns, and it spans **all** of the
   constraint's variables, not only the Hall set, so one line serves every later
   Hall set that mentions the value.
@@ -868,7 +868,9 @@ Five facts hold across them and are not repeated in each entry.
 **What licenses them.** The Hall set rules are the thesis's own: **JP 3.16
 (All-Different infeasibility)** and **JP 3.17 (All-Different propagation)**,
 which sum an at-least-one per Hall variable (RUP by **Theorem 3.2**) and an
-at-most-one per Hall value (recovered from pairwise clauses by **Theorem 2.3**),
+at-most-one per Hall value (recovered from pairwise clauses, which the thesis
+does by **Theorem 2.3**'s cutting-planes induction and we do by one `cases`
+line over the value's atoms, `recover_am1_from_pairs`),
 with **Lemma 3.6** saying why a strongly connected component of the residual
 graph yields a Hall set, and **Lemmas 2.1 and 2.2** licensing the saturation
 that turns the sum into the conclusion. The single-value removals are **JP 3.1
@@ -972,9 +974,9 @@ states every Hall variable's domain already. Not filed; recorded here and in
 - **Proof size** — per inference, one `pol` and one RUP, plus whatever has not
   been emitted before: an at-least-one per Hall variable (cached per variable,
   or per variable and cover) and an at-most-one per Hall value, at `C(n, 2)`
-  pairwise clauses and a fold each (cached per value). So the first violator over
-  `k` values costs about `k · C(n, 2)` lines and later ones reuse them — **cubic
-  in `n` in the worst case**, never in any width. Measured under [Proof
+  pairwise clauses and one `cases` line each (cached per value). So the first
+  violator over `k` values costs about `k · C(n, 2)` lines and later ones reuse
+  them — **cubic in `n` in the worst case**, never in any width. Measured under [Proof
   performance](#proof-performance).
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.` No mutation lane exists for this family.
@@ -1887,9 +1889,9 @@ bounds.
   3.17 and with this family's two uses of JP 3.1.
 - [propagator-performance.md](../propagator-performance.md) — the scratch-reuse
   and reason-guarding levers this family both uses and, in rule 2, does not.
-- `gcs/innards/proofs/am1_from_pairs.hh` — `recover_am1_from_pairs`, the fold
-  every Hall at-most-one goes through, and #805's account of the three
-  hand-rolled folds it replaced.
+- `gcs/innards/proofs/am1_from_pairs.hh` — `recover_am1_from_pairs`, the one
+  `cases` line every Hall at-most-one goes through, and why it needs no
+  induction.
 
 ## Developer commentary
 

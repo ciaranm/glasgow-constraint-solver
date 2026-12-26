@@ -728,21 +728,27 @@ root contradiction.
 Four facts hold across them and are not repeated in each entry.
 
 **Every rule is an explicit derivation, not a bare RUP.** The family contains no
-plain `JustifyUsingRUP` except the root contradiction: each of rules 1–4 emits a
-nested walk of proof lines at `ProofLevel::Temporary` and then RUPs its
-conclusion (`ThenRUP::Yes`). Every line of those walks is itself a RUP, so the
-**Proof technique** is `RUP sequence` throughout, and the proof size of a single
-inference is *not* one line — it is a
-product over the index domains, which is what makes this family's proofs the
-largest in the curated set.
+plain `JustifyUsingRUP` except the root contradiction: each of rules 1–4 emits
+its proof lines at `ProofLevel::Temporary` and then RUPs its conclusion
+(`ThenRUP::Yes`). Rules 1 and 3 first walk every feasible index tuple writing
+RUP lemmas (rule 3 writes none over a constant array); rules 2–4 then end on one
+[`cases`](../veripb-facts.md#the-cases-rule) line over every index's equality
+atoms, and rule 1 on one over the other indices' atoms when there is more than
+one index. So the **Proof technique** is `RUP sequence`, `cases`, or both, and
+the cost of a single inference is *not* one line's worth: rules 1 and 3 write
+lemmas for every tuple, and VeriPB checks about one branch per tuple of each
+`cases` line, a product over the index domains. (Before PR #421 every line was
+a RUP, with one more per tuple and one per prefix of the indices to close the
+walk, which made this family's proofs the largest in the curated set.)
 
 **The shape of every derivation is the same, and the thesis names it.** Rule out
-the conclusion for each way the remaining indices could be assigned, collapsing
-one dimension at a time, then let the emptied domain do the rest. The per-tuple
-lines rest on **Theorem 2.8** (an equality on a bit sum fixes every bit, which
-is how a cell's guarded equality carries a value from entry to result) and the
-collapse on **Theorem 3.2** (an emptied defined domain unit-propagates to
-conflict). See
+the conclusion for each way the remaining indices could be assigned, then let
+the emptied domain do the rest. The per-tuple cases rest on **Theorem 2.8** (an
+equality on a bit sum fixes every bit, which is how a cell's guarded equality
+carries a value from entry to result) and the collapse on **Theorem 3.2** (an
+emptied defined domain unit-propagates to conflict). The thesis collapses one
+dimension at a time; since PR #421 one `cases` line splits on every index at
+once, and the checker does the collapse. See
 [`justification-techniques.md`](../justification-techniques.md); the published
 procedures are **JP 3.9, 3.10 and 3.11**. This family instantiates the last
 two, and instantiated JP 3.9 too until #929 moved rule 1 onto the interval
@@ -829,6 +835,13 @@ the constraint family**, and on this family's own benchmark the
   is a single `indexₖ ≠ v`. **No published procedure covers the interval
   form**; it is argued from scratch under *Why it is true* and in
   `no_overlap_walk.hh`.
+
+  With more than one index, the walk lemmas for every tuple of the other
+  indices are followed by one `cases` line over those indices' equality atoms:
+  each tuple's branch closes against its entry's lemmas. (Before PR #421 this
+  was JP 3.9's collapse, one RUP per prefix of the other indices.) With one
+  index there is nothing to split and the conclusion is RUP. Emptying the case
+  list fails 2 of the 30 Element lanes.
 - **Reason** — `generic_reason` over `result`, the other index variables and
   (when the array has non-constants) every entry the search explored. Guarded on
   `want_reasons()`; the vector is a per-value allocation with no small-buffer
@@ -845,7 +858,8 @@ the constraint family**, and on this family's own benchmark the
   rebuild it. It must locate the cells' equality rows positionally, because this
   family labels none of them ([Labels](#labels)).
 - **Proof size** — per index tuple, a few lines per **run** of the two domains
-  rather than per value, plus one per collapsed dimension. Independent of either
+  rather than per value, plus one `cases` line with more than one index (one
+  RUP per prefix of the other indices before PR #421). Independent of either
   domain's width, which is the property the rewrite exists for.
 
   *Measured by the proof-scaling survey, which is one command away.* **Flat at
@@ -894,18 +908,21 @@ the constraint family**, and on this family's own benchmark the
   range already covers `result`'s bounds. O(cells) bounds reads.
 - **Why it is true** — `result` must equal some live entry, so it lies within
   the range those entries span.
-- **Proof technique** — `RUP sequence`. **No published procedure for this
-  conclusion**: the derivation is JP 3.10's tuple walk with a bound as the
-  conclusion instead of a value, and nothing in that argument depends on which
-  literal is concluded, so this is a gap in the published list rather than a new
-  technique.
+- **Proof technique** — `cases`: one line over every index's equality atoms,
+  each tuple's branch closing by propagation from the entry it picks, then RUP.
+  **No published procedure for this conclusion**: the derivation is JP 3.10's
+  tuple walk with a bound as the conclusion instead of a value, and nothing in
+  that argument depends on which literal is concluded, so this is a gap in the
+  published list rather than a new technique. (Before PR #421, the walk itself:
+  one RUP per tuple and one per prefix.)
 - **Reason** — `generic_reason` over the indices, plus the matching bound
   literal for each entry considered and `result`'s two current bounds. Guarded.
 - **Assertion** — `result ≥ lo ∨ <reason>`, or the mirrored form.
 - **Hint** — `hints::Element{owner}`.
 - **Offline reconstructibility** — `hinted`, as rule 1.
-- **Proof size** — one line per index tuple plus one per collapsed dimension;
-  independent of any domain width, and in **cells** rather than values.
+- **Proof size** — one `cases` line and the conclusion; the check is about one
+  branch per index tuple, independent of any domain width, and in **cells**
+  rather than values.
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.`
 
@@ -932,16 +949,19 @@ line of code is a correctness condition and the argument for a design.
   run by run. O(cells · runs), with no per-value step.
 - **Why it is true** — a value of `result` survives iff some live entry can take
   it.
-- **Proof technique** — `RUP sequence`, and **this rule has no published form**:
-  JP 3.10 states the same fact one value at a time. Stating it over an interval
-  costs **two extra lemmas per index tuple**, which carry the range literal
-  across the model's half-reified equality — under this tuple's guard, `result`
-  inside `[lo, hi]` puts the entry inside it too. Each is RUP by **JP 3.2 /
-  Theorem 2.9** with the opposing-bounds triple, exactly as
-  [`equals`](equals.md)'s interval bridge. With both in the database the entry's
-  own range literal from the reason is a falsified clause and the tuple line is
-  propagation. **Two lemmas per tuple, independent of how wide the range is**,
-  which is the property the rule exists for.
+- **Proof technique** — `RUP sequence` and `cases`, and **this rule has no
+  published form**: JP 3.10 states the same fact one value at a time. Stating it
+  over an interval costs **two lemmas per index tuple**, which carry the range
+  literal across the model's half-reified equality — under this tuple's guard,
+  `result` inside `[lo, hi]` puts the entry inside it too. Each is RUP by **JP
+  3.2 / Theorem 2.9** with the opposing-bounds triple, the configuration
+  [`equals`](equals.md)'s interval bridge rests on. With both in the database
+  the entry's own range literal from the reason is falsified once the tuple is
+  assumed, so the conclusion is then rule 4's `cases` line over every index's
+  equality atoms. A constant entry needs no lemmas. **Two lemmas per tuple,
+  independent of how wide the range is**, which is the property the rule exists
+  for. (Before PR #421, a third RUP per tuple and one per prefix closed the
+  walk.)
 - **Reason** — `generic_reason` over the indices, plus
   `not_in_range(entry, lo, hi)` per entry considered. Guarded.
 - **Assertion** — `¬(result ∈ [lo,hi]) ∨ <reason>`.
@@ -949,8 +969,9 @@ line of code is a correctness condition and the argument for a design.
 - **Offline reconstructibility** — `hinted`, and the most demanding in the
   family: a justifier needs the procedure, the two-lemma bridge, *and* the
   positional identification of the cells' rows.
-- **Proof size** — three lines per index tuple (two lemmas and the tuple line)
-  plus one per collapsed dimension, per removed run. Independent of run width.
+- **Proof size** — two lemmas per index tuple, then one `cases` line and the
+  conclusion, per removed run. Independent of run width. (Before PR #421, three
+  lines per tuple plus one per collapsed dimension.)
 - **Gaps** — `None.`, and since #925 without a qualifier. The conclusion used to
   degrade wholesale to rule 4 when a view was involved anywhere, which was #924
   — one instance of the general problem #882 named, fixed for this rule by
@@ -972,17 +993,20 @@ line of code is a correctness condition and the argument for a design.
   takes every run of two or more values, so this is reached once per interval and
   never once per value.
 - **Why it is true** — as rule 3.
-- **Proof technique** — `RUP sequence`, by **JP 3.10 (missing value for Element)**,
-  which is this rule exactly: one line per index tuple ruling out the value
-  under that tuple's guard, then the collapse by **Theorem 3.2**.
+- **Proof technique** — `cases`, by **JP 3.10 (missing value for Element)**:
+  one line over every index's equality atoms, each tuple's branch ruling out
+  the value by propagation under that tuple's guard, and the collapse by
+  **Theorem 3.2** left to the checker. Then RUP. (Before PR #421, JP 3.10
+  exactly: one RUP per index tuple, then one per collapsed dimension.)
 - **Reason** — `generic_reason` over the indices plus `entry ≠ v` per entry
   considered. Guarded.
 - **Assertion** — `result ≠ v ∨ <reason>`.
 - **Hint** — `hints::Element{owner}`.
 - **Offline reconstructibility** — `hinted`.
-- **Proof size** — one line per index tuple plus one per collapsed dimension,
-  per removed run, which at width 1 is per removed value — and that is the
-  cheaper of the two forms here, not the expensive one. Rule 3's range form
+- **Proof size** — one `cases` line and the conclusion per removed run, which
+  at width 1 is per removed value, with a check of about one branch per index
+  tuple — and that is the cheaper of the two forms here, not the expensive
+  one. Rule 3's range form
   would cost **two extra bound lemmas per feasible index tuple** to say the same
   thing, because `not_in_range` over a single value canonicalises to this same
   `≠` literal. That is why the gate is a width test rather than "always prefer
@@ -1010,13 +1034,15 @@ line of code is a correctness condition and the argument for a design.
   the index literals sit in the base reason, which activates the cell's
   half-reified rows, and `equals`'s procedures then apply to them. That holds
   for the **interval bridge** too, and the way it holds is worth stating,
-  because `justify_not_in_range_across_equality` has an `under` argument for a
-  guarded link and `enforce_equality` does not pass it. The guard reaches the
-  bridge through the reason instead. Each of the two bound lemmas is written
-  under the reason, so its negation sets the index literals. They switch on the
+  because the bridge, one `cases` line on the other operand's two bound atoms
+  (`case_variables_across_equality`), has no way to name a guard. The guard
+  reaches it through the reason instead. The `cases` line is written under the
+  reason, so in every branch the index literals are set. They switch on the
   selected cell's rows `index = i ⇒ result − entry = 0`, which then supply the
   opposing bounds across a difference, just as `equals`'s unconditional rows
-  do — the configuration **Theorem 2.9** needs.
+  do — the configuration **Theorem 2.9** needs. (Before PR #421 the bridge was
+  two bound lemmas, each written under the reason, and the same argument held
+  for each.)
 - **Reason** — the index equality literals, plus whatever the `equals` rule
   adds.
 - **Assertion** — whatever the `equals` rule asserts. Measured on
@@ -1041,8 +1067,8 @@ line of code is a correctness condition and the argument for a design.
   belong to, which the reason's index literals name. For the `not_in_range`
   form it also has to know that the bridge's guard comes from those literals,
   not from a flag.
-- **Proof size** — as `equals`: one line for the RUP rules, three per interval
-  for the bridge.
+- **Proof size** — as `equals`: one line for the RUP rules, and one `cases`
+  line per interval for the bridge (three lines before PR #421).
 - **Gaps** — `None.` It inherits `equals`'s gaps, and since #904 gave views
   their own range literals `equals` has none left to pass on.
 - **Tightness** — **shown, by inheritance and only partly.** `equals`'s
@@ -1151,8 +1177,8 @@ What the tests do **not** cover:
   rule 5, which is covered only as `equals` reaches it and not as `Element`
   does. Per the policy in [`TEMPLATE.md`](TEMPLATE.md) that is an ordinary
   state, not outstanding work — but this family is a better candidate than most
-  if one is ever wanted, because its derivations are the only ones in the arc
-  that emit a nested walk rather than a single line.
+  if one is ever wanted, because rules 1 and 3 emit a walk of lemmas over
+  every index tuple rather than a single line.
 - **No large-domain case in the test file itself.** The eight audit rows carry
   it, in a build nothing runs by default.
 - **No `Auto` row in the audit lane**, so the pair is exercised at test widths
@@ -1594,10 +1620,12 @@ than positions.
 - **The justification is almost entirely published**, and this family is the
   best-covered in the arc: **JP 3.9** (empty intersection), **JP 3.10** (missing
   value) and **JP 3.11** (single value) from McIlree's thesis (2026) are rules
-  1, 4 and 5 respectively, resting on **Theorem 2.8** for the per-tuple lines
+  1, 4 and 5 respectively, resting on **Theorem 2.8** for the per-tuple cases
   and **Theorem 3.2** for the collapse — rule 1 as gcs emitted it until #929,
   which replaced JP 3.9's per-value lines with `equals`'s interval walk, so
-  that rule's certificate is now ours. Two more rules are ours: the interval
+  that rule's certificate is now ours. Since PR #421 the per-tuple conclusions
+  and the collapse are one `cases` line over the index atoms rather than the
+  procedures' RUP lines. Two more rules are ours: the interval
   result-union rule (rule 3), which states JP 3.10's fact over a run instead of
   a value at the cost of two bridge lemmas per tuple, and the bounds arm (rule
   2), which is JP 3.10's walk with a bound as the conclusion and is better

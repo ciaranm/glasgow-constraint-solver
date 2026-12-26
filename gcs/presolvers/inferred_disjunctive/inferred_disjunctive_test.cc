@@ -1231,11 +1231,8 @@ auto main(int argc, char * argv[]) -> int
 
             const vector<Integer> lengths(4, 2_i);
             // The three-task cross-resource family, over the first three, with
-            // just room for all three to run in turn. An unsatisfiable fixture
-            // would make every claim about it true, so a mutation could then
-            // only be caught by something syntactic: ClaimRhsZero's "no member
-            // ever runs" was, with starts in [0, 3], rejected by the fold's pin
-            // and by nothing else.
+            // just room for all three to run in turn: an unsatisfiable fixture
+            // would make every claim about it true, ClaimRhsZero's included.
             p.post(Cumulative{starts, lengths, vector<Integer>{0_i, 1_i, 1_i, 0_i}, 1_i});
             p.post(Cumulative{starts, lengths, vector<Integer>{1_i, 1_i, 0_i, 0_i}, 1_i});
             p.post(Cumulative{starts, lengths, vector<Integer>{1_i, 0_i, 1_i, 0_i}, 1_i});
@@ -1263,6 +1260,8 @@ auto main(int argc, char * argv[]) -> int
             println(cerr, "camouflage: the compatible task stayed out of the clique, and the proof verifies");
         }
 
+        // Each of these leaves the clique with a member whose branch of the
+        // fold's `cases` line cannot close.
         for (const auto & [what, mutation] :
             {std::pair<string, InferredDisjunctiveMutation>{"rhs zero", inferred_disjunctive_mutation::ClaimRhsZero{}},
                 std::pair<string, InferredDisjunctiveMutation>{"wrong task bridged", inferred_disjunctive_mutation::BridgeWrongTask{}},
@@ -1273,7 +1272,7 @@ auto main(int argc, char * argv[]) -> int
             solve_with(
                 p, SolveCallbacks{.trace = [](const CurrentState &) -> bool { return true; }}, make_optional<ProofOptions>(ProofFileNames{name}));
 
-            if (auto problem = veripb_verdict_differs(name, VeripbRejects{GCS_VERIPB_REJECTS_HINT}))
+            if (auto problem = veripb_verdict_differs(name, VeripbRejects{GCS_VERIPB_REJECTS_CASES}))
                 fail("the " + what + " mutation: " + *problem);
             println(cerr, "veripb rejected the {} mutation, as expected", what);
             dispose_of_proof_files(name);

@@ -290,7 +290,7 @@ auto main(int, char *[]) -> int
     // instance driven through plain `assume`, which guards the bounds but not
     // the clauses, is rejected --- the gap lemma's case split is left holding
     // the guard it has no goal term to cancel against.
-    check_route_b(rects, 4, 12, total - 1, "unguarded_clauses", VeripbRejects{GCS_VERIPB_REJECTS_PBC}, false);
+    check_route_b(rects, 4, 12, total - 1, "unguarded_clauses", VeripbRejects{GCS_VERIPB_REJECTS_CASES}, false);
 
     println(cerr, "route B probe: the per-firing guarded certificate carries");
     return EXIT_SUCCESS;

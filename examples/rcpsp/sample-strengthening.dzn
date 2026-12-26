@@ -1,0 +1,21 @@
+% A small plain-RCPSP instance for --cumulative-strengthening, written by hand.
+%
+% Every demand on the one resource is even and its capacity is 7, so no set of
+% tasks running together can use more than 6 of it: the CumulativeStrengthening
+% presolver derives a Cumulative of capacity 6 from it, certified by subset-sum
+% strengthening. No benchmark family to hand is guaranteed to have that shape,
+% which is why this file exists.
+
+n_res = 1;
+rc = [ 7 ];
+
+n_tasks = 5;
+d = [ 3, 2, 2, 3, 1 ];
+
+rr = [| 4, 2, 2, 4, 2 |];
+
+suc = [ { 5 },
+        {  },
+        {  },
+        {  },
+        {  } ];

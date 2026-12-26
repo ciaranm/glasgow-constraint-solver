@@ -115,8 +115,9 @@ Per time point, over the clique members whose window covers it:
    `(task, resource)` rather than per pair. The carry *continues the same `pol`*
    as step 1 rather than starting another: the bridges go on the stack, each
    cancelling its task's term, and one saturation clears up after all of it.
-3. **The merge**, `recover_am1_from_pairs`, whose pinned output *is* the
-   unit-height capacity-one row the derived constraint needs. No separate step
+3. **The merge**, `recover_am1_from_pairs`, one `cases` line over the members,
+   whose output *is* the unit-height capacity-one row the derived constraint
+   needs. No separate step
    is required to turn one into the other.
 
 Nothing reaches the OPB; the byte-diff test enforces it.
@@ -126,14 +127,13 @@ Nothing reaches the OPB; the byte-diff test enforces it.
 Measured on the three-task family over five time points: **251 lines, 11 KB, 139
 `pol` steps** — about 28 `pol` per time point for a three-clique.
 
-The shape is `O(k²)` pair derivations plus `O(k)` bridges plus `O(k)` merge steps,
+The shape is `O(k²)` pair derivations plus `O(k)` bridges plus one `cases` line,
 **per time point**, so the whole thing is multiplied by the horizon. At eight
 members and a horizon of a thousand that is order 10⁵ lines per clique.
 
-**None of them stays in the database.** Only the pinned per-time row is ever cited
+**None of them stays in the database.** Only the per-time row is ever cited
 again, so the bridges and the pairwise at-most-ones go one proof level deeper than
-the caller's, the merge induction one deeper again, and both are forgotten on the
-way out — the same dance `recover_am1` and `derive_lifted_cover_cut` do, and for
+the caller's, and are forgotten on the way out — the same dance `recover_am1` and `derive_lifted_cover_cut` do, and for
 the same reason. Emitting them at `Top` instead is what
 [#666](https://github.com/ciaranm/glasgow-constraint-solver/issues/666) was
 about: the `table_layout15` pathology, where a bloated live database cost twelve
@@ -154,13 +154,13 @@ costs two `del` lines per time point — about 0.3% more proof.
 
 The **file** is another matter, and it is unchanged by this. On a real Pack
 clique (`pack008`, ten members over three resources) a time point emits 72 `pol`
-of bridges and pairwise at-most-ones and 14 of merge induction. Recovering a
-whole sub-clique in one step where members share a witnessing row would cut the
-at-most-ones by about a factor of two on the published Pack targets — 1897
-pairwise lines across the twenty of them become 881 — but it needs an induction
-over sub-clique premises rather than pairwise ones, which is a new derivation
-rather than a rearrangement of this one. Since the cost this file was paying was
-the database and not the bytes, it is not done.
+of bridges and pairwise at-most-ones. Recovering a whole sub-clique in one step
+where members share a witnessing row would cut the at-most-ones by about a factor
+of two on the published Pack targets — 1897 pairwise lines across the twenty of
+them become 881. The `cases` merge would take sub-clique premises unchanged, since
+a member's sub-clique row propagates the others in it inactive just as its pairs
+do, but the recipe would have to feed them in. Since the cost this file was paying
+was the database and not the bytes, it is not done.
 
 ## Testing it
 

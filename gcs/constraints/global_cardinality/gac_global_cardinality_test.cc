@@ -410,9 +410,9 @@ auto main(int argc, char * argv[]) -> int
         // Cover values spanning zero, with a bit-aliased {0,1}-domain variable in
         // the Hall set (issue #557): its (== 0)/(== 1) atoms are the complementary
         // pair ~b0/b0, which made the demand-aggregate at-most-one loose and broke
-        // the proof (emit_gcc_demand_pol). Exercises the fixed recover_am1 block
-        // scheme; the closed span-zero case fails a fraction of branching seeds
-        // before the fix.
+        // the proof (emit_gcc_demand_pol). This exercised recover_am1's #557 block
+        // scheme, and now its `cases` line over such a pair; the closed span-zero
+        // case failed a fraction of branching seeds before the fix.
         {{pair{-1, 1}, pair{-1, 1}, pair{0, 1}}, {-1, 0, 1}, {pair{0, 3}, pair{0, 3}, pair{0, 3}}, true},
         // Lower-demand Hall over a span-zero cover with a {0,1}-aliased supplier.
         {{pair{-2, 1}, pair{-2, 1}, pair{-1, 2}}, {-2, -1}, {pair{2, 3}, pair{0, 3}}, false},

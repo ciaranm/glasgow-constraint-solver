@@ -130,8 +130,11 @@ Why each lands where it does:
 
 - **Regular / MDD — upfront wins both, and the advantage *grows* with search.**
   The per-call baseline re-runs a forward+backward DP sweep on *every*
-  `propagate()` and emits `O(states² · |Σ|)` hint-free lines to kill each state
-  — enormous repeated volume (displacement 4–27×). The permanent Top scaffold
+  `propagate()` and, when these were measured, emitted `O(states² · |Σ|)`
+  hint-free lines to kill each state — enormous repeated volume (displacement
+  4–27×). `Regular`'s per-call path now kills a state found unreachable, or
+  left with no in-edges, with one `cases` line, so its displacement is smaller
+  than the table says. The permanent Top scaffold
   is backward chains and static dead lines, with no `red` lines (except
   `Regular`'s canonical run, for an ambiguous automaton), and it is not always
   small: on a large nonogram it is most of `Regular` `Upfront`'s lines (the

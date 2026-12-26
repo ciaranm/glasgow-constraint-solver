@@ -93,13 +93,13 @@ namespace gcs::innards
         {
         };
 
-        /// Emit no bound lemmas before a `~[pruned in lo..hi]` conclusion, so it
-        /// is claimed to be RUP against the equality on its own. This is the
-        /// mutation that tests a design claim rather than an arithmetic step: a
-        /// range literal asserts only order atoms while the equality rows are a
-        /// bit-sum, which is the entire reason
-        /// justify_not_in_range_across_equality exists. If VeriPB accepts this,
-        /// that helper is unnecessary here.
+        /// Empty the case list of a `~[pruned in lo..hi]` conclusion's `cases`
+        /// line, so it is claimed to follow from the equality on its own. This
+        /// is the mutation that tests a design claim rather than an arithmetic
+        /// step: a range literal asserts only order atoms while the equality rows
+        /// are a bit-sum, which is the entire reason for the split on other's
+        /// bound atoms (case_variables_across_equality). If VeriPB accepts this,
+        /// that split is unnecessary here.
         struct OmitBridgeLemmas
         {
         };

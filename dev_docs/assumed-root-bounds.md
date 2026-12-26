@@ -51,8 +51,9 @@ it. There are two cases.
 
 ## Which lines are filtered
 
-The filter applies to everything rendered through `emit_under_reason`, including
-the internal lines a `JustifyExplicitly` writes. Most of the saving is in those
+The filter applies to everything rendered through `emit_under_reason` or
+`emit_cases_proof_line_under_reason`, including the internal lines a
+`JustifyExplicitly` writes. Most of the saving is in those
 internal lines. Each rule is handled as follows:
 
 | rule | handling |
@@ -60,6 +61,7 @@ internal lines. Each rule is handled as follows:
 | unhinted `rup`, `a` | omits freely; VeriPB's unit propagation finds the units |
 | hinted `rup` | omits only a literal with a line to cite, and adds that line's ID to the hints. It goes before the existing ones, but the order does not matter: VeriPB 3.0.2 propagates over the cited lines as a set, so a hint is needed only to be present. A declared bound implied by the bits alone has no line, so it stays in. |
 | `ia` | keeps everything; it is checked term by term against the one line it cites |
+| `cases` | as an unhinted `rup`: every branch is checked by unit propagation, which finds the units |
 | inside a subproof | writes no new unit, since one written there would be scoped to the subproof. It omits a literal whose unit is already written, and an unhinted line also omits a declared bound the bits imply, which needs no unit because the bits hold everywhere |
 
 The feature is off when the assertion level is not `Off`. The external

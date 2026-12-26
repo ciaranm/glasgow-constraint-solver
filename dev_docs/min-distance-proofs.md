@@ -156,24 +156,24 @@ revisiting the encoding.
 
 `u_ij = max{ D[a,b] : a in dom(x_i), b in dom(x_j), D[a,b] >= R_ij }`; tighten
 `z <= u_ij` (or fail the node if the set is empty / below `z_min`). This one is
-not plain RUP — it is a `JustifyExplicitly{emit, ThenRUP::Yes}` with a
-per-value loop over the *smaller* endpoint domain (both work by symmetry; the
-smaller one is cheaper). For each `a in dom(x_loop)` the callback emits one
-`Temporary` line
+not plain RUP — it is a `JustifyUsingCases` split on the in-range values of the
+*smaller* endpoint domain (both work by symmetry; the smaller one is cheaper):
+one `cases` line concluding `[z <= u_ij]` under the two-endpoint reason, with a
+case atom `[x_loop = a]` for each `a in dom(x_loop)`.
 
-    ~[x_loop = a] \/ [z <= u_ij]      (under the two-endpoint reason)
-
-Each is RUP: assume `x_loop = a` and `z > u_ij`; every partner `b` in the other
-domain has either `D[a,b] <= u_ij` (pair clause forces `~u_b`, hence
-`~[x_j=b]`) or `D[a,b] < R_ij` (R clause kills `b`), and the other endpoint's
-at-least-one closes. After the loop, `[z <= u_ij]` is RUP from the derived
-clauses plus `x_loop`'s at-least-one, which `ThenRUP::Yes` concludes. The z
-bound needed to kill each partner comes free from negating `[z <= u_ij]`, so
-the reason is just the two endpoint domains — no z literal. The infeasible case
-(empty `u_ij` set) runs the identical loop under `inference.contradiction`,
-emitting `~[x_loop = a]` with no `[z <= ...]` disjunct; `z >= z_min` is added to
-the reason exactly when a partner needs the pair clause plus the current lower
-bound to die. Cost: `O(|dom(x_loop)|)` temporary lines per strict tightening.
+Each branch closes by propagation: assume `x_loop = a` and `z > u_ij`; every
+partner `b` in the other domain has either `D[a,b] <= u_ij` (pair clause forces
+`~u_b`, hence `~[x_j=b]`) or `D[a,b] < R_ij` (R clause kills `b`), and the
+other endpoint's at-least-one closes. The branch where `x_loop` takes none of
+them is closed by `x_loop`'s at-least-one. (Until the `cases` rule, each branch
+was a `Temporary` lemma `~[x_loop = a] \/ [z <= u_ij]` by RUP, and the
+conclusion a RUP from them.) The z bound needed to kill each partner comes free
+from negating `[z <= u_ij]`, so the reason is just the two endpoint domains — no
+z literal. The infeasible case (empty `u_ij` set) runs the identical split under
+`inference.contradiction`, with no `[z <= ...]` conclusion; `z >= z_min` is
+added to the reason exactly when a partner needs the pair clause plus the
+current lower bound to die. Cost: one `cases` line per strict tightening, with
+`O(|dom(x_loop)|)` case atoms.
 
 ### The conflict-matching upper bound (the interesting one)
 
@@ -226,19 +226,15 @@ mirrors `justify_all_different_hall_set_or_violator` from `justify.cc`:
      `[z <= 0]`, contradicting `z >= t >= 1`;
    - **same-position** (`[x_i=a]`, `[x_i=b]`): the variable's own at-most-one.
 
-   These are combined by the `PolBuilder` layer recurrence: for `i` in
-   `1..|L|-1`, if the layer `i >= 2` multiply the partial by `i`, add the `i`
-   fresh pairwise clauses (`l_i` against each `l_j`, `j < i`), then divide by
-   `i+1`. The invariant is that after literal `i` the partial reads
-   `Sum_{j<=i} ~l_j + i g >= i`. The guard rides the ceil-divisions with an
-   **exact** integer coefficient: entering layer `i` the coefficient is `i-1`;
-   multiply by `i` gives `i(i-1)`; the `i` new clauses add `i` copies of `g`
-   giving `i(i-1) + i = i^2`; and `ceil(i^2 / (i+1)) = i` because
-   `i^2 = (i+1)(i-1) + 1`, so `i^2/(i+1) = (i-1) + 1/(i+1)`. No rounding slack
-   ever accumulates on `g`, which is what keeps the final divide exact. A
-   single-literal `L` has no pair to combine, so the code emits only the
-   trivially-true `~[x_i=c] >= 0`, whose sole job is to cancel that position's
-   at-least-one term below; an empty `L` contributes nothing.
+   These are folded by `recover_am1_from_pairs`, with `g` as its guard, into
+   one `cases` line over the literals of `L` that concludes the guarded
+   at-most-one directly: under its negation `g` is false, so where one literal
+   holds its pairwise clauses propagate the rest false, and where none holds
+   there is nothing to show. (Until then the fold was a `PolBuilder` layer
+   recurrence that carried `g` through the ceil-divisions with an exact
+   coefficient.) A single-literal `L` has no pair to fold, so the code emits
+   only the trivially-true `~[x_i=c] >= 0`, whose sole job is to cancel that
+   position's at-least-one term below; an empty `L` contributes nothing.
 
 2. **Sum and divide.** Add every edge/unmatched at-most-one to every
    non-constant position's at-least-one
@@ -290,18 +286,20 @@ integers, `t* = t - 1` and nothing changes.
 ## Costs and measured numbers
 
 Per strict matching tightening the certificate is `O(|M| p^2)` RUP lines (each
-edge's at-most-one has `<= 2p` literals, hence `O(p^2)` pairwise clauses) plus,
-since #805's shared fold, a fold's worth of `pol`s and one `ia` pin per
-at-most-one and one summing `pol`. All of those are `Temporary`, forgotten when
-the justification scope closes, so they never enter the live database (VeriPB's
-hinted-RUP cost model); the at-least-ones are the tracker's, written on first
-use and cached. The directed test `min_distance_matching_test.cc` pins the
-smallest instance that exercises it: `p=4`, `|A|=5`, and a matching of two edges
-leaving one site unmatched. Its root refutation, the first use, is 85 lines — 62
-guarded pairwise clauses (two edge at-most-ones over eight literals each,
-`C(8,2)` apiece, plus the unmatched site's four literals, `C(4,2)`), one
-at-least-one per position, 14 fold `pol`s, three `ia` pins, one summing `pol`
-and the closing RUP. (Before #805 it was 66 rup lines combined by 4 pol lines.)
+edge's at-most-one has `<= 2p` literals, hence `O(p^2)` pairwise clauses) plus
+one `cases` line per at-most-one for the fold and one summing `pol`. All of
+those are `Temporary`, forgotten when the justification scope closes, so they
+never enter the live database (VeriPB's hinted-RUP cost model); the
+at-least-ones are the tracker's, written on first use and cached. The directed
+test `min_distance_matching_test.cc` pins the smallest instance that exercises
+it: `p=4`, `|A|=5`, and a matching of two edges leaving one site unmatched. Its
+root refutation, the first use, is 71 lines — 62 guarded pairwise clauses (two
+edge at-most-ones over eight literals each, `C(8,2)` apiece, plus the unmatched
+site's four literals, `C(4,2)`), one at-least-one per position, three fold
+`cases` lines, one summing `pol` and the closing RUP. (Before #805 it was 66 rup
+lines combined by 4 pol lines; from #805 until the fold became a `cases` line it
+was 85, with 14 fold `pol`s and three `ia` pins in place of the three `cases`
+lines.)
 
 The grid measurements below bear out the trade. Each is reproducible from a
 checkout with

@@ -908,15 +908,12 @@ auto Disjunctive::install_propagators(Propagators & propagators) -> void
                     return nullopt;
                 };
 
-                map<Integer, vector<vector<ProofLine>>> at_most_ones;
                 for (Integer t = lo; t < hi; ++t) {
                     if (kept(t))
                         continue;
-                    auto & tri = at_most_ones[t];
-                    tri.resize(tasks.size());
                     for (size_t y = 0; y < tasks.size(); ++y)
                         for (size_t x = 0; x < y; ++x)
-                            tri[y].push_back(bridge_pair(tasks[x], tasks[y], t));
+                            static_cast<void>(bridge_pair(tasks[x], tasks[y], t));
                 }
                 vector<ProofLine> result;
                 if (skip_fold)
@@ -935,8 +932,8 @@ auto Disjunctive::install_propagators(Propagators & propagators) -> void
                     // as a bridge is: its premises may be deleted under it,
                     // and a derivation that has happened does not need them.
                     ++overload_instrumentation.fold_derived;
-                    auto line = recover_am1_from_pairs(
-                        *logger, members, at_most_ones[t], rules.overload_cache_bridge ? rules.overload_vocabulary_at : ProofLevel::Temporary);
+                    auto line =
+                        recover_am1_from_pairs(*logger, members, rules.overload_cache_bridge ? rules.overload_vocabulary_at : ProofLevel::Temporary);
                     if (rules.overload_cache_bridge)
                         folds->emplace(make_pair(members_key, t.raw_value), line);
                     result.push_back(line);

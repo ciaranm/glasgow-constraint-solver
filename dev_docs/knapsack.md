@@ -282,10 +282,11 @@ plus `inference.contradiction` closes the call.
 Otherwise the propagator collects the bound and interior inferences:
 `totals[x] ≥ min(w[x])`, `totals[x] ≤ max(w[x])`, and `totals[x] ≠ v`
 for unreachable interior values. For each `x` and each surviving
-layer-`n` state, it emits a terminal `pol` against the relevant
-`g_up.fwd` / `g_dn.fwd` and the OPB equation, followed by per-state
-RUPs `¬state.g_up ∨ (totals[x] ≥ lo) ≥ 1`, then aggregates with
-`(totals[x] ≥ lo) ≥ 1` and `(totals[x] ≤ hi) ≥ 1` so a plain
+layer-`n` state, it emits terminal `pol`s against the relevant
+`g_up.fwd` / `g_dn.fwd` and the OPB equation, then derives
+`(totals[x] ≥ lo) ≥ 1` by one `cases` line over the surviving states'
+`g_up` flags and `(totals[x] ≤ hi) ≥ 1` by one over their `g_dn` flags
+(states sharing a coordinate share its flags, listed once), so a plain
 `JustifyUsingRUP` on the `inference.infer_all` call can close.
 
 A backward pass walks the recorded predecessor map from the surviving
@@ -325,8 +326,9 @@ What remains at `Temporary` in the per-call walk is exactly the
 search-state-dependent pieces: the cap-exceeded `pol` (depends on
 the current totals upper), the lower-bound and interior-hole `pol`
 chains (depend on the current totals domain), and the per-state
-terminal-bound `pol` lines that close the actual `inference.infer_all`
-RUP for the `totals[x] ≥ lo` / `≤ hi` conclusions. Everything else
+terminal-bound `pol` lines and the `cases` lines over them that close the
+actual `inference.infer_all` RUP for the `totals[x] ≥ lo` / `≤ hi`
+conclusions. Everything else
 the per-call needs is already in the database at `Top` or `Current`.
 
 ## Partial sums past `Integer`

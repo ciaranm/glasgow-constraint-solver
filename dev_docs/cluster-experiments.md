@@ -31,8 +31,9 @@ Three instance families, because no one of them exercises the whole rule set:
 ## 1. Build
 
 Needs a C++23 compiler (GCC 13 on Ubuntu 24.04 is the oldest tested; GCC 15 and
-Clang 21 are the development compilers), CMake 3.21+, Python 3.10+, and `veripb`
-3.0.2 or later on `PATH` for anything involving proofs. The top-level `README`
+Clang 21 are the development compilers), CMake 3.21+, Python 3.10+, and a `veripb`
+built from VeriPB's `main` of 4 December 2026 or later on `PATH` for anything
+involving proofs (the 3.0.2 release lacks the `cases` rule). The top-level `README`
 has the full list and the FetchContent dependencies.
 
 ```shell

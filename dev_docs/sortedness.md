@@ -271,14 +271,17 @@ the propagator from `uy[j]`, `ux[phi[j]]` and the count of x's forced `<= U`:
    small-numbers artefact: the count line stays a degree-`j+1` constraint over
    *variable* literals (the forced `x_k`s need not be fixed, only bounded), so
    nothing is constant-folded. Fold it through the pivot bridge (`RANKLB`,
-   `RANKLB2`) and the per-`i` extended-reason lines `(pos[i] != j) v (y[j] <=
-   U)` — all RUP under the reason. **Surjectivity** `Σ_i [pos[i] = j] >= 1` is
-   now honest too (see below), so this case is fully certified.
+   `RANKLB2`), then close by cases on who holds rank `j`: one `cases` line
+   under the reason over the `pos[i] = j` atoms, after the surjectivity `pol`.
+   (Before PR #421, one extended-reason line `(pos[i] != j) v (y[j] <= U)` per
+   `i`, each RUP under the reason, then surjectivity.) **Surjectivity**
+   `Σ_i [pos[i] = j] >= 1` is now honest too (see below), so this case is fully
+   certified.
 3. **Hall** (`U = ux[phi[j]]` but `< j+1` x's forced `<= U`): the tightening is
    a genuine matching argument — the `y`-domains commit some x to a lower
    position, freeing the matched x for `j` — so the simple count is *false* and
-   must not be claimed. The whole bridge (pivot, rank bounds, per-position
-   lines, surjectivity) is shared with case 2 and honest; **the only remaining
+   must not be claimed. The whole bridge (pivot, rank bounds, surjectivity,
+   the rank-holder split) is shared with case 2 and honest; **the only remaining
    assert is the count line `count_U >= j+1` itself**, which needs a Hall
    witness drawing on the `y`-domains.
 
@@ -322,17 +325,18 @@ true, and the case split says when.
 
 - **`lb(y[j])`** mirrors `ub(y[j])` exactly: it uses the "out" flag
   `before[j'][m]` + antisymmetry to *upper*-bound `pos[i]`
-  (`x_i < L ⇒ pos[i] ≤ j-1`), with the same per-position lines and the *same*
-  surjectivity pol. Normalization and order-statistic cases honest; only the
-  Hall count asserted.
+  (`x_i < L ⇒ pos[i] ≤ j-1`), with the same rank-holder `cases` line and the
+  *same* surjectivity pol. Normalization and order-statistic cases honest; only
+  the Hall count asserted.
 - **`lb(x[i]) ≥ ly[jl]` / `ub(x[i]) ≤ uy[jh]`** reduce to a rank bound on `x_i`
   plus the channel. The **intersection** case (`jl = lo_i`, resp.
-  `jh = hi_i-1`) is honest: for every rank `k`, `(pos[i] ≠ k) ∨ (x_i ≥ L)` is
-  RUP under the reason — `k < lo_i` is impossible (`y_k ≤ uy[k] < lx[i] ≤ x_i`
-  would break the channel), and `k ≥ lo_i` gives `x_i = y_k ≥ ly[k] ≥ L`; the
-  at-least-one line for `pos[i]` closes it. When the SCC strictly tightens the
-  rank range past the intersection extremes (`jl > lo_i`), it is a genuine Hall
-  argument and stays asserted.
+  `jh = hi_i-1`) is honest, one `cases` line under the reason over `pos[i]`'s
+  rank atoms: under `pos[i] = k`, `k < lo_i` is impossible
+  (`y_k ≤ uy[k] < lx[i] ≤ x_i` would break the channel), and `k ≥ lo_i` gives
+  `x_i = y_k ≥ ly[k] ≥ L`; the at-least-one line for `pos[i]` closes the rest. (Before PR #421, one RUP
+  clause `(pos[i] ≠ k) ∨ (x_i ≥ L)` per rank.) When the SCC strictly tightens
+  the rank range past the intersection extremes (`jl > lo_i`), it is a genuine
+  Hall argument and stays asserted.
 
 ### The Hall witness (the band)
 
@@ -344,10 +348,13 @@ every outside rank via the channel and a normalized y-bound. Concretely
 (`fail_hall` in `sort.cc`):
 
 - emit `NUY[k]: y_k ≤ uy[k]` (top-down) and `NLY[k]: y_k ≥ ly[k]` (bottom-up) as
-  single-step RUP chains, so each exclusion `(pos[i] ≠ k)` is one-step RUP
-  (`k<a`: `y_k ≤ uy[k] < lx_i`; `k>b`: `y_k ≥ ly[k] > ux_i`);
-- per `i∈S`, the restricted at-least-one `Σ_{k∈[a,b]}[pos[i]=k] ≥ 1` from the
-  root `al1[i]` minus the exclusions;
+  single-step RUP chains, so each outside rank is excluded in one propagation
+  step (`k<a`: `y_k ≤ uy[k] < lx_i`; `k>b`: `y_k ≥ ly[k] > ux_i`);
+- per `i∈S`, the restricted at-least-one `Σ_{k∈[a,b]}[pos[i]=k] ≥ 1` as one
+  `cases` line over `pos[i]`'s outside-rank atoms (`pin_to_band`): each such
+  branch is excluded as above, and the root `al1[i]` closes the rest (before
+  PR #421, one RUP exclusion `(pos[i] ≠ k)` per outside rank, then the
+  restricted at-least-one);
 - pol the restricted-al1s against `inj_k` for `k∈[a,b]` ⟹ `|S| ≤ b−a+1`,
   contradiction. (Empty band `b=a−1` ⟹ a single x with no feasible rank; its
   restricted-al1 is already `0 ≥ 1`.)
@@ -359,7 +366,8 @@ negated-goal assumption** (route a / Cor 2.1): the assumption shifts one
 endpoint of each feasible-rank interval (e.g. `ub(y_j)`: every `x` with
 `ux ≤ U` gets `hi'[i] = min(hi_i, j)`; `lb(x_i)`: `hi'[i] = jl`), `find_band`
 finds the violator, the goal literal (`y_j ≤ U`, `x_i ≥ L`, …) is ORed into the
-assumption-dependent clauses (anchored by a `BNLY`/`BNUY` sortedness chain), and
+assumption-dependent clauses and band `cases` lines (anchored by a `BNLY`/`BNUY`
+sortedness chain), and
 the closing RUP discharges it. The whole `sort_test` suite, the n=20 probe, and
 a 200-seed random sweep verify `s VERIFIED` with **no assertions**; the
 Mehlhorn–Thiel propagator is fully VeriPB-certified. `find_band` returning a

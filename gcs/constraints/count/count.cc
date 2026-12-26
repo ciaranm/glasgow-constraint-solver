@@ -1,6 +1,7 @@
 #include <gcs/constraints/count/count.hh>
 #include <gcs/constraints/count/hints.hh>
 #include <gcs/innards/inference_tracker.hh>
+#include <gcs/innards/proofs/case_variables.hh>
 #include <gcs/innards/proofs/names_and_ids_tracker.hh>
 #include <gcs/innards/proofs/proof_logger.hh>
 #include <gcs/innards/proofs/proof_model.hh>
@@ -182,14 +183,13 @@ auto Count::install_propagators(Propagators & propagators) -> void
             // can't have more that this many occurrences of the value of interest
             auto how_many_is_less_than = Integer(vars.size() - how_many_definitely_do_not) + 1_i;
             auto justf = [&](const ReasonLiterals & reason) -> void {
-                for (const auto & [idx, var] : enumerate(vars)) {
-                    if (! state.domains_intersect(var, value_of_interest)) {
-                        for (const auto & val : state.each_value_immutable(value_of_interest))
-                            logger->emit_rup_proof_line_under_reason(
-                                reason, WPBSum{} + 1_i * (value_of_interest != val) + 1_i * (! get<0>(flags[idx])) >= 1_i, ProofLevel::Temporary);
-                        logger->emit_rup_proof_line_under_reason(reason, WPBSum{} + 1_i * (! get<0>(flags[idx])) >= 1_i, ProofLevel::Temporary);
-                    }
-                }
+                // A var sharing no value with value_of_interest has its flag
+                // false whichever value value_of_interest takes: by cases on that.
+                auto voi_values = case_variables_over_values(value_of_interest, state.each_value_immutable(value_of_interest));
+                for (const auto & [idx, var] : enumerate(vars))
+                    if (! state.domains_intersect(var, value_of_interest))
+                        logger->emit_cases_proof_line_under_reason(
+                            reason, WPBSum{} + 1_i * (! get<0>(flags[idx])) >= 1_i, voi_values, ProofLevel::Temporary);
             };
             // The _or_stop family throughout this propagator, rather than the
             // throwing infer: Count is the failure detector at a large share of
@@ -358,9 +358,10 @@ auto Count::install_propagators(Propagators & propagators) -> void
             // what are the supports on possible values we've seen?
             if (lowest_how_many_must) {
                 auto emit = [&](const ReasonLiterals & reason) -> void {
-                    for (const auto & voi : state.each_value_immutable(value_of_interest))
-                        logger->emit_rup_proof_line_under_reason(reason,
-                            WPBSum{} + 1_i * (value_of_interest != voi) + 1_i * (how_many >= *lowest_how_many_must) >= 1_i, ProofLevel::Temporary);
+                    // Whichever value value_of_interest takes, at least this many
+                    // vars must take it: by cases on that value.
+                    logger->emit_cases_proof_line_under_reason(reason, WPBSum{} + 1_i * (how_many >= *lowest_how_many_must) >= 1_i,
+                        case_variables_over_values(value_of_interest, state.each_value_immutable(value_of_interest)), ProofLevel::Temporary);
                 };
                 auto just = JustifyExplicitly{emit, ThenRUP::Yes, hints::Count{owner}};
                 if (! infer_before_push_or_stop(
@@ -389,13 +390,11 @@ auto Count::install_propagators(Propagators & propagators) -> void
                             }
                     }
 
-                    // Per-voi unconditional lines: emit after all the
-                    // conditionals so they have the full set of pairwise
-                    // facts to RUP-derive against.
-                    for (const auto & voi : voi_set.each())
-                        logger->emit_rup_proof_line_under_reason(reason,
-                            WPBSum{} + 1_i * (value_of_interest != voi) + 1_i * (how_many < *highest_how_many_might + 1_i) >= 1_i,
-                            ProofLevel::Temporary);
+                    // Then the bound by cases on value_of_interest, after all
+                    // the conditionals so that each branch has the full set of
+                    // pairwise facts to RUP-derive against.
+                    logger->emit_cases_proof_line_under_reason(reason, WPBSum{} + 1_i * (how_many < *highest_how_many_might + 1_i) >= 1_i,
+                        case_variables_over_values(value_of_interest, voi_set.each()), ProofLevel::Temporary);
                 };
                 auto just = JustifyExplicitly{emit, ThenRUP::Yes, hints::Count{owner}};
                 if (! infer_before_push_or_stop(
@@ -481,8 +480,21 @@ auto Count::install_propagators(Propagators & propagators) -> void
                         // the pruned range together pin the count into a range
                         // how_many cannot take, exactly as the unsupported-voi
                         // proof above does without the pruning; then the
-                        // pruning itself is RUP over value_of_interest's domain.
+                        // pruning itself is by cases on value_of_interest.
                         auto [how_many_lo, how_many_hi] = state.bounds(how_many);
+                        // The pruning's own terms.
+                        auto pruned_terms = [&](const IntegerVariableID & var, Integer lo, Integer hi) -> WPBSum {
+                            auto result = WPBSum{};
+                            if (fixing)
+                                result += 1_i * (var == lo);
+                            else if (lo == hi)
+                                result += 1_i * (var != lo);
+                            else {
+                                result += 1_i * (var < lo);
+                                result += 1_i * (var >= hi + 1_i);
+                            }
+                            return result;
+                        };
                         for (const auto & v : voi_values.each()) {
                             auto [must, might] = count_range(v);
 
@@ -504,15 +516,8 @@ auto Count::install_propagators(Propagators & propagators) -> void
                                 const auto & var = vars[idx];
                                 // value_of_interest != v, or the pruning holds.
                                 auto unless_v_then_pruned = [&]() -> WPBSum {
-                                    auto result = WPBSum{} + 1_i * (value_of_interest != v);
-                                    if (fixing)
-                                        result += 1_i * (var == lo);
-                                    else if (lo == hi)
-                                        result += 1_i * (var != lo);
-                                    else {
-                                        result += 1_i * (var < lo);
-                                        result += 1_i * (var >= hi + 1_i);
-                                    }
+                                    auto result = pruned_terms(var, lo, hi);
+                                    result += 1_i * (value_of_interest != v);
                                     return result;
                                 };
                                 // var is unfixed and can be v, so it counts towards
@@ -540,12 +545,18 @@ auto Count::install_propagators(Propagators & propagators) -> void
                                             reason, unless_v_then_pruned() + 1_i * (how_many >= count_lo) >= 1_i, ProofLevel::Temporary);
                                     }
                                 }
-
-                                // With value_of_interest fixed, this is the pruning
-                                // itself, which infer_all RUPs next.
-                                if (! voi_single)
-                                    logger->emit_rup_proof_line_under_reason(reason, unless_v_then_pruned() >= 1_i, ProofLevel::Temporary);
                             }
+                        }
+
+                        // Then each pruning by cases on value_of_interest: under
+                        // each value v the lemmas above settle the count, and the
+                        // pruning follows. With value_of_interest fixed there is
+                        // nothing to split, and infer_all RUPs it next.
+                        if (! voi_single) {
+                            auto voi_cases = case_variables_over_values(value_of_interest, voi_values.each());
+                            for (const auto & [idx, lo, hi] : pruned_ranges)
+                                logger->emit_cases_proof_line_under_reason(
+                                    reason, pruned_terms(vars[idx], lo, hi) >= 1_i, voi_cases, ProofLevel::Temporary);
                         }
                     };
                     inference.infer_all(logger, prunings, JustifyExplicitly{emit, ThenRUP::Yes, hints::Count{owner}}, reason);

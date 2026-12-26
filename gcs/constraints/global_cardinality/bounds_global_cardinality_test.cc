@@ -423,7 +423,8 @@ auto main(int argc, char * argv[]) -> int
         // the Hall set (issue #557): the aliased variable's (== 0)/(== 1) atoms are
         // ~b0/b0, a complementary pair, which made the demand-aggregate at-most-one
         // loose and broke the proof. These faithful negative mirrors of the
-        // positive cases above exercise the fixed recover_am1 block scheme. Closed
+        // positive cases above exercise recover_am1 over such a pair (once its #557
+        // block scheme, now a `cases` line). Closed
         // span-zero (the primary reproducer): fails ~half the branching seeds
         // before the fix.
         {{pair{-1, 1}, pair{-1, 1}, pair{0, 1}}, {-1, 0, 1}, {pair{0, 3}, pair{0, 3}, pair{0, 3}}, true},

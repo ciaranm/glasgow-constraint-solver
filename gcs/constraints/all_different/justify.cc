@@ -29,15 +29,14 @@ namespace
                 continue;
 
             vector<ProofLiteralOrFlag> members;
-            vector<vector<ProofLine>> at_most_ones(all_variables.size());
             for (unsigned i = 0; i < all_variables.size(); ++i) {
                 members.push_back(ProofLiteral{all_variables[i] == val});
                 for (unsigned j = 0; j < i; ++j)
-                    at_most_ones[i].push_back(logger.emit_rup_proof_line(
-                        WPBSum{} + 1_i * ! (all_variables[i] == val) + 1_i * ! (all_variables[j] == val) >= 1_i, ProofLevel::Temporary));
+                    logger.emit_rup_proof_line(
+                        WPBSum{} + 1_i * ! (all_variables[i] == val) + 1_i * ! (all_variables[j] == val) >= 1_i, ProofLevel::Temporary);
             }
 
-            value_am1_constraint_numbers.emplace(val, recover_am1_from_pairs(logger, members, at_most_ones, ProofLevel::Top));
+            value_am1_constraint_numbers.emplace(val, recover_am1_from_pairs(logger, members, ProofLevel::Top));
         }
     }
 }

@@ -112,10 +112,10 @@ library. For an introduction to *using* the solver, start with the top-level
   against published optima before spending anything, then the sweeps.
   Start here rather than at the sweep harness.
 - [Per-rule firing counters](rule-counters.md) — what
-  `GCS_SCHEDULING_RULE_STATS` prints for each `Cumulative` and
-  `Disjunctive` propagation rule, what the four numbers mean, and the one
-  way they are easy to misquote: `already_true` is a candidate count on
-  most rows and a detection count on two, and neither is the same
+  `GCS_SCHEDULING_RULE_STATS` prints for each `Cumulative`, `Disjunctive`
+  and `Disjunctive2D` propagation rule, what the four numbers mean, and the
+  one way they are easy to misquote: `already_true` is a candidate count on
+  most rows and a detection count on a few, and neither is the same
   quantity a standalone simulation of a rule reports. Use when deciding
   whether a rule earns its sweep.
 - [Benchmarking](benchmarking.md) — the curated set of benchmarks for
@@ -233,7 +233,8 @@ library. For an introduction to *using* the solver, start with the top-level
   declarative `Reason` variant and lazy `materialise()` that replaced the eager
   `ReasonFunction` thunks. Read alongside `infer-redesign.md`.
 - [Infer rework (implementation notes)](infer-redesign.md) — the as-built
-  justification layer: `JustifyExplicitly` / `JustifyUsingRUP`, the mandatory
+  justification layer: `JustifyExplicitly` / `JustifyUsingRUP` (and
+  `JustifyUsingCases`, added later and described in `constraints.md`), the mandatory
   `ThenRUP` enum, the pay-for-use `SimpleInferenceTracker`, and the typed
   per-constraint assertion hints (`gcs::innards::hints`).
 - [Leaving root-fixed bounds out of reasons](assumed-root-bounds.md) — the

@@ -3,6 +3,7 @@
 #include <gcs/constraints/disjunctive_2d/disjunctive_2d.hh>
 #include <gcs/constraints/disjunctive_2d/hints.hh>
 #include <gcs/constraints/innards/arithmetic_utils.hh>
+#include <gcs/constraints/innards/rule_counters.hh>
 #include <gcs/constraints/innards/task_presence.hh>
 #include <gcs/constraints/innards/window_energy.hh>
 #include <gcs/exception.hh>
@@ -51,6 +52,39 @@ using std::vector;
 
 namespace
 {
+    /**
+     * \brief What each propagation rule here did, over a whole solve.
+     *
+     * One entry per rule family and direction, in the order the propagator runs
+     * them; the two time axes share a row. Time-table edge-finding gets rows of
+     * its own although it shares edge-finding's inference site: both can be
+     * live in one run, and a push is counted under the one whose certificate it
+     * has, which is the split the proof comment makes. See \ref RuleCounters for
+     * what the four numbers mean, and \c dev_docs/rule-counters.md for how to
+     * read them.
+     */
+    enum Disjunctive2DRule
+    {
+        rule_pair_overlap,
+        rule_pair_presence,
+        rule_pair_push_lb,
+        rule_pair_push_ub,
+        rule_relaxation_overflow,
+        rule_relaxation_time_table_lb,
+        rule_relaxation_time_table_ub,
+        rule_relaxation_overload,
+        rule_relaxation_edge_finding_lb,
+        rule_relaxation_edge_finding_ub,
+        rule_relaxation_time_table_edge_finding_lb,
+        rule_relaxation_time_table_edge_finding_ub,
+        rule_zero_area_escape
+    };
+
+    RuleInstrumentation disjunctive_2d_counters{"disjunctive_2d",
+        {"pair_overlap", "pair_presence", "pair_push_lb", "pair_push_ub", "relaxation_overflow", "relaxation_time_table_lb",
+            "relaxation_time_table_ub", "relaxation_overload", "relaxation_edge_finding_lb", "relaxation_edge_finding_ub",
+            "relaxation_time_table_edge_finding_lb", "relaxation_time_table_edge_finding_ub", "zero_area_escape"}};
+
     /// An activity flag the relaxation overload check minted, `flag <->
     /// pos >= t - len + 1 AND pos < t + 1`, and its three reification rows.
     struct RelaxationActivity
@@ -418,11 +452,12 @@ auto Disjunctive2D::prepare(Propagators &, State & initial_state, ProofModel * c
             // to be a plain variable reading as an unsigned magnitude.
             if (! std::holds_alternative<SimpleIntegerVariableID>(res_pos[i]))
                 continue;
-            // The certificate weakens each pair's derived clause up to the
-            // whole guard by naming the literals it is short of, so every
-            // literal in the guard has to be one that can be named --- which
-            // rules out a view, whose conditions reach the proof through their
-            // defining rows instead.
+            // The time-axis position has to be a plain variable too. That was
+            // for the certificate's guard weakening, which named each guard
+            // literal by its atom and so could not take a view's, whose
+            // conditions reach the proof through their defining rows instead.
+            // With the network's goals concluded by cases the weakening is
+            // gone; whether a view would now do is untested.
             if (! std::holds_alternative<SimpleIntegerVariableID>(time_pos[i]))
                 continue;
             if (! is_constant_variable(time_size[i]) && ! std::holds_alternative<SimpleIntegerVariableID>(time_size[i]))
@@ -1037,6 +1072,8 @@ auto Disjunctive2D::install_propagators(Propagators & propagators) -> void
                 return with_extra(generic_reason(vars), lits);
             };
 
+            ++disjunctive_2d_counters[rule_pair_overlap].calls;
+            ++disjunctive_2d_counters[rule_pair_presence].calls;
             for (size_t a = 0; a < active_rects.size(); ++a) {
                 auto i = active_rects[a];
                 if (is_absent(i))
@@ -1097,6 +1134,7 @@ auto Disjunctive2D::install_propagators(Propagators & propagators) -> void
                         // Both present: no separating direction is available
                         // and the pair is infeasible.
                         if (is_present(i) && is_present(j)) {
+                            ++disjunctive_2d_counters[rule_pair_overlap].contradictions;
                             inference.contradiction(
                                 logger, JustifyExplicitly{justify, ThenRUP::Yes, hints::Disjunctive2D{owner}}, reason_for(i, j, rvars));
                             return PropagatorState::DisableUntilBacktrack;
@@ -1121,6 +1159,7 @@ auto Disjunctive2D::install_propagators(Propagators & propagators) -> void
                                 " would overlap one that is present, so it is absent");
                             justify(reason);
                         };
+                        ++disjunctive_2d_counters[rule_pair_presence].firings;
                         inference.infer_equal(logger, *presence[undecided], 0_i,
                             JustifyExplicitly{falsify, ThenRUP::Yes, hints::Disjunctive2D{owner}}, reason_for(i, j, rvars));
                         // i is gone, so there is nothing left to say about it
@@ -1202,6 +1241,13 @@ auto Disjunctive2D::install_propagators(Propagators & propagators) -> void
                     emit_before_pol(forced_before, j, i, forced_j_lb, forced_j_size, forced_i_ub);
                 };
 
+                // A side the blocker rules out whose push has nothing left to
+                // do: the origin is already past it.
+                if (cur_lo > blk_lo - sz && cur_lo >= blk_hi)
+                    ++disjunctive_2d_counters[rule_pair_push_lb].already_true;
+                if (cur_hi < blk_hi && cur_hi <= blk_lo - sz)
+                    ++disjunctive_2d_counters[rule_pair_push_ub].already_true;
+
                 // lb-push: i cannot fit below the blocker, push its origin up to
                 // blk_hi -- capped at cur_hi + 1 (beyond that the domain is
                 // empty).
@@ -1224,6 +1270,7 @@ auto Disjunctive2D::install_propagators(Propagators & propagators) -> void
                         // definition row: bf -> pos_i >= target.
                         emit_before_pol(free_before, j, i, free_j_lb, free_j_size, free_pos[i] < target);
                     };
+                    ++disjunctive_2d_counters[rule_pair_push_lb].firings;
                     inference.infer_greater_than_or_equal(
                         logger, free_pos[i], target, JustifyExplicitly{justify, ThenRUP::Yes, hints::Disjunctive2D{owner}}, reason_for(i, j, rv));
                 }
@@ -1245,11 +1292,14 @@ auto Disjunctive2D::install_propagators(Propagators & propagators) -> void
                         // target: bf -> pos_i <= target.
                         emit_before_pol(free_before, i, j, free_pos[i] >= target + 1_i, free_i_size, free_j_ub);
                     };
+                    ++disjunctive_2d_counters[rule_pair_push_ub].firings;
                     inference.infer_less_than(logger, free_pos[i], target + 1_i,
                         JustifyExplicitly{justify, ThenRUP::Yes, hints::Disjunctive2D{owner}}, reason_for(i, j, rv));
                 }
             };
 
+            ++disjunctive_2d_counters[rule_pair_push_lb].calls;
+            ++disjunctive_2d_counters[rule_pair_push_ub].calls;
             for (size_t a = 0; a < active_rects.size(); ++a) {
                 auto i = active_rects[a];
                 // A push is only sound between two rectangles that are both
@@ -1319,6 +1369,10 @@ auto Disjunctive2D::install_propagators(Propagators & propagators) -> void
                     const auto & members = relaxation_members[time_axis];
                     if (members.size() < 2)
                         continue;
+
+                    ++disjunctive_2d_counters[rule_relaxation_overflow].calls;
+                    ++disjunctive_2d_counters[rule_relaxation_time_table_lb].calls;
+                    ++disjunctive_2d_counters[rule_relaxation_time_table_ub].calls;
 
                     const auto & tpos = 0 == time_axis ? xs : ys;
                     const auto & tsize = 0 == time_axis ? width_var : height_var;
@@ -1551,36 +1605,14 @@ auto Disjunctive2D::install_propagators(Propagators & propagators) -> void
                                 // time-axis disjuncts are gone: the pair is
                                 // separated on the resource axis, under this
                                 // pair's share of the guard. The network's goals
-                                // offer the *whole* guard, so weaken up to it
-                                // with literal axioms, which add a term without
-                                // moving the degree.
+                                // offer the whole guard, but each is concluded by
+                                // cases, so a clause carrying less of it is just
+                                // a stronger line.
                                 PolBuilder clause;
                                 clause.add(clause_lines.at(make_pair(min(i, j), max(i, j))));
                                 clause.add(refute(facts[a], facts[b]));
                                 if (! std::holds_alternative<disjunctive_2d_proof_mutation::SkipOneRefutation>(mutation))
                                     clause.add(refute(facts[b], facts[a]));
-                                for (size_t k = 0;
-                                    k < facts.size() && ! std::holds_alternative<disjunctive_2d_proof_mutation::SkipGuardWeakening>(mutation); ++k) {
-                                    const auto & f = facts[k];
-                                    if (k != a && k != b) {
-                                        clause.add(! tracker.xliteral_for_ensuring(f.t_lo), 1_i, tracker);
-                                        clause.add(! tracker.xliteral_for_ensuring(f.t_hi), 1_i, tracker);
-                                        if (f.t_size)
-                                            clause.add(! tracker.xliteral_for_ensuring(*f.t_size), 1_i, tracker);
-                                        if (f.escape)
-                                            clause.add(*f.escape, 1_i, tracker);
-                                        // The pair's own presences are in its
-                                        // clause already, as its `present = 0`
-                                        // disjuncts.
-                                        if (f.present)
-                                            clause.add(! tracker.xliteral_for_ensuring(*f.present), 1_i, tracker);
-                                    }
-                                    // No refutation mentions a resource-axis
-                                    // bound, so every member's pair of them has
-                                    // to be weakened in.
-                                    clause.add(! tracker.xliteral_for_ensuring(f.r_lo), 1_i, tracker);
-                                    clause.add(! tracker.xliteral_for_ensuring(f.r_hi), 1_i, tracker);
-                                }
                                 // The pair's own resource-axis escapes, which
                                 // are in its clause and in no guard: each is
                                 // false by its size's declared floor, a Top
@@ -1643,6 +1675,7 @@ auto Disjunctive2D::install_propagators(Propagators & propagators) -> void
                                 " t=" + std::to_string(t.raw_value) + " w=" + std::to_string(load.set.size()));
                             emit_certificate(t, load, reason);
                         };
+                        ++disjunctive_2d_counters[rule_relaxation_overflow].contradictions;
                         inference.contradiction(
                             logger, JustifyExplicitly{justify, ThenRUP::Yes, hints::Disjunctive2D{owner}}, reason_for(t, load, nullopt, false));
                         return PropagatorState::DisableUntilBacktrack;
@@ -1695,6 +1728,7 @@ auto Disjunctive2D::install_propagators(Propagators & propagators) -> void
                             emit_certificate(t, load, reason);
                         };
                         auto justification = JustifyExplicitly{justify, ThenRUP::Yes, hints::Disjunctive2D{owner}};
+                        ++disjunctive_2d_counters[lower ? rule_relaxation_time_table_lb : rule_relaxation_time_table_ub].firings;
                         if (lower)
                             inference.infer_greater_than_or_equal(logger, tpos[j], t + 1_i, justification, reason_for(t, load, j, true));
                         else
@@ -1967,6 +2001,17 @@ auto Disjunctive2D::install_propagators(Propagators & propagators) -> void
                     std::sort(ends.begin(), ends.end());
                     ends.erase(std::unique(ends.begin(), ends.end()), ends.end());
 
+                    if (rules.relaxation_overload)
+                        ++disjunctive_2d_counters[rule_relaxation_overload].calls;
+                    if (rules.relaxation_edge_finding || rules.relaxation_time_table_edge_finding) {
+                        ++disjunctive_2d_counters[rule_relaxation_edge_finding_lb].calls;
+                        ++disjunctive_2d_counters[rule_relaxation_edge_finding_ub].calls;
+                    }
+                    if (rules.relaxation_time_table_edge_finding) {
+                        ++disjunctive_2d_counters[rule_relaxation_time_table_edge_finding_lb].calls;
+                        ++disjunctive_2d_counters[rule_relaxation_time_table_edge_finding_ub].calls;
+                    }
+
                     for (auto a : starts)
                         for (auto b : ends) {
                             if (b <= a)
@@ -2031,6 +2076,7 @@ auto Disjunctive2D::install_propagators(Propagators & propagators) -> void
                                     total.emit(*logger, ProofLevel::Temporary);
                                 };
 
+                                ++disjunctive_2d_counters[rule_relaxation_overload].contradictions;
                                 inference.contradiction(
                                     logger, JustifyExplicitly{justify, ThenRUP::Yes, hints::Disjunctive2D{owner}}, ExplicitReason{move(literals)});
                                 return PropagatorState::DisableUntilBacktrack;
@@ -2146,8 +2192,13 @@ auto Disjunctive2D::install_propagators(Propagators & propagators) -> void
                                     if (l <= j_hi)
                                         threshold = l;
                                 }
-                                if (! threshold)
+                                auto & ef_counters = disjunctive_2d_counters[profile.empty()
+                                        ? (starts_inside ? rule_relaxation_edge_finding_lb : rule_relaxation_edge_finding_ub)
+                                        : (starts_inside ? rule_relaxation_time_table_edge_finding_lb : rule_relaxation_time_table_edge_finding_ub)];
+                                if (! threshold) {
+                                    ++ef_counters.already_true;
                                     continue;
+                                }
 
                                 auto low_guard = starts_inside ? a : *threshold;
                                 auto high_guard = starts_inside ? *threshold : b - p_j + 1_i;
@@ -2229,6 +2280,7 @@ auto Disjunctive2D::install_propagators(Propagators & propagators) -> void
 
                                 auto one_too_far = std::holds_alternative<disjunctive_2d_proof_mutation::EdgeFindingOneTooFar>(mutation);
                                 auto justification = JustifyExplicitly{justify, ThenRUP::Yes, hints::Disjunctive2D{owner}};
+                                ++ef_counters.firings;
                                 if (starts_inside)
                                     inference.infer_greater_than_or_equal(
                                         logger, tpos[j], one_too_far ? high_guard + 1_i : high_guard, justification, ExplicitReason{move(literals)});
@@ -2254,6 +2306,8 @@ auto Disjunctive2D::install_propagators(Propagators & propagators) -> void
                 return state.has_single_value(xs[i]) && state.has_single_value(ys[i]) && state.has_single_value(width_var[i]) &&
                     state.has_single_value(height_var[i]);
             };
+            if (strict)
+                ++disjunctive_2d_counters[rule_zero_area_escape].calls;
             for (size_t a = 0; a < active_rects.size(); ++a) {
                 auto i = active_rects[a];
                 if (! fixed(i) || ! zero_area(i) || ! is_present(i))
@@ -2272,6 +2326,7 @@ auto Disjunctive2D::install_propagators(Propagators & propagators) -> void
                             if (h_is_var(r))
                                 lr.push_back(height_var[r]);
                         }
+                        ++disjunctive_2d_counters[rule_zero_area_escape].contradictions;
                         inference.contradiction(logger, JustifyUsingRUP{hints::Disjunctive2D{owner}}, reason_for(i, j, lr));
                         return PropagatorState::DisableUntilBacktrack;
                     }

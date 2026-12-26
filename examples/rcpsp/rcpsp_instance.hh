@@ -1111,6 +1111,138 @@ namespace rcpsp
         return read_jss_stream(in, "jss " + path);
     }
 
+    /// Read a flexible job-shop instance, in the layout of the
+    /// SchedulingLab/fjsp-instances collection (Brandimarte, Hurink, Barnes,
+    /// Dauzere-Peres, Kacem, Fattahi and Behnke-Geiger):
+    ///
+    ///     J  M                                     job count, machine count
+    ///     K  a_1 m p .. m p  a_2 m p .. m p  ..    one line per job
+    ///
+    /// where job `j` has `K` operations in processing order, and its `k`th
+    /// operation can run on any one of `a_k` machines, the `m p` pairs giving
+    /// each such machine (zero-based) and how long the operation takes on it.
+    /// Brandimarte's original files have a third header number, the average
+    /// number of machines per operation, and one-based machines; this reader
+    /// takes the collection's normalised form and rejects anything else rather
+    /// than guessing which it was given.
+    ///
+    /// \par How a flexible job shop lands in an RCPSP Instance
+    ///
+    /// As a *multi-mode* one, which is what it is: an operation is an activity,
+    /// and each machine it may run on is one of its modes, with that machine's
+    /// processing time and a demand of one on that machine and nothing else.
+    /// Operations are numbered job-major, so index order is a topological order
+    /// of the job chains, and each consecutive pair in a job is a
+    /// finish-to-start precedence. Every machine is a capacity-one renewable
+    /// resource, and there are no non-renewable ones.
+    ///
+    /// So `--modes element` posts one Cumulative per machine over every
+    /// operation that might use it, with element-linked variable durations and
+    /// heights, and `--modes optional` posts one optional task per operation
+    /// and eligible machine, present exactly when that machine is chosen ---
+    /// which, with `--unary disjunctive`, is one optional Disjunctive per
+    /// machine, the standard model of the problem.
+    [[nodiscard]] inline auto read_fjs_stream(std::istream & in, const std::string & description) -> Instance
+    {
+        std::string dims_line;
+        while (std::getline(in, dims_line))
+            if (dims_line.find_first_not_of(" \t\r") != std::string::npos)
+                break;
+
+        long long n_jobs = 0, n_machines = 0;
+        {
+            std::istringstream ds{dims_line};
+            long long extra = 0;
+            if (! (ds >> n_jobs >> n_machines))
+                throw std::runtime_error{"not a flexible job-shop instance: no line giving a job count and a machine count"};
+            if (ds >> extra)
+                throw std::runtime_error{"not a flexible job-shop instance in the normalised layout: the first line has more than a job count and a "
+                                         "machine count (Brandimarte's original layout has a third number, and one-based machines)"};
+        }
+        if (n_jobs < 1 || n_machines < 1 || n_jobs > 100000 || n_machines > 100000)
+            throw std::runtime_error{"not a flexible job-shop instance: implausible job or machine count"};
+
+        auto next = [&](const char * what) -> long long {
+            long long v = 0;
+            if (! (in >> v))
+                throw std::runtime_error{std::string{"flexible job-shop instance ended while reading "} + what};
+            return v;
+        };
+
+        Instance inst;
+        auto um = static_cast<std::size_t>(n_machines);
+        inst.capacities.assign(um, gcs::Integer{1});
+
+        for (long long j = 0; j != n_jobs; ++j) {
+            auto n_ops = next("an operation count");
+            if (n_ops < 1 || n_ops > 100000)
+                throw std::runtime_error{
+                    "malformed flexible job-shop instance: job " + std::to_string(j) + " has " + std::to_string(n_ops) + " operations"};
+            for (long long k = 0; k != n_ops; ++k) {
+                auto n_alts = next("a count of eligible machines");
+                if (n_alts < 1 || n_alts > n_machines)
+                    throw std::runtime_error{"malformed flexible job-shop instance: an operation of job " + std::to_string(j) + " has " +
+                        std::to_string(n_alts) + " eligible machines"};
+                std::vector<Mode> modes;
+                std::vector<char> seen(um, 0);
+                for (long long a = 0; a != n_alts; ++a) {
+                    auto machine = next("a machine index");
+                    auto duration = next("a processing time");
+                    if (machine < 0 || machine >= n_machines)
+                        throw std::runtime_error{"malformed flexible job-shop instance: job " + std::to_string(j) + " names machine " +
+                            std::to_string(machine) + ", which is outside 0.." + std::to_string(n_machines - 1)};
+                    if (duration < 1)
+                        throw std::runtime_error{"malformed flexible job-shop instance: job " + std::to_string(j) +
+                            " has a processing time below one, which this model does not take"};
+                    if (seen[static_cast<std::size_t>(machine)])
+                        throw std::runtime_error{"malformed flexible job-shop instance: an operation of job " + std::to_string(j) +
+                            " lists machine " + std::to_string(machine) + " twice"};
+                    seen[static_cast<std::size_t>(machine)] = 1;
+                    std::vector<gcs::Integer> demands(um, gcs::Integer{0});
+                    demands[static_cast<std::size_t>(machine)] = gcs::Integer{1};
+                    modes.push_back(Mode{.duration = gcs::Integer{duration}, .demands = std::move(demands), .nonrenewable = {}});
+                }
+
+                auto task = inst.n_tasks++;
+                if (inst.n_tasks > 1000000)
+                    throw std::runtime_error{"flexible job-shop instance has more operations than this reader will build"};
+                if (k > 0)
+                    inst.precedences.emplace_back(task - 1, task);
+                inst.modes.push_back(std::move(modes));
+            }
+        }
+
+        // As for read_mm_stream: the single-mode figures hold the smallest over
+        // each task's modes, which is what keeps the lower-bounding helpers
+        // valid.
+        inst.durations.reserve(static_cast<std::size_t>(inst.n_tasks));
+        inst.demands.assign(um, std::vector<gcs::Integer>(static_cast<std::size_t>(inst.n_tasks), gcs::Integer{0}));
+        for (std::size_t i = 0; i != inst.modes.size(); ++i) {
+            auto d = inst.modes[i].front().duration;
+            for (const auto & m : inst.modes[i])
+                d = std::min(d, m.duration);
+            inst.durations.push_back(d);
+            for (std::size_t r = 0; r != um; ++r) {
+                auto h = inst.modes[i].front().demands[r];
+                for (const auto & m : inst.modes[i])
+                    h = std::min(h, m.demands[r]);
+                inst.demands[r][i] = h;
+            }
+        }
+
+        inst.description = description + " jobs=" + std::to_string(n_jobs) + " machines=" + std::to_string(n_machines) +
+            " operations=" + std::to_string(inst.n_tasks);
+        return inst;
+    }
+
+    [[nodiscard]] inline auto read_fjs_file(const std::string & path) -> Instance
+    {
+        std::ifstream in{path};
+        if (! in)
+            throw std::runtime_error{"could not open instance file: " + path};
+        return read_fjs_stream(in, "fjs " + path);
+    }
+
     [[nodiscard]] inline auto read_file(const std::string & path) -> Instance
     {
         std::ifstream in{path};

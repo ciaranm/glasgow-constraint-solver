@@ -47,8 +47,9 @@ Four things to know before touching it.
 - **A diagram over no variables with an empty accepting list reported
   solutions** until #1366 (#1329). Nothing propagated, since the propagator
   only removes values, and VeriPB rejected the proof. Only the C++ API and the
-  `.scp` reader can post it; MiniZinc's binding throws on the same shape
-  instead (#1336). It is now an initial contradiction.
+  `.scp` reader can post it; MiniZinc's binding threw on the same shape
+  instead (#1336), until `fzn_mdd.mzn` decided an empty `x` as false (#1006).
+  It is now an initial contradiction.
 - **It is 75 to 94 times Gecode's instructions at equal node and solution
   counts** (#1338). The graph is a nest of hash containers held as
   backtrackable state, and
@@ -76,7 +77,7 @@ An assignment is accepted when, starting at node 0 of layer 0, every
 after `vars[n − 1]` is in `accepting_terminals`. Node 0 of layer 0 is the root;
 there is no separate "true" node, and any subset of the last layer can accept.
 
-The constructor (`mdd.cc:448–486`) checks that `nodes_per_layer` has `n + 1`
+The constructor (`mdd.cc:448–484`) checks that `nodes_per_layer` has `n + 1`
 entries and starts with 1, that `layer_transitions` has `n` layers and each has
 exactly `nodes_per_layer[i]` node maps, and every transition value against
 `±(2⁶⁰ − 1)` (`require_bounded`, since #1215). Since #1333 it also checks that
@@ -115,8 +116,11 @@ used to be accepted and never read; they are now refused.
     pinned at index 0 of layer 0, the true node `T` (node 0) joins layer `L`,
     and `T` is the only accepting terminal. Set labels are expanded one value at
     a time (`fzn_glasgow.cc:531–540`, `1175–1180`). A non-deterministic edge set
-    is refused with a pointer to `mdd_nondet`. Six kinds of shape that pass
-    the standard library's assertions go wrong (#1336): an empty `x`, a
+    is refused with a pointer to `mdd_nondet`. An empty `x` is decided as
+    unsatisfiable in `fzn_mdd.mzn` itself since #1006, as the standard library
+    reads it, and never reaches the binding. Six kinds of shape that pass
+    the standard library's assertions went wrong (#1336), and all but the
+    first still do: an empty `x`, a
     second node at level 1, a node at a level outside `1..L+1` with or without
     edges (`level` 9, 5 or 0; with edges, MiniZinc warns "undefined result
     becomes false in Boolean context", and the decomposition makes them
@@ -334,7 +338,7 @@ an enumeration and a write, read, write round trip.
   inference has to keep the lemmas above it.
 - **Per removed value:** a RUP line at `Off`, an `a` line at `Definitions`,
   `Links` and `Inferences`, and nothing at `Backtracking`, where
-  `ProofLogger::infer` returns before writing (`proof_logger.cc:537`), so a
+  `ProofLogger::infer` returns before writing (`proof_logger.cc:597`), so a
   `Backtracking` proof holds only the backtracks and the solution lines.
   Above `Off` the family writes nothing else: no chains, no lemmas.
 - **Deleted:** the lemmas and the inferences of a level, by `del range` on
@@ -613,7 +617,7 @@ offset is refused outside the same range (#1214).
    passed a materialised `ReasonLiterals` and had the same copy, which cost
    only with proofs off, since with proofs on its default short reason is one
    flag; #1445 ended that copy too, converting the reason to one `Reason` at
-   the call's first pruning (`regular_legacy.cc:428-429`; see
+   the call's first pruning (`regular_legacy.cc:421-422`; see
    [`regular.md`](regular.md), the reason side).
 3. **The proof side.** Per value throughout, with no width gate: one RUP per
    removed value; one backward chain per node and value; and in the OPB one row
@@ -763,7 +767,7 @@ support (#1352); `MDD`'s finds the one target by `find_transition`
   efficiency](#interval-efficiency)).
 - **Assertion** — `vars[i] ≠ v ∨ ¬reason`, at `Definitions`, `Links` and
   `Inferences`; at `Backtracking` nothing is written for a removal
-  (`proof_logger.cc:537`). There is no explicit contradiction:
+  (`proof_logger.cc:597`). There is no explicit contradiction:
   a conflict is a variable's last value being removed, in the same shape, and
   the backtrack closes it. When no accepting node is reachable, the first
   variable loses all its values and the loop stops at the wipeout; the other
@@ -823,7 +827,7 @@ support (#1352); `MDD`'s finds the one target by `find_transition`
   when it is on the path. Seeded (`--seed=N`).
 - **`scp_reader_test`**: `read_scp: mdd enumerates correctly`, and the write,
   read, write round trip.
-- **MiniZinc:** `minizinc-mdd` runs `tests/mddtest.mzn`, the XCSP3 reference
+- **MiniZinc:** `minizinc-mdd` runs `tests/mdd/basic.mzn`, the XCSP3 reference
   example, against MiniZinc's default solver, with proofs. No `--fzn-pattern`.
 - **XCSP3:** `xcsp_mdd`, `tests/mdd.xml`, against ACE's cached solutions, with
   proofs.
@@ -1034,9 +1038,9 @@ not justify, and VeriPB rejected it (#1329).
 
 ### Known limitations
 
-- **MiniZinc's `mdd` with an empty `x`, a second node at level 1, a node at a
-  level outside `1..L+1`, or no nodes gives an error or undefined behaviour**
-  (#1336).
+- **MiniZinc's `mdd` with a second node at level 1, a node at a level outside
+  `1..L+1`, or no nodes gives an error or undefined behaviour** (#1336). An
+  empty `x` did too, until #1006.
 - **It is slow:** two orders of magnitude more instructions than Gecode at the
   same node and solution counts, mostly in copying its graph at every node
   (#1338).
@@ -1066,14 +1070,14 @@ not justify, and VeriPB rejected it (#1329).
    writes the rows the contradiction is RUP against, and install the
    contradiction from `install_propagators` with
    `Propagators::install_initial_contradiction`, as `all_different.cc:68–74`,
-   `element.cc:191–194`, `In` and `Table` do; return `false` only when 0 is
+   `element.cc:220–225`, `In` and `Table` do; return `false` only when 0 is
    accepting. The fact-check built both placements: the empty accepting list
    then gives no solution, `VERIFIED UNSATISFIABLE` at `Off` and accepted at
    `Definitions`, `Links` and `Inferences`; and, in the constructor, every
    target and terminal checked against its layer. Both shapes are in
    `mdd_test`.
 2. **Fix the MiniZinc binding's shapes** (#1336): post a contradiction for
-   `L = 0` or `N = 0`; drop every edge whose source level is outside `1..L`,
+   `N = 0` (`L = 0` is done, in `fzn_mdd.mzn`, by #1006); drop every edge whose source level is outside `1..L`,
    then every node at a level outside `1..L+1`, and the nodes other than node 1
    at level 1 with their out-edges, since no root path uses any of them. Small,
    with new `minizinc/tests` lanes (#1006 is

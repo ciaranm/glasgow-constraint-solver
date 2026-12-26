@@ -342,8 +342,9 @@ auto main(int, char *[]) -> int
     {
         auto [durations, work] = tight_instance(4);
         auto lo = offset, hi = offset + work - 1;
-        check_refutation(durations, lo, hi, comparator_network_mutation::DropPositivity{}, "drop_positivity", VeripbRejects{GCS_VERIPB_REJECTS_PBC});
-        check_refutation(durations, lo, hi, comparator_network_mutation::SwapDurations{}, "swap_durations", VeripbRejects{GCS_VERIPB_REJECTS_PBC});
+        check_refutation(
+            durations, lo, hi, comparator_network_mutation::DropPositivity{}, "drop_positivity", VeripbRejects{GCS_VERIPB_REJECTS_CASES});
+        check_refutation(durations, lo, hi, comparator_network_mutation::SwapDurations{}, "swap_durations", VeripbRejects{GCS_VERIPB_REJECTS_CASES});
         check_refutation(durations, lo, hi, comparator_network_mutation::RupGap{}, "rup_gap", VeripbRejects{GCS_VERIPB_REJECTS_RUP});
         // Accepted, and expected to be: with every duration pinned, propagation
         // reaches a muxed duration's positivity without the case split. Asserted
