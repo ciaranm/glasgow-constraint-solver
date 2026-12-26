@@ -25,7 +25,7 @@
 > 2026-09-26](#re-audit-2026-09-26) and [Re-audit,
 > 2026-10-08](#re-audit-2026-10-08). Already open and touching this family: #843
 > (`NValue`'s encoding is per value), #876 (the `GAC` arm has no large-domain
-> row), #488 (`NValue`'s occurrence rows disagree with cake's), #944 (Hall
+> row), #944 (Hall
 > proofs cost values × variables²), #868 (cross-solver). More to file from [Next
 > steps](#next-steps). Tracked under #871.
 
@@ -451,9 +451,10 @@ w_v  ⇔  Σ_{i : v ∈ D(X_i)} X_i=v ≥ 1              flag v[id][v], halves [
 Σ_v w_v − BinEnc(Z) = 0                            labelled le / ge
 ```
 
-The thesis, and cake, sum over **every** `i` in the flag's definition. Ours sums
-only over the variables whose initial domain holds `v`. That is #488, and it is
-why `nvalue` is `none` rather than `strict` in the chain. It is **linear in the
+The thesis sums over **every** `i` in the flag's definition. Ours sums
+only over the variables whose initial domain holds `v`. cake sums over the same
+variables since CakeML `aaefa85ea`; before that it took all of them, which was
+#488. The encoding is **linear in the
 width of the union of the domains**, which is #843: at widths `10³` and `10⁴`,
 14,032 and 140,032 OPB rows.
 
@@ -499,16 +500,17 @@ rebuilds from the `.scp`, which is written from the same object.
 |---|---|---|---|
 | `count_sat`, `count_unsat` | full workflow 2 | `strict` | — |
 | `among_sat`, `among_unsat`, `among_out_of_bounds_sat` | full workflow 2 | `strict` (since 2026-11-23) | — |
-| `nvalue_sat`, `nvalue_unsat`, `nvalue_neg_sat` | full workflow 2 | `none` | #358, and the occurrence-row membership of #488 |
+| `nvalue_sat`, `nvalue_unsat`, `nvalue_neg_sat` | full workflow 2 | `none` | #358: one boundary `ge` row per variable |
 | `global_cardinality_{sat,unsat,closed_sat,closed_unsat}` | full workflow 2 | `none` | #358 |
 | `global_cardinality_gac_{sat,unsat,closed_sat}` | full workflow 2 | `none` | #358 |
 
 All 14 report `OK: full workflow-2 chain passed` at `347e2f8c`, with
-`cake_pb_cp` and `opbdiff` on the path. Two divergences are real rather than
-shared gaps. #488 shows up as elaboration failures on about 4 in 43
-`n_value_test` instances per seed (measured in #488, not re-measured here), none
-of them among the curated cases. **#1193**, found since by #1187's review and
-open, is the second: our OPB spells a {0,1} variable's eq atoms as its bit and
+`cake_pb_cp` and `opbdiff` on the path. #488 used to show up as elaboration
+failures on about 4 in 43 `n_value_test` instances per seed, none of them among
+the curated cases. With cake's rows now over the same variables as ours, 15 seeds
+of `n_value_test` with `GCS_TEST_CAKE=1` give 690 instances through the chain and
+no failure (2026-12-26, CakePB `develop-cp` `03c8b13`). One divergence is real
+rather than a shared gap. **#1193**, found since by #1187's review and open: our OPB spells a {0,1} variable's eq atoms as its bit and
 cake's as `eq0` / `eq1`. So a `GlobalCardinality` Hall `pol` over such a
 variable with both its values in the set, or an `Among` `pol` over a sum row
 holding such a variable with both its values in `S` (ours writes its two atoms

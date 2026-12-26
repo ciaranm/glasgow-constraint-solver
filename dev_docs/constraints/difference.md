@@ -123,8 +123,8 @@ Degenerate cases, each checked:
     integers in either operand position, and a view operand is written and
     read as a view term, `((x + 2) (y + -1) -3)`. The reader used to refuse
     those ("expected an atom, found a list"), as it did every view operand.
-    `cake_pb_cp` has no `difference` keyword (see [Cake
-    conformity](#cake-conformity)).
+    `cake_pb_cp` has read `difference` since CakeML `4dea5ec8f` (see [Cake
+    conformity](#cake-conformity)), though not a view operand.
 
 `examples/difference_chain` (`--variant=global`) and `examples/rcpsp`
 (`--variant=global`, and `--machine=difference` for conditional edges) post
@@ -341,20 +341,23 @@ Rules 4 to 7 are plain RUPs and cite no label. Under the presolver the cited
 rows are the donors' own (`@c[<donor id>]`, named through
 `ConstraintProofModelData::primary_row_role`), and no `e<i>` row exists; that
 naming contract is [`difference_logic.md`](../presolvers/difference_logic.md)'s.
-The `e<i>` roles are this family's own invention: no `cake_pb_cp` keyword
-re-derives them.
+The `e<i>` roles were this family's own invention, and `cake_pb_cp` re-derives
+them under the same names.
 
 ### Cake conformity
 
-**Not conformant, and not reachable.** `cake_pb_cp` has no `difference`
-keyword: on every `.scp` this audit tried it prints `unsupported constraint:
-difference` and **exits 0** with an empty output, so a harness that only checks
-the exit status would pass. There is no `scp_chain_*` case for the family, and
-none could pass today. The rows themselves are ordinary two-term linear rows,
-so a cake keyword would be small, but it is cake's to add (upstream).
+| Case | Chain | `opbdiff` |
+|---|---|---|
+| `scp_chain_difference_sat` (three edges, one conditional, enumerate) | full workflow 2 | `strict` |
+| `scp_chain_difference_unsat` (a cycle of weight −1) | full workflow 2 | `strict` |
 
-The presolver route is the opposite case: the rows it cites are the donors',
-which cake does re-derive, so a presolved model's `.opb` is whatever the donor
+`cake_pb_cp` has encoded `difference` since CakeML `4dea5ec8f`, at our request
+(#1417): one linear row per edge, under our `e<i>` labels (2026-12-26, CakePB
+`develop-cp` `03c8b13`). An edge with a view operand is outside the chain, since
+cake's grammar has no view terms.
+
+The presolver route cites the donors' rows,
+which cake also re-derives, so a presolved model's `.opb` is whatever the donor
 families' conformity is ([`comparison.md`](comparison.md),
 [`linear.md`](linear.md)).
 
@@ -1313,7 +1316,7 @@ What the tests do **not** cover:
 - **Holey wide domains**, and so the crawl. The only wide domains in
   `difference_constraints_test.cc` are `run_overflow_test`'s whole-range
   chains; the large-domain audit row is wide but has no holes.
-- **`cake_pb_cp`**: no chain case can exist (no keyword).
+- **`cake_pb_cp`**: a view operand, which cake's grammar has no term for.
 - **Proofs above `AssertionLevel::Off`**: none in the suite. This audit ran
   each rule's fixture at `Inferences` (all `UNDER ASSERTIONS` with the right
   conclusion) and the benchmarks at `Links` and `Inferences`; its fact-check
@@ -1571,8 +1574,8 @@ with `comparison`.
   wrongly. Carrying every potential, distance and bound wide through the
   heaps and the simplification stage was judged not worth it for weights
   this close to `2^60`.
-- **`cake_pb_cp` cannot check this family at all.** The `.scp` writer's view
-  operands do read back now, so the solver can re-solve its own `.scp`.
+- **`cake_pb_cp` cannot check an instance with a view operand**, because its
+  grammar has no view terms. The solver can re-solve its own `.scp`.
 - **Root simplification can dominate a dense unconditional model**, at 82% of
   the solve on Example 8; `simplifying_at_root(false)` (or `--simplify off`)
   is the switch.
@@ -1622,7 +1625,7 @@ Ranked by value for cost.
    so it never needs a wake. Trivial; stops over-reporting hole sensitivity for
    non-Boolean conditions and saves interior wakes. Not worth an issue on its
    own.
-6. **A cake keyword for `difference`**, and then chain cases. Upstream.
+6. *Done (#1417).* **A cake keyword for `difference`**, and chain cases.
 7. **#1072**, the predecessor bound already at the top. Low priority, as the
    issue says.
 8. **#594**, zero-weight-cycle unification. The counters say it would fire on

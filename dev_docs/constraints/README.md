@@ -236,8 +236,7 @@ variant](TEMPLATE.md#the-presolver-variant).
   literal, and a clause of 128 literals or more watches two of them; that
   clause is now 0.03%. Three times as fast as Gecode on `grid-colouring`, in
   the same sitting. The half-reified forms reach
-  only CPMpy and the `.scp`, and cannot chain through cake yet, which has no
-  rule for them (#1100).
+  only CPMpy and the `.scp`, and chain through cake (#1100).
 - [`parity.md`](parity.md) — `ParityOdd`, and the certified GF(2) system that
   `ParitySystem` and the `parity_system_gathering` presolver run over many XORs.
   No front end reaches the system (#983). On the one corpus model where parity

@@ -219,6 +219,17 @@ add_scp_chain_test(binary_equals_unsat    none)
 add_scp_chain_test(and_sat      none)
 add_scp_chain_test(or_sat       none)
 
+# strict: the half-reified and_if / or_if, which are and / or's `pos` row alone.
+# cake_pb_cp has encoded them since CakeML b4a1c2896 (#1100). Unlike and_sat and
+# or_sat above, these are over 0..3 variables, so there is no {0,1} bound line to
+# differ and the rows match by label. The sat cases enumerate both sides of the
+# condition (34 and 58 solutions); the unsat ones hold the condition true and let
+# a linear row contradict the literals.
+add_scp_chain_test(and_if_sat    strict)
+add_scp_chain_test(and_if_unsat  strict)
+add_scp_chain_test(or_if_sat     strict)
+add_scp_chain_test(or_if_unsat   strict)
+
 # none (chain-only): parity (ParityOdd). cake's `parity (Xs) Y` encodes Y = XOR(Xs);
 # the solver's bare odd-parity XOR(Xs)=1 is written as `parity (Xs) 1`. cake builds
 # the same chain of arc-consistent XOR gadgets the solver does (seed + 4 clauses per
@@ -244,6 +255,16 @@ add_scp_chain_test(inverse_offsets_sat  none)
 # The same variable twice in X: each of its values asks one Y to name both
 # entries, and the contradiction rules them out one at a time (#1047).
 add_scp_chain_test(inverse_aliased_unsat  none)
+
+# strict: inverse_injective, Inverse's form with X shorter than Y, which cake_pb_cp
+# has encoded since CakeML 4dea5ec8f (#1417). X's domains reach one past Y's indices
+# at each end on purpose, as min_distance's do below: an index at a variable's bound
+# would make cake write that bound's ge-literal definition with a 0 coefficient
+# where the solver writes 1 (#358). The solver leaves these rows unlabelled, so
+# opbdiff pairs them with cake's by order. sat has 192 solutions: 12 injections, times the
+# 16 values of the two Ys no X points at. unsat makes X0 = X1.
+add_scp_chain_test(inverse_injective_sat    strict)
+add_scp_chain_test(inverse_injective_unsat  strict)
 
 # strict: `in` (membership). cake_pb_cp's parser takes the candidate list first
 # then the variable -- (id in (values...) var). A constant candidate contributes
@@ -350,6 +371,19 @@ add_scp_chain_test(lex_less_equal_if_sat      none)
 add_scp_chain_test(lex_greater_than_iff_sat   none)
 add_scp_chain_test(lex_greater_equal_iff_sat  none)
 add_scp_chain_test(lex_less_than_iff_sat      none)
+
+# none (chain-only): the negated lex forms, `_not` and `_not_if`, which cake_pb_cp
+# has read since CakeML 97bbcd816 (#1417). The solver's rows are unlabelled where
+# cake's are labelled, so opbdiff pairs them by order and reports differences, as
+# for the cases above.
+add_scp_chain_test(lex_less_than_not_sat         none)
+add_scp_chain_test(lex_less_equal_not_sat        none)
+add_scp_chain_test(lex_greater_than_not_sat      none)
+add_scp_chain_test(lex_greater_equal_not_sat     none)
+add_scp_chain_test(lex_less_than_not_if_sat      none)
+add_scp_chain_test(lex_less_equal_not_if_sat     none)
+add_scp_chain_test(lex_greater_than_not_if_sat   none)
+add_scp_chain_test(lex_greater_equal_not_if_sat  none)
 add_scp_chain_test(lex_less_equal_iff_sat     none)
 
 # none (chain-only), but for the one strict case at the end: global
@@ -880,3 +914,19 @@ add_scp_chain_test(min_distance_sat              strict)
 add_scp_chain_test(min_distance_unsat            strict)
 add_scp_chain_test(min_distance_requirements_sat strict)
 add_scp_chain_test(min_distance_maximize_opt     strict)
+
+# strict: difference, a set of x - y <= d edges, each half-reified on a condition if
+# it carries one. cake_pb_cp has encoded it since CakeML 4dea5ec8f (#1417), one
+# linear row @c[id][e<i>] per edge. The condition is over a 0..3 variable to keep
+# clear of the {0,1} divergence. sat enumerates both sides of the condition (103
+# solutions); unsat holds it true, which closes a cycle of weight -1.
+add_scp_chain_test(difference_sat    strict)
+add_scp_chain_test(difference_unsat  strict)
+
+# none (chain-only): subgraph, two clauses @c[id][sgf<e>] / [sgt<e>] per edge, which
+# cake_pb_cp has encoded since CakeML 4dea5ec8f (#1417). Node and edge variables are
+# {0,1} by definition, so this family always meets #1193: the solver writes [n = 1]
+# as i[n][b0] and cake as i[n][eq1]. Its inferences are RUP, which reads through the
+# difference, so the chain verifies.
+add_scp_chain_test(subgraph_sat    none)
+add_scp_chain_test(subgraph_unsat  none)

@@ -1,0 +1,1 @@
+( (version 1) (variables (X0 0 2) (X1 0 2) (Y0 0 2) (Y1 0 2) (B 0 3)) (constraints (_1 lex_greater_than_not_if (B >= 1) (X0 X1) (Y0 Y1))) (prob_type enumerate) )

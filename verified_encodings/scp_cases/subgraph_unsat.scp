@@ -1,0 +1,1 @@
+( (version 1) (variables (N0 0 1) (N1 0 1) (N2 0 1) (E0 0 1) (E1 0 1)) (constraints (_1 subgraph (0 1) (1 2) (N0 N1 N2) (E0 E1)) (_2 lin_less_equal (1 N0 1 N1 1 N2) 1) (_3 lin_greater_equal (1 E0 1 E1) 1)) (prob_type enumerate) )
