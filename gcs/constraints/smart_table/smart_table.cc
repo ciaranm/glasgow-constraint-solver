@@ -144,7 +144,17 @@ namespace
     // Shorthands
     using VariableDomainMap = unordered_map<IntegerVariableID, vector<Integer>>;
     using TreeEdges = vector<vector<SmartEntry>>;
-    using Forest = vector<TreeEdges>;
+
+    // One connected component of a tuple: its entries by level, and each
+    // underlying variable they name, once. No variable is in two trees of one
+    // forest.
+    struct Tree
+    {
+        TreeEdges edges;
+        vector<IntegerVariableID> vars;
+    };
+
+    using Forest = vector<Tree>;
 
     auto deview(IntegerVariableID v) -> IntegerVariableID
     {
@@ -477,6 +487,13 @@ namespace
         // Initialise unsupported values to everything in each variable's current domain.
         VariableDomainMap unsupported = current_domains;
 
+        // What the tuple being looked at supports. Each tree resets its own
+        // variables here before it is filtered, and reads no others, so one map does
+        // for every tree of every tuple. Copying the whole scope's domains for each
+        // tree instead made a tuple of many small trees quadratic in the scope
+        // (issue #1128).
+        VariableDomainMap supported_by_tuple{};
+
         // Check that feasible tuples are still feasible
         // and also have them remove values from "unsupported" that they support
         for (unsigned int tuple_idx = 0; tuple_idx < tuples.size(); ++tuple_idx) {
@@ -497,15 +514,14 @@ namespace
             // are the tuple's connected components, so no tree's filtering reads
             // another's.
             const auto & forest = forests[tuple_idx];
-            vector<VariableDomainMap> supported_by_trees;
-            supported_by_trees.reserve(forest.size());
             bool tuple_feasible = true;
             for (const auto & tree : forest) {
-                // Initialise supported by tree to current variable domains
-                auto & supported_by_tree = supported_by_trees.emplace_back(current_domains);
+                // Start from the current domains of the variables in this tree
+                for (const auto & var : tree.vars)
+                    supported_by_tuple[var] = current_domains.at(var);
 
-                // First pass of filtering supported_by_tree and check of validity
-                if (! filter_and_check_valid(tree, supported_by_tree, pb_selector, state, inference, reason, logger)) {
+                // First pass of filtering supported_by_tuple and check of validity
+                if (! filter_and_check_valid(tree.edges, supported_by_tuple, pb_selector, state, inference, reason, logger)) {
                     // Not feasible
                     inference.infer_equal(logger, selectors[tuple_idx], 0_i, NoJustificationNeeded{}, NoReason{});
                     tuple_feasible = false;
@@ -516,9 +532,8 @@ namespace
             if (! tuple_feasible)
                 continue;
 
-            for (std::size_t tree_idx = 0; tree_idx < forest.size(); ++tree_idx)
-                filter_again_and_remove_supported(
-                    forest[tree_idx], supported_by_trees[tree_idx], unsupported, pb_selector, state, inference, reason, logger);
+            for (const auto & tree : forest)
+                filter_again_and_remove_supported(tree.edges, supported_by_tuple, unsupported, pb_selector, state, inference, reason, logger);
 
             const auto unrestricted = get_unrestricted(vars, tuples[tuple_idx]);
             for (const auto & var : unrestricted) {
@@ -591,10 +606,11 @@ namespace
         }
     }
 
-    auto build_tree(const IntegerVariableID & root, int current_level, vector<vector<SmartEntry>> & entry_tree,
-        unordered_map<IntegerVariableID, bool> & node_visited, const unordered_map<IntegerVariableID, vector<SmartEntry>> & adjacent_edges) -> void
+    auto build_tree(const IntegerVariableID & root, int current_level, Tree & tree, unordered_map<IntegerVariableID, bool> & node_visited,
+        const unordered_map<IntegerVariableID, vector<SmartEntry>> & adjacent_edges) -> void
     {
         node_visited[deview(root)] = true;
+        tree.vars.emplace_back(deview(root));
 
         // Simple recursive traverse
         // Note: Perhaps we should build the tree in a "smarter" form e.g. make sure var_1 is always the node
@@ -603,19 +619,19 @@ namespace
             overloaded{
                 [&](BinaryEntry binary_entry) {
                     if (! node_visited[deview(binary_entry.var_1)]) {
-                        entry_tree[current_level].emplace_back(edge);
-                        entry_tree.emplace_back();
+                        tree.edges[current_level].emplace_back(edge);
+                        tree.edges.emplace_back();
 
-                        build_tree(binary_entry.var_1, current_level + 1, entry_tree, node_visited, adjacent_edges);
+                        build_tree(binary_entry.var_1, current_level + 1, tree, node_visited, adjacent_edges);
                     }
                     else if (! node_visited[deview(binary_entry.var_2)]) {
-                        entry_tree[current_level].emplace_back(edge);
-                        entry_tree.emplace_back();
-                        build_tree(binary_entry.var_2, current_level + 1, entry_tree, node_visited, adjacent_edges);
+                        tree.edges[current_level].emplace_back(edge);
+                        tree.edges.emplace_back();
+                        build_tree(binary_entry.var_2, current_level + 1, tree, node_visited, adjacent_edges);
                     }
                 },                                                                             //
-                [&](const UnarySetEntry &) { entry_tree[current_level].emplace_back(edge); },  //
-                [&](const UnaryValueEntry &) { entry_tree[current_level].emplace_back(edge); } //
+                [&](const UnarySetEntry &) { tree.edges[current_level].emplace_back(edge); },  //
+                [&](const UnaryValueEntry &) { tree.edges[current_level].emplace_back(edge); } //
             }
                 .visit(edge);
         }
@@ -666,11 +682,11 @@ namespace
             for (const auto & var : vars_in_order) {
                 if (node_visited.at(var))
                     continue;
-                vector<vector<SmartEntry>> entry_tree;
-                entry_tree.emplace_back();
+                Tree tree;
+                tree.edges.emplace_back();
                 // Recursively build the tree starting from this node
-                build_tree(var, 0, entry_tree, node_visited, adjacent_edges);
-                forest.emplace_back(entry_tree);
+                build_tree(var, 0, tree, node_visited, adjacent_edges);
+                forest.emplace_back(move(tree));
             }
 
             forests.emplace_back(forest);

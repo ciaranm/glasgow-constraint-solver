@@ -15,7 +15,7 @@
 > `unnamed`), by #1182; and #1189 (filed from review: an offset view ending at
 > `INT64_MAX` overflowed), by #1214; see [Re-audit,
 > 2026-10-08](#re-audit-2026-10-08). Already open and touching this family:
-> #1128 (`LexSmartTable`'s trees each copy the whole scope), #833 (the
+> #1128 (`LexSmartTable`'s trees each copied the whole scope; fixed), #833 (the
 > large-domain policy), #868 (cross-solver comparisons; this document gives
 > one, by hand). Tracked under #871.
 
@@ -721,8 +721,9 @@ about its propagation, proof and cost is the `SmartTable` engine's; what is
 specific to it:
 
 - **The rows are forests of independent pairs.** Over distinct variables, row
-  `i` is `i + 1` one-edge trees, and each tree copies the whole scope's domains
-  (#1128). So its rows cost `Θ(n³d)` to filter while all are live, which may
+  `i` is `i + 1` one-edge trees, and until #1128 was fixed each tree copied the
+  whole scope's domains. So its rows cost `Θ(n³d)` to filter while all were
+  live, now `Θ(n²d)`, which may
   account for part of the growth of its lex benchmark ratio in
   [`smart_table.md`](smart_table.md); that document notes the share was not
   isolated.

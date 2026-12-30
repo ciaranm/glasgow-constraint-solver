@@ -13,8 +13,8 @@
 > `cake_pb_cp`'s, names included, which also fixes #1127 and *chain row
 > flags* below. Filed from the review of this audit: building the proof model
 > did up to quadratic work in a unary-entry variable's width (#1127, fixed by
-> #1412); every tree of a row copies the whole scope's domains on every call
-> (#1128).
+> #1412); every tree of a row copied the whole scope's domains on every call
+> (#1128, fixed: a tree now copies only its own variables' domains).
 > **Not filed**, and cited below by a short name in italics: a value removal
 > asserted with no reason at the `Definitions`, `Links` and `Inferences`
 > assertion levels, so the hints-only proof asserts false clauses, a defect
@@ -82,8 +82,9 @@ Three things to know before touching it.
   cannot see this, because it does not check assertions. `Circuit`'s SCC
   propagator has the same defect from the same commit (*assertion reasons*).
 - **It is slow and its proofs are slow to check, for reasons that are not the
-  algorithm.** Every call rebuilds hash maps of every variable's values, one
-  per tree of every live row (#1128); on the
+  algorithm.** Every call rebuilds a hash map of every variable's values, and
+  copies from it for every live row (until #1128 was fixed, the whole map for
+  every tree of the row); on the
   same search trees it is 17–23 times slower than the native `AtMostOne` and
   8–15 times slower than the native `Lex`. Until #1446, with the default short
   reasons, it defined a reason flag on every call whether or not anything
@@ -147,7 +148,7 @@ verified):
   since #1213, constrained like any other entry, as `cake_pb_cp` already
   encoded it. `install_propagators` widens the propagator's scope, its
   triggers and its reason to every variable an entry names
-  (`propagator_scope`, `smart_table.cc:827-850`); the OPB never read the
+  (`propagator_scope`, `smart_table.cc:843-866`); the OPB never read the
   scope. Re-run at `0a5b4ec6`, the three such probes give 9, 9 and 18
   solutions, as their hand-derived expectations say, and verify; the
   `outside_scope` lane checks such tables against brute force. Before #1213 they were
@@ -476,9 +477,10 @@ when a row is found dead and restored by the `State` on backtrack. Every call
 rebuilds everything else from the current domains:
 
 - a hash map from each underlying variable to a vector of its values;
-- a copy of that map per tree of every live row, each holding every
-  variable of the scope (since #1213 the given scope plus every variable an
-  entry names that it does not reach), not only the tree's own (#1128);
+- a second map, shared by every live row, into which each tree of the row
+  copies its own variables' domains before it is filtered. The trees of a row
+  share no variable, so none overwrites another's. Until #1128 was fixed each
+  tree copied the whole scope;
 - the filtered copies, the unsupported sets and the removals.
 
 Every live row is revisited on every call, whatever changed.
@@ -486,8 +488,8 @@ Every live row is revisited on every call, whatever changed.
 **What maintaining it would buy.** #364's survey names "tree-walk frontier
 caching". The cost measured here is more basic: allocation and hash lookups
 are a third of the samples, and half with the map helpers ([CPU performance](#cpu-performance),
-*per-call cost*). Copying only each tree's own variables would remove the
-factor the whole-scope copies add (#1128). STR's usual economies, skipping
+*per-call cost*). Copying only each tree's own variables, since #1128, removed
+the factor the whole-scope copies added. STR's usual economies, skipping
 variables already fully supported and variables unchanged since the last
 call, are not used.
 
@@ -533,8 +535,7 @@ behind it.
 
 1. **Propagation.** Each call walks the values of every variable of the
    scope as widened by #1213 (`each_value_immutable`) into vectors, copies
-   all of them once per tree of
-   each live row (#1128), and sorts, intersects and differences them per entry.
+   those of each live row's own variables, and sorts, intersects and differences them per entry.
    Everything is proportional to values, not intervals. Nothing here uses
    `IntervalSet` operations.
 2. **Reasons.** `generic_reason(vars)`, one literal per bound and one per run
@@ -689,17 +690,15 @@ no search.
   without iterating. #1007 (closing #994) made the implementation match: its
   second pass had gone leaves up, and it had counted support before the pass
   finished. Cost per call, as a worst case: for each live row, one copy of
-  the whole scope's current domains per tree of the row, then the values of
+  the current domains of the variables it names, then the values of
   each entry's variables; plus the map building (see [Mutable
-  state](#mutable-state-and-incrementality)). In values, not intervals. The
-  copies are not bounded by what the row mentions (#1128). A row with `q`
-  trees over a scope holding `D` values copies up to `qD` values: each
-  tree's copy is made just before that tree is filtered, so it is paid
-  whatever that tree's filtering removes, and only a tree that kills the row
-  stops the copies after it. So one row of
-  `n` independent unary entries over `n` variables of `d` values copies
-  `Θ(n²d)`. `LexSmartTable`'s `n` rows, over distinct variables, have `1, …, n` trees
-  over a scope of `2n` variables, so while all are live they copy `Θ(n³d)`. The growth shows
+  state](#mutable-state-and-incrementality)). In values, not intervals. Until
+  #1128 was fixed, each tree copied the whole scope's domains instead, so a row
+  with `q` trees over a scope holding `D` values copied up to `qD` values: one
+  row of `n` independent unary entries over `n` variables of `d` values copied
+  `Θ(n²d)`, now `Θ(nd)`. `LexSmartTable`'s `n` rows, over distinct variables,
+  have `1, …, n` trees over a scope of `2n` variables, so while all were live
+  they copied `Θ(n³d)`, now `Θ(n²d)`. The old growth showed
   at the root, in wall time to the first search node, one propagator call
   (`tmp/fd-smarttable/codex-r1/forest.cc`, `forest_reps.out`; release build of
   `c9ceea25`, fataepyc-10, 2026-09-29, pinned to one core, median of five
@@ -714,7 +713,11 @@ no search.
   `n = 25, 50, 100, 200`: 5.5, 6.3 and 7.1 times per doubling, approaching
   the cubic 8. Every run makes one propagator call and removes nothing. The
   times include the solver's setup and the whole call, so the copies' share
-  of them is not isolated.
+  of them is not isolated. On the same shapes with the fix (release, main at
+  `785760ed` and the fix on top, 2026-12-30, one core each, median of five),
+  the first row at `n = 800` goes from 0.51 s to 0.020 s and the lex one at
+  `n = 200` from 0.81 s to 0.10 s, and both now grow as the work does: 1.4 to
+  2.0 and 3.7 to 3.9 times per doubling. The one-tree row is unchanged.
 - **Why it is true** — each row is a conjunction whose binary entries form a
   forest, so after the two passes each tree's domain copies hold exactly the
   values that appear in some solution of that tree. The trees of a row share no
@@ -881,7 +884,8 @@ arity-only series. The lex rows give `n` and the domain separately.
 The native `LexGreaterThan` wakes on bounds and disables itself, so it is
 called far less; the at-most-one pair make the same calls, and there the
 ratio is per call. Each lex row `i` is `i + 1` one-edge trees, so while its
-rows are live a call copies the scope's domains `Θ(n²)` times (#1128); how
+rows were live a call copied the scope's domains `Θ(n²)` times until #1128 was
+fixed, which is after these runs; how
 much of the lex ratio's growth with `n` that explains was not isolated.
 
 **Where the time goes**, from `perf` on the `n = 6` at-most-one run, the top ten by self
@@ -903,7 +907,7 @@ lookup alone are 33%; with the map helpers and the propagator lambda, the ten
 are 55%. The binary-entry filtering itself, `filter_edge`, is 2.9% self time,
 so the table algorithm is a small share.
 The profile is of a run with proofs off (*per-call cost*). Each at-most-one
-row is one tree, so it copies the scope once, and #1128's extra factor is
+row is one tree, so it copied the scope once, and #1128's extra factor is
 absent from this profile.
 
 **What these benchmarks do not exercise.**
@@ -1016,9 +1020,10 @@ time at this level measures nothing useful.
    the lemmas load-bearing. One that forgets each call's lemmas when the call
    ends, on a fixture where a later call cites them (`factcheck2/percall/probe.cc` seed
    29 is one), since no in-tree mode does.
-6. **The per-call cost**: copy only each tree's own variables' domains, not
-   the whole scope's once per tree (#1128), keeping #994's rule that no tree
-   grants support until every tree of its row is feasible. Then, unfiled
+6. **The per-call cost**: copying only each tree's own variables' domains, not
+   the whole scope's once per tree, is **done** (#1128), and keeps #994's rule
+   that no tree
+   grants support until every tree of its row is feasible. Still to do, unfiled
    (*per-call cost*): a flat per-variable index instead of the hash maps,
    reused buffers, and `get_unrestricted` per row precomputed. Low priority
    while nothing posts the constraint. **The construction cost** (#1127) is
