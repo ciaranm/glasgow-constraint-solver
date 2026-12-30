@@ -1,7 +1,6 @@
 #include <gcs/constraints/innards/constraints_test_utils.hh>
 #include <gcs/constraints/table/negative_table.hh>
 #include <gcs/extensional.hh>
-#include <gcs/presolvers/auto_table.hh>
 #include <gcs/problem.hh>
 #include <gcs/solve.hh>
 
@@ -71,11 +70,8 @@ auto run_negative_table_test_2(bool proofs, const ViewWrapConfig & view_cfg, pai
     check_results(proof_name, expected, actual);
 }
 
-// With presolve set, an AutoTable presolver over a variable of its own, which
-// nothing else mentions, runs first. It changes nothing about the problem, but
-// it propagates every constraint at the root of a search of its own and then
-// backtracks out of it, before the real root propagation: a propagator that
-// took that for the real root, and did not arm its watches again, is dead for
+// With presolve set, a PseudoRootPresolver runs first: a propagator that took its
+// propagation for the real root, and did not arm its watches again, is dead for
 // the whole search (issue #1106).
 auto run_negative_table_test_3(bool proofs, const ViewWrapConfig & view_cfg, pair<int, int> r1, pair<int, int> r2, pair<int, int> r3,
     SimpleTuples forbidden, bool presolve = false) -> void
@@ -102,10 +98,8 @@ auto run_negative_table_test_3(bool proofs, const ViewWrapConfig & view_cfg, pai
     auto v2 = create_integer_variable_or_constant_with_view(p, r2, wraps.at(1));
     auto v3 = create_integer_variable_or_constant_with_view(p, r3, wraps.at(2));
     p.post(NegativeTable{{v1, v2, v3}, forbidden});
-    if (presolve) {
-        auto z = p.create_integer_variable(0_i, 0_i);
-        p.add_presolver(AutoTable{{z}});
-    }
+    if (presolve)
+        p.add_presolver(PseudoRootPresolver{});
 
     auto proof_name = proofs ? make_optional("negative_table_test_" + view_wrap_config_label(view_cfg)) : nullopt;
     solve_for_tests(p, proof_name, actual, tuple{v1, v2, v3});

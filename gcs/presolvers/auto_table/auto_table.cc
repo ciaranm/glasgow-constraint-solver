@@ -118,6 +118,18 @@ auto AutoTable::run(Problem & problem, Propagators & propagators, State & initia
     // and a reused block would otherwise keep its previous run's answer beside
     // this run's zero tuples (#1387). tuples and search_nodes are always set.
     _stats->compact_table = false;
+    _stats->tuples = 0;
+    _stats->search_nodes = 0;
+
+    // The search below runs inside an epoch that is then backtracked, so it must
+    // not be where any propagator is called for the first time. One that does
+    // something once and for all on its first call, which it may take to be at the
+    // root, would have what it inferred there undone but not its record of having
+    // done so. The incremental difference propagator refuses to run at all, and
+    // an extensional constraint loses the trim that keeps it from walking a wide
+    // domain value by value (#1378). So propagate at the real root first.
+    if (! propagators.propagate({}, initial_state, logger))
+        return false;
 
     SimpleTuples tuples;
 

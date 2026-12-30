@@ -19,9 +19,9 @@
 > initialiser it installs does not observe `--timeout`), #983 (no `gcspy`
 > plumbing), #582 (no runtime
 > propagator priorities), #1072, #594 and #1210 (owned by `difference.md`), and
-> #868 (cross-solver). Filed since: #1378, added before an `AutoTable`, in
-> its default incremental mode, it throws `UnexpectedException` whenever it
-> installs a propagator. Also filed since, in the installed machinery and
+> #868 (cross-solver). Filed since, and fixed: #1378, added before an `AutoTable`, in
+> its default incremental mode, it threw `UnexpectedException` whenever it
+> installed a propagator. Also filed since, in the installed machinery and
 > owned by `difference.md`: #1384 (a negative cycle's or root witness's reason
 > deduplicated its conditions quadratically; fixed by #1448) and #1385 (root simplification
 > counts isolated nodes as removed, but the propagator still seeds, scans and
@@ -439,7 +439,9 @@ reasons keep them out:
     disabling a propagator does not remove them. That settles the
     combination `inferred_disjunctive.md` reports as untested, on that
     probe.
-  - **Added before an `AutoTable`, it throws** `UnexpectedException`
+  - *Fixed since (#1378): `AutoTable` now propagates at the real root before
+    its own search, and either order solves.* **Added before an `AutoTable`, it
+    threw** `UnexpectedException`
     ("difference logic incremental state was initialised below a decision")
     in its default incremental mode, whenever it installs a propagator (two
     edges or more, `difference_logic.cc:336`). The `AutoTable`'s throwaway
@@ -1717,10 +1719,6 @@ These are phrased as a user meets them:
   machinery's shortest-path arithmetic (#1371). In the shapes measured here,
   `--difference-logic-simplify off` avoids it while the donors are kept. It does
   not avoid the drift of conditional edges, which only C++ reaches today.
-- **"It threw `UnexpectedException` when I added an `AutoTable` as well."**
-  Only C++ can add both. Added before the `AutoTable`, in the default
-  incremental mode, with two or more edges lifted, the solve throws before
-  search (#1378). Add it after the `AutoTable`, or use `incrementally(false)`.
 - **"The search tree changed though nothing was lifted that could
   propagate."** The installed propagator raises the degree of its
   variables, and that changes `dom_then_deg`'s tie-breaks.

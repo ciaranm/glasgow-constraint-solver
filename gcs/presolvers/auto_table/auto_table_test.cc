@@ -26,16 +26,20 @@
 
 #include <gcs/constraints/all_different.hh>
 #include <gcs/constraints/comparison.hh>
+#include <gcs/constraints/difference.hh>
 #include <gcs/constraints/equals.hh>
 #include <gcs/constraints/extensional_utils.hh>
 #include <gcs/constraints/innards/constraints_test_utils.hh>
 #include <gcs/constraints/linear.hh>
+#include <gcs/constraints/table.hh>
 #include <gcs/presolvers/auto_table.hh>
+#include <gcs/presolvers/difference_logic.hh>
 #include <gcs/problem.hh>
 #include <gcs/solve.hh>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <set>
@@ -195,4 +199,99 @@ TEST_CASE("A reused stats block describes the latest run, even one that finds no
     CHECK(tabulated.block->ran);
     CHECK(tabulated.block->tuples == 0);
     CHECK(! tabulated.block->compact_table);
+}
+
+// The presolver searches inside an epoch that it then backtracks, so a propagator
+// whose first call was in there would lose what it inferred but not its record of
+// having been called. AutoTable propagates at the real root first, so that none
+// is (#1378). The incremental difference propagator is one that notices: it throws
+// if its first call is below a guess. Its own audit is on, since the alternative
+// to throwing was a quiet loss of propagation.
+TEST_CASE("AutoTable does not disturb the incremental difference propagator")
+{
+    enum class Donor
+    {
+        Posted,
+        Presolver
+    };
+
+    auto run = [](Donor donor, bool autotable, const optional<string> & proof_name) -> Stats {
+        Problem p;
+        auto x = p.create_integer_variable(0_i, 5_i, "x");
+        auto y = p.create_integer_variable(0_i, 5_i, "y");
+        auto z = p.create_integer_variable(0_i, 5_i, "z");
+        if (donor == Donor::Posted)
+            p.post(DifferenceConstraints{{{x, y, -1_i}, {y, z, -1_i}}}.auditing_incremental_propagation(true));
+        else {
+            p.post(LessThan{x, y});
+            p.post(LessThan{y, z});
+            p.add_presolver(DifferenceLogic{}.auditing_incremental_propagation(true));
+        }
+        if (autotable)
+            p.add_presolver(AutoTable{{x, z}});
+
+        return solve(p, [](const CurrentState &) { return true; }, proof_name ? make_optional<ProofOptions>(*proof_name) : nullopt);
+    };
+
+    for (auto donor : {Donor::Posted, Donor::Presolver}) {
+        const auto proof_name = "auto_table_presolver_difference_test";
+        auto plain = run(donor, false, nullopt);
+        auto tabulated = run(donor, true, proof_name);
+        CHECK(plain.solutions == 20);
+        CHECK(tabulated.solutions == 20);
+        CHECK(tabulated.recursions <= plain.recursions + 1);
+        CHECK(verify_proof_and_dispose(proof_name));
+    }
+}
+
+// As above, for the other propagator that notices. A Table trims each domain to
+// the values its column holds once, on its first call, and without that removes
+// everything else one value at a time: 360,000 lines of proof here rather than a
+// few hundred. The table is not the one being tabulated, and z is unrelated.
+TEST_CASE("AutoTable does not lose another table's root trim")
+{
+    const auto proof_name = "auto_table_presolver_wide_table_test";
+
+    Problem p;
+    auto x = p.create_integer_variable(0_i, 10000_i, "x");
+    auto y = p.create_integer_variable(0_i, 4_i, "y");
+    auto z = p.create_integer_variable(0_i, 1_i, "z");
+    p.post(Table{{x, y}, SimpleTuples{{1_i, 0_i}, {2500_i, 1_i}, {5000_i, 2_i}, {7500_i, 3_i}}});
+    p.post(LessThan{z, 2_c});
+    p.add_presolver(AutoTable{{z}});
+    auto stats = solve(p, [](const CurrentState &) { return true; }, make_optional<ProofOptions>(proof_name));
+    CHECK(stats.solutions == 8);
+
+    auto lines = 0;
+    {
+        std::ifstream proof{string{proof_name} + ".pbp"};
+        string line;
+        while (getline(proof, line))
+            ++lines;
+    }
+    CHECK(lines > 0);
+    // Checking a proof that did grow with the width would take minutes.
+    REQUIRE(lines < 1000);
+    CHECK(verify_proof_and_dispose(proof_name));
+}
+
+TEST_CASE("AutoTable on a model that root propagation refutes")
+{
+    const auto proof_name = "auto_table_presolver_root_refuted_test";
+
+    Problem p;
+    auto x = p.create_integer_variable(0_i, 3_i, "x");
+    auto y = p.create_integer_variable(0_i, 3_i, "y");
+    auto z = p.create_integer_variable(0_i, 3_i, "z");
+    p.post(LessThan{x, y});
+    p.post(LessThan{y, z});
+    p.post(LessThan{z, x});
+    auto block = make_shared<AutoTableStats>();
+    p.add_presolver(AutoTable{{x, y}, block});
+    auto stats = solve(p, [](const CurrentState &) { return true; }, make_optional<ProofOptions>(proof_name));
+    CHECK(stats.solutions == 0);
+    CHECK(block->ran);
+    CHECK(block->tuples == 0);
+    CHECK(block->search_nodes == 0);
+    CHECK(verify_proof_and_dispose(proof_name));
 }

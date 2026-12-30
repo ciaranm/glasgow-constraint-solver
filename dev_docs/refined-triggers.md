@@ -421,9 +421,11 @@ For anyone changing this code:
 - **Catch-up runs at root re-propagation only**, keyed off an empty fired set.
   That is where new clauses appear (after a restart unwind) and where the edits
   land in the persistent root epoch.
-- **But the first run is not always at the real root.** The `AutoTable`
-  presolver opens an epoch, runs `propagate()` with no guesses --- which enqueues
-  every propagator, as the root does --- and backtracks out of it, all before
+- **But the first run need not be at the real root.** `AutoTable` propagates
+  at the real root before its own search since #1378, but it did not always, and
+  nothing stops other code doing what it did. The `AutoTable`
+  presolver opened an epoch, ran `propagate()` with no guesses --- which enqueues
+  every propagator, as the root does --- and backtracked out of it, all before
   the search's own root propagation. Watches armed there are removed by that
   backtrack, and so is anything in `watch_state`; a non-backtrackable marker
   saying that they were armed survives it, and the real root then arms nothing,
