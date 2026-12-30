@@ -5,6 +5,7 @@
 #include <gcs/constraints/regular/regular_legacy.hh>
 #include <gcs/exception.hh>
 #include <gcs/problem.hh>
+#include <gcs/search_heuristics.hh>
 #include <gcs/solve.hh>
 
 #include <algorithm>
@@ -454,6 +455,55 @@ auto run_malformed_tests() -> bool
     return ok;
 }
 
+// The first decision leaves one of two paths through a very long, narrow graph,
+// so everything on the other dies in one cascade as deep as the sequence is
+// long. When the cascade was recursive this overflowed the native stack (#1351).
+// Deciding the first position sends it forwards, and the last, backwards.
+auto run_long_cascade_test(const string & name, bool decide_first, const auto & post) -> bool
+{
+    constexpr int n = 100000;
+    Problem p;
+    auto vars = p.create_integer_variable_vector(n, 0_i, 1_i, "x");
+    post(p, vars);
+
+    set<pair<Integer, Integer>> ends;
+    auto stats = solve_with(p,
+        SolveCallbacks{.solution = [&](const CurrentState & s) -> bool {
+                           ends.emplace(s(vars.front()), s(vars.back()));
+                           return true;
+                       },
+            .branch = branch_with(
+                variable_order::in_order(vector<IntegerVariableID>{decide_first ? vars.front() : vars.back()}), value_order::smallest_first())});
+
+    if (stats.solutions != 2 || stats.recursions != 3 || ends != set<pair<Integer, Integer>>{{0_i, 0_i}, {1_i, 1_i}}) {
+        println(cerr, "{} long cascade, deciding the {} position: {} solutions in {} recursions", name, decide_first ? "first" : "last",
+            stats.solutions, stats.recursions);
+        return false;
+    }
+    return true;
+}
+
+auto run_long_cascade_tests() -> bool
+{
+    // Accepts all zeroes and all ones.
+    vector<unordered_map<Integer, long>> transitions{{{0_i, 1}, {1_i, 2}}, {{0_i, 1}}, {{1_i, 2}}};
+    vector<long> final_states{1, 2};
+
+    bool ok = true;
+    for (bool decide_first : {true, false}) {
+        ok = run_long_cascade_test(
+                 "Regular", decide_first, [&](Problem & p, const auto & vars) { p.post(Regular{vars, 3, transitions, final_states}); }) &&
+            ok;
+        ok = run_long_cascade_test(
+                 "RegularLegacy", decide_first, [&](Problem & p, const auto & vars) { p.post(RegularLegacy{vars, 3, transitions, final_states}); }) &&
+            ok;
+        ok = run_long_cascade_test("RegularBacchus", decide_first,
+                 [&](Problem & p, const auto & vars) { p.post(RegularBacchus{vars, 3, transitions, final_states}); }) &&
+            ok;
+    }
+    return ok;
+}
+
 auto main(int argc, char * argv[]) -> int
 {
     establish_and_announce_seed(argc, argv);
@@ -474,6 +524,9 @@ auto main(int argc, char * argv[]) -> int
     }
 
     bool run_dup = view_wrap_config_is_effectively_bare(view_cfg, n_positions);
+
+    if (run_dup && ! run_long_cascade_tests())
+        return EXIT_FAILURE;
 
     for (bool proofs : {false, true}) {
         if (proofs && ! can_run_veripb())

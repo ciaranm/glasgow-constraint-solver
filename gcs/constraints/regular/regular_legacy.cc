@@ -1,4 +1,5 @@
 #include <cmath>
+#include <gcs/constraints/innards/layered_graph_cascade.hh>
 #include <gcs/constraints/innards/require_bounded.hh>
 #include <gcs/constraints/regular/automaton_shape.hh>
 #include <gcs/constraints/regular/canonical_run.hh>
@@ -293,50 +294,40 @@ namespace
     auto decrement_outdeg(RegularGraph & graph, const long i, const long k, const vector<IntegerVariableID> & vars,
         const vector<vector<ProofFlag>> & state_at_pos_flags, const State & state, CallReason & reason, ProofLogger * const logger) -> void
     {
-        graph.out_deg[i][k]--;
-        if (graph.out_deg[i][k] == 0 && i > 0) {
-            for (const auto & edge : graph.in_edges[i][k]) {
-                auto l = edge.first;
-                graph.out_edges[i - 1][l].erase(k);
-                for (const auto & val : edge.second) {
-                    // For an NFA, l may still reach a live state on val via
-                    // another edge; only drop support (and justify doing so)
-                    // once no such edge remains.
-                    if (! still_supports(graph, i - 1, l, val)) {
-                        graph.states_supporting[i - 1][val].erase(l);
-                        if (logger && logger->get_assertion_level() == AssertionLevel::Off)
-                            log_additional_inference(
-                                logger, {vars[i - 1] != val}, {! state_at_pos_flags[i - 1][l]}, state, reason, "dec outdeg inner");
-                    }
-                    decrement_outdeg(graph, i - 1, l, vars, state_at_pos_flags, state, reason, logger);
+        auto logging = logger && logger->get_assertion_level() == AssertionLevel::Off;
+        cascade_from(
+            graph.in_edges, i, k, -1, [&](long at, long q) { return 0 == --graph.out_deg[at][q] && at > 0; },
+            [&](long at, long q, long l) { graph.out_edges[at - 1][l].erase(q); },
+            [&](long at, long, long l, Integer val) {
+                // For an NFA, l may still reach a live state on val via
+                // another edge; only drop support (and justify doing so)
+                // once no such edge remains.
+                if (! still_supports(graph, at - 1, l, val)) {
+                    graph.states_supporting[at - 1][val].erase(l);
+                    if (logging)
+                        log_additional_inference(logger, {vars[at - 1] != val}, {! state_at_pos_flags[at - 1][l]}, state, reason, "dec outdeg inner");
                 }
-            }
-            graph.in_edges[i][k] = {};
-            if (logger && logger->get_assertion_level() == AssertionLevel::Off)
-                log_additional_inference(logger, {}, {! state_at_pos_flags[i][k]}, state, reason, "dec outdeg");
-        }
+            },
+            [&](long at, long q) {
+                if (logging)
+                    log_additional_inference(logger, {}, {! state_at_pos_flags[at][q]}, state, reason, "dec outdeg");
+            });
     }
 
-    auto decrement_indeg(RegularGraph & graph, const long i, const long k, const vector<IntegerVariableID> & vars,
-        const vector<vector<ProofFlag>> & state_at_pos_flags, const State & state, CallReason & reason, ProofLogger * const logger) -> void
+    auto decrement_indeg(RegularGraph & graph, const long i, const long k, const vector<vector<ProofFlag>> & state_at_pos_flags, CallReason & reason,
+        ProofLogger * const logger) -> void
     {
-        graph.in_deg[i][k]--;
-        if (graph.in_deg[i][k] == 0 && cmp_less(i, graph.in_deg.size() - 1)) {
-            if (logger && logger->get_assertion_level() == AssertionLevel::Off) {
-                log_dead_state(logger, graph.nodes[i - 1], state_at_pos_flags[i - 1], state_at_pos_flags[i][k], reason);
-            }
-            for (const auto & edge : graph.out_edges[i][k]) {
-                auto l = edge.first;
-                graph.in_edges[i + 1][l].erase(k);
-
-                for (const auto & val : edge.second) {
-                    graph.states_supporting[i][val].erase(k);
-                    decrement_indeg(graph, i + 1, l, vars, state_at_pos_flags, state, reason, logger);
-                }
-            }
-
-            graph.out_edges[i][k] = {};
-        }
+        cascade_from(
+            graph.out_edges, i, k, 1,
+            [&](long at, long q) {
+                if (0 != --graph.in_deg[at][q] || ! cmp_less(at, graph.in_deg.size() - 1))
+                    return false;
+                if (logger && logger->get_assertion_level() == AssertionLevel::Off)
+                    log_dead_state(logger, graph.nodes[at - 1], state_at_pos_flags[at - 1], state_at_pos_flags[at][q], reason);
+                return true;
+            },
+            [&](long at, long q, long l) { graph.in_edges[at + 1][l].erase(q); },
+            [&](long at, long q, long, Integer val) { graph.states_supporting[at][val].erase(q); }, [](long, long) {});
     }
 
     auto propagate_regular(const vector<IntegerVariableID> & vars, const long num_states,
@@ -400,7 +391,7 @@ namespace
                             }
 
                             decrement_outdeg(graph, i, q, vars, state_at_pos_flags, state, reason, logger);
-                            decrement_indeg(graph, i + 1, next_q, vars, state_at_pos_flags, state, reason, logger);
+                            decrement_indeg(graph, i + 1, next_q, state_at_pos_flags, reason, logger);
                         }
                     }
                     graph.states_supporting[i][val] = {};

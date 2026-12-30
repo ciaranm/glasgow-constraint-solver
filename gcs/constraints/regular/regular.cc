@@ -1,3 +1,4 @@
+#include <gcs/constraints/innards/layered_graph_cascade.hh>
 #include <gcs/constraints/innards/require_bounded.hh>
 #include <gcs/constraints/regular/automaton_shape.hh>
 #include <gcs/constraints/regular/canonical_run.hh>
@@ -233,47 +234,44 @@ namespace
     auto decrement_outdeg(RegularGraph & graph, DeadCache & cache, const long i, const long k, const vector<vector<ProofFlag>> & state_at_pos_flags,
         const ReasonLiterals & reason, ProofLogger * const logger) -> void
     {
-        graph.out_deg[i][k]--;
-        if (graph.out_deg[i][k] == 0 && i > 0) {
-            // Emit before recursing to parents at i-1: ~state[i-1][l]'s RUP
-            // (when l's out_deg also hits 0 in the recursion) consumes the
-            // forward chain `state[i-1][l] ∧ x[i-1]=val → state[i][T(l,val)]`
-            // together with ~state[i][T(l,val)], so all dead children at
-            // layer i must be in the proof DB before any layer-(i-1) parent
-            // is derived. emit_dead_state is cache-gated, so the recursion
-            // can still reach this node without re-emission.
-            emit_dead_state(logger, cache, state_at_pos_flags, i, k, reason);
-            for (const auto & edge : graph.in_edges[i][k]) {
-                auto l = edge.first;
-                graph.out_edges[i - 1][l].erase(k);
-                for (const auto & val : edge.second) {
-                    // For an NFA, l may still reach a live state on val via
-                    // another edge; only drop support once no such edge remains.
-                    if (! still_supports(graph, i - 1, l, val))
-                        graph.states_supporting[i - 1][val].erase(l);
-                    decrement_outdeg(graph, cache, i - 1, l, state_at_pos_flags, reason, logger);
-                }
-            }
-            graph.in_edges[i][k] = {};
-        }
+        cascade_from(
+            graph.in_edges, i, k, -1,
+            [&](long at, long q) {
+                if (0 != --graph.out_deg[at][q] || at == 0)
+                    return false;
+                // Emit before moving on to parents at i-1: ~state[i-1][l]'s RUP
+                // (when l's out_deg also hits 0 in the cascade) consumes the
+                // forward chain `state[i-1][l] ∧ x[i-1]=val → state[i][T(l,val)]`
+                // together with ~state[i][T(l,val)], so all dead children at
+                // layer i must be in the proof DB before any layer-(i-1) parent
+                // is derived. emit_dead_state is cache-gated, so the cascade
+                // can still reach this node without re-emission.
+                emit_dead_state(logger, cache, state_at_pos_flags, at, q, reason);
+                return true;
+            },
+            [&](long at, long q, long l) { graph.out_edges[at - 1][l].erase(q); },
+            [&](long at, long, long l, Integer val) {
+                // For an NFA, l may still reach a live state on val via
+                // another edge; only drop support once no such edge remains.
+                if (! still_supports(graph, at - 1, l, val))
+                    graph.states_supporting[at - 1][val].erase(l);
+            },
+            [](long, long) {});
     }
 
     auto decrement_indeg(RegularGraph & graph, DeadCache & cache, const long i, const long k, const vector<vector<ProofFlag>> & state_at_pos_flags,
         const ReasonLiterals & reason, ProofLogger * const logger) -> void
     {
-        graph.in_deg[i][k]--;
-        if (graph.in_deg[i][k] == 0 && cmp_less(i, graph.in_deg.size() - 1)) {
-            emit_dead_state(logger, cache, state_at_pos_flags, i, k, reason);
-            for (const auto & edge : graph.out_edges[i][k]) {
-                auto l = edge.first;
-                graph.in_edges[i + 1][l].erase(k);
-                for (const auto & val : edge.second) {
-                    graph.states_supporting[i][val].erase(k);
-                    decrement_indeg(graph, cache, i + 1, l, state_at_pos_flags, reason, logger);
-                }
-            }
-            graph.out_edges[i][k] = {};
-        }
+        cascade_from(
+            graph.out_edges, i, k, 1,
+            [&](long at, long q) {
+                if (0 != --graph.in_deg[at][q] || ! cmp_less(at, graph.in_deg.size() - 1))
+                    return false;
+                emit_dead_state(logger, cache, state_at_pos_flags, at, q, reason);
+                return true;
+            },
+            [&](long at, long q, long l) { graph.in_edges[at + 1][l].erase(q); },
+            [&](long at, long q, long, Integer val) { graph.states_supporting[at][val].erase(q); }, [](long, long) {});
     }
 
     auto propagate_regular(const vector<IntegerVariableID> & vars, const long num_states,
