@@ -492,7 +492,7 @@ it.
    encoding is `Θ(|V_C| · (|V_C| + |E_C|))` per component, a graph-size cost,
    not a width cost.
 4. **The audit lane.** One row, `Dag`, pinned `NoWidePosition`: a triangle
-   over 0/1 variables (`large_domain_audit_test.cc:818–821`). There is no
+   over 0/1 variables (`large_domain_audit_test.cc:827–830`). There is no
    position a wide domain could reach, so there are no axes to vary. The
    binary is built everywhere, but its audit case is registered as a ctest
    only in a build

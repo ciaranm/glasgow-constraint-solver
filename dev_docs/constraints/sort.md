@@ -2,9 +2,9 @@
 
 > **Maturity** production ·
 > **Audited** 2026-09-29 at `c9ceea25` ·
-> **Open issues** filed by this audit: #1139 (`ArgSort`'s rank propagator
-> is up to cubic per call, and walks a domain for a proof-only threshold).
-> **Fixed since the audit**: #1140 (`Sort` searched for its proof's Hall band
+> **Fixed since the audit**: #1139 (`ArgSort`'s rank propagator
+> was up to cubic per call, and walked a domain for a proof-only threshold);
+> #1140 (`Sort` searched for its proof's Hall band
 > with proofs off), by #1427, which also made the search `O(n²)`. Already
 > open and touching this family: #262 (a
 > dominance prelude for permutation auxiliaries, which would change how `pos`
@@ -34,12 +34,13 @@ Four things to know before touching it.
   with proofs off too, which took a Hall-heavy benchmark to 25.1 s where
   skipping it gives 0.77 s on the same tree. Now the search runs only with a
   logger, and is `O(n²)`.
-- **`ArgSort` is up to cubic per call, and one of its loops walks a domain.**
-  Its rank propagator reads up to `Θ(n³)` bounds per call: 173 s where `Sort`
-  alone takes 1.3 s at `n = 80`, on overlapping windows. And when ties leave a
-  hole in an element's reachable ranks, it finds a threshold value by stepping
-  through that element's values one at a time: 5.5 s at the root for a domain
-  of width 10⁹, proofs off, for a value only the proof uses.
+- **`ArgSort` was up to cubic per call, and one of its loops walked a domain,
+  until #1139.** Its rank propagator read up to `Θ(n³)` bounds per call: 173 s
+  where `Sort` alone takes 1.3 s at `n = 80`, on overlapping windows, and 5.2 s
+  since. And when ties left a hole in an element's reachable ranks, it found a
+  threshold value by stepping through that element's values one at a time: 5.5 s
+  at the root for a domain of width 10⁹, proofs off, for a value only the proof
+  uses. It is now `O(n²)` per call, and that value falls out of the same pass.
 - **Its proofs are expensive in `n` twice over.** A root derivation of the
   permutation facts is `Θ(n³)` lines: 1.3 million, and 118 s to check, at
   `n = 80`, before search. And an order-statistic inference is `Θ(n²)` lines
@@ -317,12 +318,12 @@ posts two.
 `infer_*`. The `ArgSort` threshold search (below) does `v + 1` in `long long`
 up to `ub(x[k])`, which cannot exceed the domain cap. Since #1215 the
 constructor refuses an `ArgSort` offset outside `±(2⁶⁰ − 1)` with
-`IntegerOverflow` (`arg_sort.cc:60`).
+`IntegerOverflow` (`arg_sort.cc:64`).
 
 ### Interval efficiency
 
-**`Sort` is fine at any width. `ArgSort` has one width-proportional walk, on
-the propagation path, for a value only the proof uses.**
+**Both are fine at any width.** Until #1139 `ArgSort` had one width-proportional
+walk, on the propagation path, for a value only the proof uses.
 
 1. **The propagation side.**
    - *Sortedness:* two sorts, two priority-queue sweeps, a Tarjan SCC over the
@@ -333,23 +334,21 @@ the propagation path, for a value only the proof uses.**
      `a`. Until #1140 it was `O(n³)`, every interval against every element,
      and ran with proofs off too, though only the justification reads it. No
      value walks.
-   - *`ArgSort`'s rank propagator:* for each element `k`, up to `O(n)`
-     candidate values (not de-duplicated), each costing `O(n)` bounds reads:
-     **up to `Θ(n³)` bounds reads per call**, re-reading the same `n` bounds
-     throughout. That is the worst case, reached when the windows overlap; with
-     separated windows the fact-check measured about 3.3 times per doubling
-     (0.49, 1.61 and 5.42 s at `n = 20`, 40 and 80, `argsort_sep.cc`). Then,
-     for a rank `j` that is a hole inside `k`'s interval (the tie case), a
-     threshold `U` is
-     found by **stepping `v` from `lb(x[k])` one value at a time** until the
-     count of possible predecessors reaches `j`, each step `O(n)`. With
-     `x₀ ∈ 0..W` and `x₁ = x₂ = W/2`, it walks about W/2 values: 0.56 s at
-     `W = 10⁸` and 5.47 s at `W = 10⁹`, one propagation, proofs off
-     (`probes/argwide.cc`; Release `c9ceea25`, fataepyc-10, 2026-09-29). `U` is
-     read only by the justification, and the count is a step function of `v`
-     that changes only at the other elements' bounds, so it is `O(n log n)`
-     from those breakpoints.
-   - *Channel:* `O(n²)` per call. *`AllDifferent`:* over `n` values, as there.
+   - *`ArgSort`'s rank propagator:* the bounds of `x` read once, two sorts of
+     the elements by a bound and then by index, and for each element `k` one
+     merge along both orders: `O(n²)` per call. An element `i` can precede `k`
+     from `x[k] = lb(x[i])`, or one more if `i > k`, and sorting by index second
+     puts those values in order for every `k` at once. Rank `j` is reachable
+     when the first value with `j` possible predecessors is in `x[k]`'s bounds
+     and forces no more than `j`; if it forces more, it is `U + 1`, for the
+     threshold `U` that the hole's proof pivots on.
+
+     Until #1139, for each `k` it tried up to `O(n)` candidate values, each
+     costing `O(n)` bounds reads, so up to `Θ(n³)` reads per call, and found `U`
+     by stepping `v` from `lb(x[k])` one value at a time. With `x₀ ∈ 0..W` and
+     `x₁ = x₂ = W/2`, that took 0.56 s at `W = 10⁸` and 5.47 s at `W = 10⁹`, one
+     propagation, proofs off (`probes/argwide.cc`; Release `c9ceea25`,
+     fataepyc-10, 2026-09-29).
 2. **The reason side.** Two bound literals per element, never per value.
    `Sort`'s whole-scope reason is built once at install and materialised only
    when a proof wants it. `ArgSort`'s channel and rank propagators construct a
@@ -360,15 +359,14 @@ the propagation path, for a value only the proof uses.**
    order-statistic inference `Θ(n²)` lines of which three carry the `O(n)`
    reason, and a Hall-case one `O(n)` lines: see
    [Proof performance](#proof-performance). All of it is in `n`.
-4. **The audit lane.** Two rows, both `Clean`: `Sort` over three and three wide
-   plain variables, and `ArgSort` over three wide `x` and a narrow `p`; and
-   since #1302 three `ArgSort/wide-index` rows, `Clean`, with `p` declared over
-   `0..10⁹`, over `±(2⁶⁰ − 1)` and over a holey wide set, which `prepare()`
-   trims to the positions. None has a **tie**, so the `ArgSort` row never reaches the hole case, and even if
-   it did, the guard counts `State` iterations and this walk is a plain `for`
-   loop: a guard build of `c9ceea25` runs the probe at `W = 10⁸` without
-   tripping. A row with two equal `x` and a wide third would reach the site;
-   instrumenting it needs a counter in the loop.
+4. **The audit lane.** Three rows, all `Clean`: `Sort` over three and three wide
+   plain variables, `ArgSort` over three wide `x` and a narrow `p`, and since
+   #1139 `ArgSort/tie`, a wide `x` and two others that tie in the middle of it,
+   which reaches the hole case; and since #1302 three `ArgSort/wide-index` rows,
+   `Clean`, with `p` declared over `0..10⁹`, over `±(2⁶⁰ − 1)` and over a holey
+   wide set, which `prepare()` trims to the positions. The guard counts `State`
+   iterations, so it did not see the walk #1139 removed, which was a plain `for`
+   loop. If one like it came back, the tie row would be slow and not fail.
 
 ## Inference catalogue
 
@@ -568,8 +566,7 @@ as rule 5, mirrored.
   propagator sees. A counterexample on `p`: `x₀ = 1`, `x₁ ∈ {0, 3}`,
   `x₂ ∈ 0..3`, `p₀ ∈ 0..2`, `p₁ ∈ {1, 2}`, `p₂ ∈ {0, 2}`. The root keeps
   `p₀ = 2`, its upper bound, which no solution has (`probes/argcex.cc`). Two
-  comments in `arg_sort.cc` (around lines 262–263 and 312) claim `bounds(Z)`
-  on `p` all the same, and are wrong.
+  comments in `arg_sort.cc` claimed `bounds(Z)` on `p` all the same, until #1139.
 - **Algorithm** — `O(n²)` bounds and membership checks.
 - **Why it is true** — position `j` holds element `k` only if `y[j] = x[k]`.
 - **Proof technique** — `RUP`: the value channel half-reified on
@@ -608,7 +605,7 @@ as rule 5, mirrored.
 - **Fires when** — `j` lies outside `[a_k, b_k]`, where `a_k` counts the
   elements that precede `k` in every assignment and `b_k` those that can.
 - **Strength** — `partial`, as rule 7.
-- **Algorithm** — part of the rank propagator's up-to-`Θ(n³)`-per-call pass.
+- **Algorithm** — part of the rank propagator's `O(n²)`-per-call pass (#1139).
 - **Why it is true** — `k`'s stable rank is at least the number of elements
   that must precede it, and at most the number that can.
 - **Proof technique** — `pol`, then `RUP`: for `j < a_k`, `rank_ge[k]` plus a
@@ -637,9 +634,9 @@ as rule 5, mirrored.
 - **Fires when** — ties among the other elements make the count of `k`'s
   predecessors jump over `j` as `x[k]` crosses their common value.
 - **Strength** — `partial`, as rule 7.
-- **Algorithm** — the reachable set, from `O(n)` sampled values of `x[k]`, each
-  counted in `O(n)`; then the threshold `U`, **by a walk over `x[k]`'s values**
-  (see [Interval efficiency](#interval-efficiency)).
+- **Algorithm** — the rank propagator's pass (#1139), which gives both the
+  reachable set and the threshold `U`; see
+  [Interval efficiency](#interval-efficiency).
 - **Why it is true** — there is a value `U` with at most `j − 1` possible
   predecessors at `x[k] ≤ U` and at least `j + 1` forced ones at
   `x[k] ≥ U + 1`, so neither side puts `k` at rank `j`.
@@ -652,7 +649,7 @@ as rule 5, mirrored.
 - **Hint** — `hints::ArgSort`.
 - **Offline reconstructibility** — `search`, but cheap: `U` is not carried,
   and the reconstructor recomputes it from the reason's bounds (the same step
-  function the propagator walks, which the breakpoints give directly).
+  function the propagator uses).
 - **Proof size** — `O(n)` lines.
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.`
@@ -719,9 +716,10 @@ while the proofs were written; neither is in the tree.
   `holes_seed.cc`), and at 12 of 21 under in-order smallest-first branching,
   which makes none itself (`tmp/fd-codex-1005/ordering/probes/holes2.cc`).
   `arg_sort_test` checks enumeration and proofs there, not consistency.
-- **`n` beyond five,** so neither the `Θ(n³)` root nor the `O(n³)` per-call
-  searches show up as cost.
-- **A tie over a wide domain,** which is what reaches the `ArgSort` walk.
+- **`n` beyond five,** so the `Θ(n³)` root does not show up as cost
+  (`arg_sort_test`'s root pruning check goes to seven).
+- **A tie over a wide domain:** *covered since #1139*, with and without proofs.
+  A walk of the kind it removed would not finish.
 - **Real instances:** none; none exists in the corpus.
 
 ### Benchmarks and examples
@@ -816,13 +814,15 @@ on `x`, 20,000 nodes (`bench/argsort_bench.cc`), one run each:
 | 80 | 1.27 s | 173 s | 136 |
 
 On these overlapping windows `ArgSort` grows by 5.5, 7.4 and 8.2 times per
-doubling, approaching cubic; with separated windows it is about 3.3 (above). At
+doubling, approaching cubic; with separated windows it was about 3.3 (0.49, 1.61 and
+5.42 s at `n = 20`, 40 and 80, `argsort_sep.cc`). At
 `n = 40`, `perf` puts 52% of cycles in `State::bounds` and 41% in an `ArgSort`
 propagator lambda, and the inner sortedness propagator under 2%. By its loop
 structure the lambda is the rank propagator: up to `Θ(n³)` bounds reads per
-call, against `Θ(n²)` for the channel. Reading the bounds once per call, into a
-vector, removes the first half; computing the reachable set from the sorted
-breakpoints removes the cube.
+call, against `Θ(n²)` for the channel. #1139 removed both. The same benchmark since, on
+fataepyc-05 (2026-12-30), takes 0.24, 0.59, 1.58 and 5.17 s at `n = 10`, 20, 40
+and 80, against 0.49, 2.64 and 19.4 s before for the first three on that
+machine, at the same node counts.
 
 **Cross-solver for `ArgSort`: `Not measured.`** Gecode's `sorted` with a
 permutation is not stable, so it is a different relation.
@@ -890,8 +890,6 @@ Hall counts were asserted; they are all certified now.)
   tie-break is invisible to the reused sortedness propagator. No
   bounds-consistent algorithm for the stable form is known.
 - **A repeated variable** makes `Sort` weaker than bounds consistent.
-- **`ArgSort` is up to cubic per call,** and **stalls on a tie over a wide
-  domain,** in proportion to the width.
 - **The proof of either costs `Θ(n³)` lines before search,** and `Θ(n²)` lines
   per order-statistic inference, `O(n)` per Hall inference.
 
@@ -899,15 +897,9 @@ Hall counts were asserted; they are all certified now.)
 
 1. *Done by #1427 (#1140):* `find_band` runs only with proofs on, and is
    `O(n²)`.
-2. **Make `ArgSort`'s rank propagator `O(n² log n)` or better, and remove its
-   walk.** Read the bounds once per call; compute each element's reachable set
-   from the sorted breakpoints of the others' bounds; find `U` from those
-   breakpoints, and only when a logger will read it. Filed as #1139, with both
-   tables. The walk is the more urgent half: it is the only width-proportional
-   site in the family, and no current guard or audit row can see it. While
-   there, correct the two comments that claim `bounds(Z)` on `p`.
-3. **Add a tie row to the audit lane,** two equal `x` and a wide third, with a
-   counter in the threshold loop so that it can trip.
+2. *Done (#1139).* **Make `ArgSort`'s rank propagator quadratic, and remove its
+   walk.**
+3. *Done (#1139).* **Add a tie row to the audit lane.**
 4. **Consider a cheaper root.** The `Θ(n³)` transitivity lines exist to prove
    `pos` a permutation; #262's dominance prelude, or deriving only the facts
    the order-statistic and Hall cases use, might avoid them. Research, not a

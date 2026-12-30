@@ -759,7 +759,7 @@ exception that is not this family's: the bounds crawl through holes.**
    cycle's), so the line is `O(1)` (or `O(k)`) references; the rows it adds
    have `O(log M)` terms for `M` the largest magnitude in the domains.
 4. **The audit lane.** One row, `DifferenceConstraints` in
-   `gcs/large_domain_audit_test.cc:834`, pinned `Clean`: three `0..probe_width`
+   `gcs/large_domain_audit_test.cc:843`, pinned `Clean`: three `0..probe_width`
    variables and two unconditional edges, `v0 − v1 ≤ 0` and `v1 − v2 ≤ 1`,
    propagated once at the root. No row in the `"Large domain proof sizes"`
    case. **What the row does not vary is most of the family.** Its edges infer

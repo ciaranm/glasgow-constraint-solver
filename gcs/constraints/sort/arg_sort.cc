@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -37,16 +38,19 @@
 using namespace gcs;
 using namespace gcs::innards;
 
-using std::cmp_greater;
-using std::cmp_less;
+using std::iota;
 using std::make_shared;
 using std::make_unique;
 using std::map;
+using std::max;
 using std::move;
+using std::pair;
+using std::size_t;
 using std::string;
 using std::stringstream;
 using std::unique_ptr;
 using std::vector;
+using std::ranges::sort;
 
 #if defined(__cpp_lib_print) && defined(__cpp_lib_format)
 using std::print;
@@ -234,8 +238,7 @@ auto ArgSort::install_propagators(Propagators & propagators) -> void
     //       so intersect their bounds.
     // The inner Sort already keeps x and y bounds(Z)-consistent; this pass turns
     // those tightened bounds into permutation prunings (and back). The
-    // achievable-rank-set propagator below brings p all the way to bounds(Z)
-    // consistency (full GAC on p is NP-hard).
+    // achievable-rank-set propagator below prunes p further.
     Triggers channel_triggers;
     channel_triggers.on_bounds.insert(channel_triggers.on_bounds.end(), _x.begin(), _x.end());
     channel_triggers.on_bounds.insert(channel_triggers.on_bounds.end(), y_ids.begin(), y_ids.end());
@@ -284,13 +287,14 @@ auto ArgSort::install_propagators(Propagators & propagators) -> void
         },
         channel_triggers);
 
-    // Achievable-rank-set propagator: gives bounds(Z) consistency on p. Element
+    // Achievable-rank-set propagator: each value of p against the bounds of x. Element
     // k's stable rank pos[k] (the number of elements before it) lies in
     // [a_k, b_k] (must-precede .. can-precede counts), but ties among the other
     // elements can leave HOLES in that interval. We compute k's exact reachable
     // rank set and, since p[j]=offset+k <-> pos[k]=j, prune p[j] != offset+k for
-    // every unreachable position j. (If j is reachable, some x-assignment puts k
-    // at rank j and is a full solution, so this is exactly BC on p.)
+    // every unreachable position j. (If j is reachable, some x-assignment within
+    // bounds puts k at rank j. It need not agree with what the rest of p now
+    // allows, though, so this is not bounds(Z) consistency on p.)
     Triggers rank_triggers;
     rank_triggers.on_bounds.insert(rank_triggers.on_bounds.end(), _x.begin(), _x.end());
     rank_triggers.on_change.insert(rank_triggers.on_change.end(), _p.begin(), _p.end());
@@ -299,79 +303,72 @@ auto ArgSort::install_propagators(Propagators & propagators) -> void
         constraint_id(),
         [x = _x, p = _p, offset = _offset, n, witness = _witness, owner = constraint_id()](
             const State & state, auto & inference, ProofLogger * const logger) -> PropagatorState {
+            vector<pair<Integer, Integer>> bounds;
+            bounds.reserve(n);
+            for (const auto & v : x)
+                bounds.push_back(state.bounds(v));
+
+            // For an element k whose value is v, another element i can come before k
+            // once v reaches i's lower bound, and must once v reaches i's upper
+            // bound. The order is stable, so i < k ties to i, but i > k ties to k and
+            // so needs v to be one more.
+            auto can_precede_from = [&](size_t i, size_t k) { return i < k ? bounds[i].first : bounds[i].first + 1_i; };
+            auto must_precede_from = [&](size_t i, size_t k) { return i < k ? bounds[i].second : bounds[i].second + 1_i; };
+
+            // Sorting by bound and then by index puts those values in non-decreasing
+            // order whichever element k is, so this is done once and not once per k.
+            vector<size_t> by_lower(n), by_upper(n);
+            iota(by_lower.begin(), by_lower.end(), size_t{0});
+            iota(by_upper.begin(), by_upper.end(), size_t{0});
+            sort(by_lower, {}, [&](size_t i) { return pair{bounds[i].first, i}; });
+            sort(by_upper, {}, [&](size_t i) { return pair{bounds[i].second, i}; });
+
             for (size_t k = 0; k < n; ++k) {
-                auto [lk, uk] = state.bounds(x[k]);
+                auto lk = bounds[k].first, uk = bounds[k].second;
 
-                // must_precede[i]: i comes before k in EVERY assignment; can_precede:
-                // in SOME assignment. Stable order: i<k ties to i (use <=), i>k ties
-                // to k (use <). a_k = #must, b_k = #can; pos[k] (the stable rank of k)
-                // lies in [a_k, b_k].
-                vector<bool> must_precede(n, false), can_precede(n, false);
-                long long a_k = 0, b_k = 0;
-                for (size_t i = 0; i < n; ++i) {
-                    if (i == k)
-                        continue;
-                    auto [li, ui] = state.bounds(x[i]);
-                    must_precede[i] = (i < k) ? (ui <= lk) : (ui < lk);
-                    can_precede[i] = (i < k) ? (li <= uk) : (li < uk);
-                    if (must_precede[i])
-                        ++a_k;
-                    if (can_precede[i])
-                        ++b_k;
-                }
-
-                // The achievable rank SET of element k can be a strict subset of the
-                // interval [a_k, b_k]: ties among the other elements make the "number
-                // below k" jump as x[k] crosses their values, leaving holes. For each
-                // candidate value vk of x[k], the count of elements before k can be
-                // any integer in [#forced(vk), #possible(vk)]; the union over vk (it
-                // suffices to sample the O(n) regime breakpoints) is the reachable
-                // set. Position j can hold element k only if j is reachable.
-                vector<bool> reachable(n, false);
-                {
-                    vector<long long> cands{lk.raw_value, uk.raw_value};
-                    for (size_t i = 0; i < n; ++i) {
-                        if (i == k)
-                            continue;
-                        auto [li, ui] = state.bounds(x[i]);
-                        for (long long t : {li.raw_value, ui.raw_value, li.raw_value + 1, ui.raw_value + 1, li.raw_value - 1, ui.raw_value - 1})
-                            if (t >= lk.raw_value && t <= uk.raw_value)
-                                cands.push_back(t);
-                    }
-                    for (long long vk : cands) {
-                        long long forced = 0, possible = 0;
-                        for (size_t i = 0; i < n; ++i) {
-                            if (i == k)
-                                continue;
-                            auto [li, ui] = state.bounds(x[i]);
-                            bool f = (i < k) ? (ui.raw_value <= vk) : (ui.raw_value < vk);
-                            bool c = (i < k) ? (li.raw_value <= vk) : (li.raw_value < vk);
-                            if (f)
-                                ++forced;
-                            if (c)
-                                ++possible;
-                        }
-                        for (long long r = forced; r <= possible; ++r)
-                            if (r >= 0 && cmp_less(r, n))
-                                reachable[r] = true;
-                    }
-                }
+                // If x[k] = v then the number of elements before k can be anything
+                // from forced(v), how many must come before k, to possible(v), how
+                // many can. Neither decreases as v increases. So k can only have rank
+                // j if possible(v) has reached j by the time v is x[k]'s upper bound,
+                // and the first v where it has is the best one to try, because
+                // forced(v) is smallest there. The ranks from forced(lk) to
+                // possible(uk) that this rules out are holes, which come from ties
+                // among the other elements making the count jump.
+                auto next_possible = by_lower.begin(), next_forced = by_upper.begin();
+                auto first_v = lk;
+                size_t forced = 0;
 
                 for (size_t j = 0; j < n; ++j) {
-                    if (reachable[j])
-                        continue;
+                    // Move first_v to the first value where possible(first_v) >= j,
+                    // which is where the j'th other element becomes possible.
+                    if (j > 0) {
+                        if (*next_possible == k)
+                            ++next_possible;
+                        first_v = max(first_v, can_precede_from(*next_possible++, k));
+                    }
+
+                    bool above = first_v > uk;
+                    if (! above) {
+                        // This cannot count k itself, nor anything sorted after it,
+                        // because first_v is not past x[k]'s upper bound.
+                        for (; next_forced != by_upper.end() && must_precede_from(*next_forced, k) <= first_v; ++next_forced)
+                            ++forced;
+                        if (forced <= j)
+                            continue;
+                    }
+
                     auto pv = offset + Integer(static_cast<long long>(k));
                     if (! state.in_domain(p[j], pv))
                         continue;
 
-                    bool below = cmp_less(j, a_k);
-                    bool above = cmp_greater(j, b_k);
+                    // Too many are forced already at x[k]'s lower bound.
+                    bool below = ! above && first_v == lk;
                     if (below || above) {
                         // Outside the rank interval: the cross-variable rank deduction
                         // is not plain RUP, so derive the rank bound by an explicit
-                        // pol, mirroring the Sort propagator. below: pos[k] >= a_k via
+                        // pol, mirroring the Sort propagator. below: pos[k] >= forced(lk) via
                         // rank_ge[k] + the forced "before[i][k] >= 1" lines; above:
-                        // pos[k] <= b_k via rank_le[k] + the forced "!before[i][k]"
+                        // pos[k] <= possible(uk) via rank_le[k] + the forced "!before[i][k]"
                         // lines. The inverse channel (p[j]=offset+k -> pos[k]=j) then
                         // makes p[j] != offset+k RUP.
                         inference.infer_not_equal(logger, p[j], pv,
@@ -380,14 +377,14 @@ auto ArgSort::install_propagators(Propagators & propagators) -> void
                                                   if (below) {
                                                       pol.add(witness.rank_ge[k]);
                                                       for (size_t i = 0; i < n; ++i)
-                                                          if (i != k && must_precede[i])
+                                                          if (i != k && must_precede_from(i, k) <= lk)
                                                               pol.add(logger->emit_rup_proof_line_under_reason(
                                                                   reason_lits, WPBSum{} + 1_i * witness.before[i][k] >= 1_i, ProofLevel::Temporary));
                                                   }
                                                   else {
                                                       pol.add(witness.rank_le[k]);
                                                       for (size_t i = 0; i < n; ++i)
-                                                          if (i != k && ! can_precede[i])
+                                                          if (i != k && can_precede_from(i, k) > uk)
                                                               pol.add(logger->emit_rup_proof_line_under_reason(reason_lits,
                                                                   WPBSum{} + 1_i * ! witness.before[i][k] >= 1_i, ProofLevel::Temporary));
                                                   }
@@ -397,7 +394,7 @@ auto ArgSort::install_propagators(Propagators & propagators) -> void
                             bounds_reason(x));
                     }
                     else {
-                        // Hole inside [a_k, b_k]: rank j is unreachable because of a
+                        // Hole: rank j is unreachable because of a
                         // tie-jump in the "number below k". There is a threshold value
                         // U with #possible(U) <= j-1 and #forced(U+1) >= j+1, so
                         //   x[k] <= U   => pos[k] <= #possible(U) <= j-1, and
@@ -406,26 +403,8 @@ auto ArgSort::install_propagators(Propagators & propagators) -> void
                         // of the interval case, but pivoting on the constant U instead
                         // of x[k]'s own bound), then the inverse channel makes
                         // p[j] != offset+k RUP via the case split on [x[k] >= U+1].
-                        auto possible_at = [&](long long v) {
-                            long long c = 0;
-                            for (size_t i = 0; i < n; ++i) {
-                                if (i == k)
-                                    continue;
-                                auto [li, ui] = state.bounds(x[i]);
-                                if ((i < k) ? (li.raw_value <= v) : (li.raw_value < v))
-                                    ++c;
-                            }
-                            return c;
-                        };
-                        // U = largest value with #possible(U) <= j-1 (exists: a hole
-                        // has #possible(lk) <= j-1 and #possible(uk) = b_k >= j).
-                        long long U = lk.raw_value;
-                        for (long long v = lk.raw_value; v < uk.raw_value; ++v) {
-                            if (cmp_less(possible_at(v + 1), j))
-                                U = v + 1;
-                            else
-                                break;
-                        }
+                        // U+1 is first_v, by how that was chosen.
+                        auto U = first_v - 1_i;
 
                         inference.infer_not_equal(logger, p[j], pv,
                             JustifyExplicitly{//
@@ -437,14 +416,9 @@ auto ArgSort::install_propagators(Propagators & propagators) -> void
                                     PolBuilder polA;
                                     polA.add(witness.rank_le[k]);
                                     for (size_t i = 0; i < n; ++i) {
-                                        if (i == k)
-                                            continue;
-                                        auto [li, ui] = state.bounds(x[i]);
-                                        bool cannot = (i < k) ? (li.raw_value > U) : (li.raw_value >= U);
-                                        if (cannot)
+                                        if (i != k && can_precede_from(i, k) > U)
                                             polA.add(logger->emit_rup_proof_line_under_reason(reason_lits,
-                                                WPBSum{} + 1_i * (x[k] >= Integer{U + 1}) + 1_i * ! witness.before[i][k] >= 1_i,
-                                                ProofLevel::Temporary));
+                                                WPBSum{} + 1_i * (x[k] >= U + 1_i) + 1_i * ! witness.before[i][k] >= 1_i, ProofLevel::Temporary));
                                     }
                                     polA.emit(*logger, ProofLevel::Temporary);
 
@@ -455,13 +429,9 @@ auto ArgSort::install_propagators(Propagators & propagators) -> void
                                     PolBuilder polB;
                                     polB.add(witness.rank_ge[k]);
                                     for (size_t i = 0; i < n; ++i) {
-                                        if (i == k)
-                                            continue;
-                                        auto [li, ui] = state.bounds(x[i]);
-                                        bool forced = (i < k) ? (ui.raw_value <= U + 1) : (ui.raw_value <= U);
-                                        if (forced)
+                                        if (i != k && must_precede_from(i, k) <= U + 1_i)
                                             polB.add(logger->emit_rup_proof_line_under_reason(reason_lits,
-                                                WPBSum{} + 1_i * (x[k] < Integer{U + 1}) + 1_i * witness.before[i][k] >= 1_i, ProofLevel::Temporary));
+                                                WPBSum{} + 1_i * (x[k] < U + 1_i) + 1_i * witness.before[i][k] >= 1_i, ProofLevel::Temporary));
                                     }
                                     polB.emit(*logger, ProofLevel::Temporary);
                                 },

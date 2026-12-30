@@ -27,6 +27,7 @@ using std::mt19937;
 using std::nullopt;
 using std::pair;
 using std::set;
+using std::size_t;
 using std::tuple;
 using std::uniform_int_distribution;
 using std::vector;
@@ -145,6 +146,87 @@ namespace
     }
 }
 
+namespace
+{
+    // The solutions do not say how much is pruned before the leaves, so check that
+    // at the root, p[j] has lost every element that no choice of x within its
+    // domains puts at position j.
+    auto run_rank_pruning_test(bool proofs, const vector<pair<int, int>> & x_domains) -> void
+    {
+        auto n = x_domains.size();
+        print(cerr, "arg_sort rank pruning x {}{}", x_domains, proofs ? " with proofs:" : ":");
+        cerr << flush;
+
+        vector<vector<bool>> achievable(n, vector<bool>(n, false));
+        vector<int> values;
+        for (const auto & d : x_domains)
+            values.push_back(d.first);
+        while (true) {
+            for (size_t k = 0; k < n; ++k) {
+                size_t rank = 0;
+                for (size_t i = 0; i < n; ++i)
+                    if (pair{values[i], i} < pair{values[k], k})
+                        ++rank;
+                achievable[rank][k] = true;
+            }
+            size_t i = 0;
+            for (; i < n && values[i] == x_domains[i].second; ++i)
+                values[i] = x_domains[i].first;
+            if (i == n)
+                break;
+            ++values[i];
+        }
+
+        Problem prob;
+        vector<IntegerVariableID> x;
+        for (const auto & d : x_domains)
+            x.push_back(prob.create_integer_variable(Integer(d.first), Integer(d.second)));
+        auto p = prob.create_integer_variable_vector(n, 0_i, Integer(static_cast<long long>(n) - 1), "p");
+        prob.post(ArgSort{x, p});
+
+        size_t pruned = 0;
+        auto proof_name = proofs ? make_optional("arg_sort_test_rank_pruning") : nullopt;
+        solve_with(prob, SolveCallbacks{.trace = [&](const CurrentState & s) -> bool {
+            for (size_t j = 0; j < n; ++j)
+                for (size_t k = 0; k < n; ++k)
+                    if (! achievable[j][k]) {
+                        ++pruned;
+                        if (s.in_domain(p[j], Integer(static_cast<long long>(k))))
+                            throw UnexpectedException{"arg_sort kept an element at a position it cannot have"};
+                    }
+            return false;
+        }},
+            proof_name ? make_optional<ProofOptions>(ProofFileNames{*proof_name}) : nullopt);
+        println(cerr, " {} pruned", pruned);
+        if (proof_name)
+            verify_proof_and_clean_up(*proof_name);
+    }
+
+    // Two elements tie at half of a huge x[0], so x[0] has rank 0 or 2 and never 1.
+    auto run_wide_hole_test(bool proofs) -> void
+    {
+        println(cerr, "arg_sort wide hole{}", proofs ? " with proofs" : "");
+        Problem prob;
+        auto width = 1'000'000'000'000_i;
+        auto x0 = prob.create_integer_variable(0_i, width);
+        vector<IntegerVariableID> x{x0, constant_variable(500'000'000'000_i), constant_variable(500'000'000'000_i)};
+        auto p = prob.create_integer_variable_vector(3, 0_i, 2_i, "p");
+        prob.post(ArgSort{x, p});
+
+        bool pruned = false;
+        auto proof_name = proofs ? make_optional("arg_sort_test_wide_hole") : nullopt;
+        solve_with(prob, SolveCallbacks{.trace = [&](const CurrentState & s) -> bool {
+            pruned = ! s.in_domain(p[1], 0_i) && s.in_domain(p[0], 0_i) && s.in_domain(p[2], 0_i);
+            return false;
+        }},
+            proof_name ? make_optional<ProofOptions>(ProofFileNames{*proof_name}) : nullopt);
+        if (! pruned)
+            throw UnexpectedException{"arg_sort did not find the hole in a wide variable's ranks"};
+        if (proof_name)
+            verify_proof_and_clean_up(*proof_name);
+    }
+}
+
 auto main(int argc, char * argv[]) -> int
 {
     establish_and_announce_seed(argc, argv);
@@ -194,6 +276,20 @@ auto main(int argc, char * argv[]) -> int
         // A wider hole: x[2] in [-2,0] reaches ranks {0, 3} only (holes at 1, 2).
         run_arg_sort_test(proofs, 0, {{0, 0}, {0, 0}, {-2, 0}, {-1, -1}, {3, 5}});
 
+        // Holes from ties on either side of x[k]'s index, where the elements that
+        // tie with it come both before and after it in the stable order.
+        run_arg_sort_test(proofs, 0, {{1, 1}, {0, 2}, {1, 1}, {1, 1}});
+        run_arg_sort_test(proofs, 1, {{1, 1}, {1, 1}, {0, 3}, {2, 2}, {2, 2}});
+
+        // Holes whose proofs need the threshold to be exactly right. In all of the
+        // others, unit propagation gets there with any threshold.
+        run_rank_pruning_test(proofs, {{0, 1}, {3, 3}, {1, 3}, {2, 3}, {2, 2}});
+        run_rank_pruning_test(proofs, {{5, 5}, {1, 1}, {5, 5}, {3, 6}, {4, 6}});
+
+        // A hole whose threshold is a long way from either end of the domain. It
+        // used to be found by stepping there one value at a time (#1139).
+        run_wide_hole_test(proofs);
+
         run_two_arg_sorts_test(proofs, 1, {{0, 1}, {0, 1}});
     }
 
@@ -211,6 +307,21 @@ auto main(int argc, char * argv[]) -> int
         }
         return xd;
     };
+
+    // Domains of at most three values from a small range, so that there are many
+    // ties, and so holes.
+    {
+        mt19937 rng(*get_seed());
+        uniform_int_distribution<int> n_dist{3, 7}, lo_dist{0, 4}, w_dist{0, 2};
+        for (int t = 0; t < 100; ++t) {
+            vector<pair<int, int>> xd;
+            for (int i = 0, n = n_dist(rng); i < n; ++i) {
+                int l = lo_dist(rng);
+                xd.emplace_back(l, l + w_dist(rng));
+            }
+            run_rank_pruning_test(false, xd);
+        }
+    }
 
     for (bool proofs : {false, true}) {
         if (proofs && ! can_run_veripb())

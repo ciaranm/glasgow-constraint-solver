@@ -786,6 +786,15 @@ namespace
             auto x = wide(p, 3);
             p.post(ArgSort{x, narrow(p, 3, 0_i, 2_i)});
         });
+        add("ArgSort/tie", Expect::Clean, [](Problem & p) {
+            // Two others tie in the middle of the first element's domain, which
+            // leaves a hole in its ranks. The threshold used to be found by
+            // stepping there (#1139). That was a plain loop over values, which
+            // the guard does not see, so what shows it here is the time taken.
+            auto x = wide(p, 1);
+            auto middle = constant_variable(500'000'000_i);
+            p.post(ArgSort{{x[0], middle, middle}, narrow(p, 3, 0_i, 2_i)});
+        });
         for (const auto & c : index_shapes())
             add("ArgSort/wide-index" + c.suffix, Expect::Clean, [shape = c.shape](Problem & p) {
                 // The permutation declared wide as well as the values: prepare()

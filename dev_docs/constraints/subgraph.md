@@ -363,7 +363,7 @@ offset of `±2⁴⁰` verifies (`proofs/constopb/big.cc`).
 3. **The proof side.** One RUP line of two literals per inference. No width
    gate is needed.
 4. **The audit lane.** One row, `Subgraph`, pinned `NoWidePosition`: a path of
-   three nodes over plain `0..1` variables (`large_domain_audit_test.cc:794`).
+   three nodes over plain `0..1` variables (`large_domain_audit_test.cc:803`).
    There is no axis to vary: every position is 0/1 by contract, and the only
    wide thing a position can be is a view of a two-valued variable with a large
    offset, which is a value range, not a width. #1302, which re-pinned

@@ -498,7 +498,7 @@ worker, as the header anticipates.
 3. **Proof.** One line per inference, one form, no width gate needed. A learned
    nogood's line is one literal per decision.
 4. **Audit lane.** One row, `Nogoods`, pinned `Clean`: the fixed form over two
-   wide variables, `{v0 = 0, v1 = 0}` (`large_domain_audit_test.cc:838-841`). It
+   wide variables, `{v0 = 0, v1 = 0}` (`large_domain_audit_test.cc:847-850`). It
    varies width only: not holes, views, `≠` or range literals, the scan path, or
    the learned store, and whether it reaches a reason was not checked. The
    learned store has no row; [Next steps](#next-steps) has an item.
