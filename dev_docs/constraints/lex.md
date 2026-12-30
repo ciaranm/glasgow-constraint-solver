@@ -5,8 +5,9 @@
 > **Audited** 2026-09-29 at `c9ceea25`; re-audited 2026-10-08 at `0a5b4ec6`
 > for #1137, #1138 and #1121 ·
 > **Open issues** filed by this audit: #1142 (proofs quadratic in the array per
-> inference), #1143 (a
-> variable shared at one position treated as if it could differ).
+> inference), #1143 (repeated
+> variables lose propagation; the case of one variable at the same position of
+> both arrays is fixed, the other two shapes are open).
 > **Fixed since the audit**: #1141 (the whole-scope reason built on every
 > call), by #1428; #1185 (a follow-up to #1179: the dispatcher now hands the
 > undecided pass the literals it will infer), by #1429; #1137 (a proof VeriPB
@@ -27,7 +28,7 @@ text into line with them at `0a5b4ec6`.
 
 | Issue | Fixed by | What changed here |
 |---|---|---|
-| #1137, `NotIf`'s must-hold scaffold under the wrong half of the condition | #1179 | `install_propagators` picks each verdict's scaffold literal from the reification kind (`lex.cc:598–606`), so under `NotIf` the must-hold scaffold is stated under `cond`; `If` and `Iff` get the same literals as before. The summary loses its bullet on it; the [OPB encoding](#opb-encoding)'s `NotIf` note, rule 5's **Proof technique** and **Gaps**, [Tests](#tests) (`NotIf` and `MustNotHold` now run), [Proof-logging gaps](#proof-logging-gaps), [Known limitations](#known-limitations) and [Next steps](#next-steps) item 0 follow |
+| #1137, `NotIf`'s must-hold scaffold under the wrong half of the condition | #1179 | `install_propagators` picks each verdict's scaffold literal from the reification kind (`lex.cc:605–613`), so under `NotIf` the must-hold scaffold is stated under `cond`; `If` and `Iff` get the same literals as before. The summary loses its bullet on it; the [OPB encoding](#opb-encoding)'s `NotIf` note, rule 5's **Proof technique** and **Gaps**, [Tests](#tests) (`NotIf` and `MustNotHold` now run), [Proof-logging gaps](#proof-logging-gaps), [Known limitations](#known-limitations) and [Next steps](#next-steps) item 0 follow |
 | #1138, `LexSmartTable` ignored the lengths | #1183 | `prepare` adds an equal-common-prefix row when `vars_1` is the longer (`lex_smart_table.cc:63–72`), and the header now gives `LexGreaterThan`'s meaning (`lex_smart_table.hh:16–18`). The summary loses its bullet on it; [Semantics](#semantics), [Cake conformity](#cake-conformity) (two chain cases), [the `LexSmartTable` section](#lexsmarttable) (its table re-measured), [Tests](#tests), [Known limitations](#known-limitations) and [Next steps](#next-steps) item 4 follow |
 | #1121, `LexSmartTable`'s hints said `unnamed` | #1182 | `prepare` passes its ID to the child (`lex_smart_table.cc:78`); [the `LexSmartTable` section](#lexsmarttable) and [Tests](#tests) |
 
@@ -35,7 +36,7 @@ text into line with them at `0a5b4ec6`.
 was brought into line with it on 2026-10-05 and is not touched here. One more
 change to `lex.cc` since `c9ceea25` is #1215's: the constructor checks the
 reification condition's value against the bounded range
-(`innards::require_bounded`, `lex.cc:481`); [Semantics](#semantics) now says
+(`innards::require_bounded`, `lex.cc:488`); [Semantics](#semantics) now says
 so.
 
 **What was measured again**, at `0a5b4ec6` on fataepyc-10, pinned to cores
@@ -114,7 +115,7 @@ The reification condition is any `IntegerVariableCondition`: `If{cond}` means
 `MustNotHold` and `NotIf`, which no named class exposes. Since #1215 the
 condition's value (both ends, for a range condition) must lie in
 `±(2⁶⁰ − 1)`, or one past the top, since `x ≤ v` is stored as `x < v + 1`;
-otherwise the constructor throws `IntegerOverflow` (`lex.cc:481`,
+otherwise the constructor throws `IntegerOverflow` (`lex.cc:488`,
 `require_bounded.cc:44–54`).
 
 - **Empty arrays:** `[] ≥_lex []` holds, `[] >_lex []` does not, `[x] >_lex []`
@@ -345,8 +346,7 @@ usual `{0, 1}` condition variable.
 
 ### Robustness and limits
 
-**Unbounded domains.** Fine on distinct variables: the pass is `O(n)` bounds
-reads. The shared-variable case below is the exception.
+**Unbounded domains.** Fine: the pass is `O(n)` bounds reads.
 
 **Negative values and zero.** Tested (`lex_test`'s ranges include 0), and
 nothing here depends on sign.
@@ -367,18 +367,24 @@ nothing here depends on sign.
   | the same variable at the same position of both | 342 | 180 | 336 | 177 |
   | a variable shared across different positions | 18 | 15 | 17 | 14 |
 
+  **Since #1143's first step the second row is all zeroes**, on the same
+  checker, seed and instances, and the other two rows are unchanged.
+
   (`ordcheck.cc`'s pooled `alias` mode, seed 2, mixes all three: 591, 90, 594
   and 115 of 2,000.) A repeat within one array is not an ordinary pair of
   positions: `[x, x] ≥_lex [1, 2]` with `x ∈ {1, 2}` keeps `x = 1` at the root,
   though `[1, 1] <_lex [1, 2]`.
-- ***A variable shared at one position*** is the shape with a mechanism of its
-  own: the pass treats the pair as one that might still differ. At `α`, it
-  pushes `x ≥ lb(x)` and `x ≤ ub(x)`, which do nothing. Beyond `α`, it counts
+- ***A variable shared at one position*** is now treated as the equal pair it
+  is (`must_be_equal`): `α` advances over it, the witness scan skips it, and the
+  undecided pass and its scaffold step over it. Its decision row reads
+  `x − x ≥ 1` under `dec[k]`, so `¬dec[k]` needs no lemma. Until #1143's first
+  step the pass treated the pair as one that might still differ. At `α`, it
+  pushed `x ≥ lb(x)` and `x ≤ ub(x)`, which do nothing. Beyond `α`, it counted
   the pair as a possible witness (`ub(x) > lb(x)`), which it can never be, and
-  so stops looking. Besides the weaker propagation above, that gives:
-  - **A width-proportional failure.** When the comparison must be decided at a
-    shared position, the pass pushes both of the variable's bounds in by one
-    per call, until the domain empties. `[z, a] ≥_lex [z, b]` with
+  so stopped looking. Besides the weaker propagation above, that gave:
+  - **A width-proportional failure,** now one call at any width. When the
+    comparison had to be decided at a shared position, the pass pushed both of
+    the variable's bounds in by one per call, until the domain emptied. `[z, a] ≥_lex [z, b]` with
     `a ∈ 0..1`, `b ∈ 5..6` and `z ∈ 0..W` is unsatisfiable: at W = 10⁵ it takes
     50,001 propagations and 0.043 s; at W = 10⁷, 5,000,001 and 4.2 s, proofs
     off. With proofs, W = 10⁵ writes 1.15 million lines, 97 MB, and at W = 200
@@ -442,11 +448,11 @@ touch the alias convention for consistency claims. Probe:
 
 ### Interval efficiency
 
-**Fine at any width on distinct variables.** `lex.cc` has no loop over values.
+**Fine at any width.** `lex.cc` has no loop over values.
 
 1. **The propagation side.** An `O(n)` scan from `α` for a witness or a
-   blocking position, and `O(1)` inferences. The exception, again, is a call
-   count: the shared-variable failure above makes W/2 calls.
+   blocking position, and `O(1)` inferences. Until #1143's first
+   step the shared-variable failure above was an exception, making W/2 calls.
 2. **The reason side.** `O(n)`, two bound literals per operand, never per
    value, built only when a proof will read it and materialised only at an
    inference (since #1141; until then it was materialised on every call,
@@ -828,8 +834,11 @@ at `c9ceea25`.
   made by another constraint are not exercised.
 - **Strength of the reified forms,** deliberately unchecked, which is how the
   incomplete detection went unrecorded.
-- **A shared variable over a wide domain,** or a lex-leader shape with a fixed
-  point of `σ`, the corpus's own. The duplicate runs are over `0..2`.
+- **A lex-leader shape,** the corpus's own, which shares at a position and
+  across positions together. Sharing at a position alone is covered since
+  #1143's first step: eight small shapes in every direction, with generalised
+  arc consistency checked and with the reified forms, and six over a variable
+  in `0..10⁶`, which must be decided in a handful of calls.
 - **Real instances:** none ported.
 
 ### Benchmarks and examples
@@ -1021,18 +1030,17 @@ rejected.** Kept as history; the present tense below describes `c9ceea25`.
    the dispatcher hand it over. Filed as #1137.
 1. **Build the reason only when it is needed.** **Done by #1428** (#1141), as
    proposed, with the proof diff and the dom/wdeg check above.
-2. **Treat an identical pair as equal.** Advance `α` over it and never count it
-   as a witness or a block; decide the rule-2 case at such a pair as rule 4.
-   That removes the width-proportional failure and the same-position loss of
-   GAC. The fact-check built it (`fc_lex_same.cc`): same-position sharing then
-   has no failing root, and `[z, a] ≥_lex [z, b]` fails in one call at W = 10⁷.
-   It does **not** touch sharing across positions (18 failing roots for `>`
-   either way) or repeats within an array, and every corpus lex-leader post that
-   shares at a position also shares across positions. So it does not make
-   lex-leader constraints GAC. What would needs a design of its own. On
-   `mqueens` it gains no nodes: with and without it, the proof of optimality
-   takes the same 618,951 nodes (see [Robustness](#robustness-and-limits)); the
-   other five same-position models were not measured. Filed as #1143.
+2. **Treat an identical pair as equal.** **Done** (#1143, its first step), in
+   the undecided pass as well as the enforce pass. Same-position sharing has no
+   failing root, and `[z, a] ≥_lex [z, b]` fails in one call at W = 10⁷. It does
+   **not** touch sharing across positions (18 failing roots for `>` either way)
+   or repeats within an array, and every corpus lex-leader post that shares at a
+   position also shares across positions, so it does not make lex-leader
+   constraints GAC. What would needs a design of its own, for which #1143 stays
+   open. On `mqueens` the fact-check's build of this gained no nodes: with and
+   without it, the proof of optimality takes the same 618,951 nodes (see
+   [Robustness](#robustness-and-limits)); the other five same-position models
+   were not measured.
 3. **Make the proof linear per inference.** Give each rule its minimal reason
    (the fixed-equal prefix and the bounds it uses), and check which lemmas the
    closing RUP actually needs: the `2(n − α)` bound lemmas of rule 1 may reduce
