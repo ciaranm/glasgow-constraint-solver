@@ -461,10 +461,8 @@ TEST_CASE("Learned nogoods: refined matches scan under restarts")
 // Same rules as above: deterministic branching, so the trees can only differ
 // through propagation, and the instance has to restart and learn or the
 // differential says nothing. dom_then_deg is safe here despite reading degree,
-// because the two paths' scopes differ uniformly: the scan path's coarse triggers
-// cover every variable, and the refined path's watches, armed by ctx.watch, put
-// none in its scope, so every variable's degree differs by the same one -- which
-// is also why the two paths agree on every count once the engine is fixed.
+// because the two paths declare the same scope, every variable: the scan path by
+// its coarse triggers, and the refined path by scope_only.
 TEST_CASE("Learned nogoods: refined matches scan under restarts, with a claimant")
 {
     auto run = [](bool scan) -> Stats {
@@ -567,6 +565,54 @@ TEST_CASE("Learned nogoods: refined matches scan under restarts, optimising")
     CHECK(refined.restarts == scan.restarts);
     CHECK(refined.learned_nogoods == scan.learned_nogoods);
     CHECK(refined.solutions == scan.solutions);
+}
+
+// The learned store constrains whatever its nogoods mention, so every variable is
+// in its scope, on both paths. dom/wdeg depends on that: it credits a conflict to
+// the constraint, and a variable reads the credit of the constraints it is
+// adjacent to, so a store with no scope would weight nothing (issue #1392). This
+// checks the scope rather than comparing trees, because the two paths can meet a
+// wipeout in different propagators, and so weight different constraints and
+// branch differently, without either being wrong.
+TEST_CASE("Learned nogoods: every variable is in the store's scope")
+{
+    const auto proof_name = "solve_test_learned_nogoods_scope";
+
+    auto run = [](bool scan, optional<ProofOptions> proof_options) -> pair<Stats, vector<long>> {
+        set_learned_nogoods_scan(scan);
+
+        Problem p;
+        auto xs = p.create_integer_variable_vector(6, 0_i, 4_i);
+        for (unsigned i = 0; i < xs.size(); ++i)
+            for (unsigned j = i + 1; j < xs.size(); ++j)
+                p.post(NotEquals{xs[i], xs[j]});
+
+        vector<long> degrees;
+        auto brancher = branch_with(variable_order::dom_wdeg(p), value_order::smallest_in());
+        auto stats = solve_with(p,
+            SolveCallbacks{.branch = [&](const Problem & problem, State & state, Propagators & propagators) -> BranchCallback {
+                               for (const auto & x : xs)
+                                   degrees.push_back(propagators.degree_of(x));
+                               return brancher(problem, state, propagators);
+                           },
+                .restarts = RestartSchedule::luby(1)},
+            move(proof_options));
+        return pair{stats, degrees};
+    };
+
+    auto [refined, refined_degrees] = run(false, ProofOptions{proof_name});
+    CHECK(verify_proof_and_dispose(proof_name));
+    auto [scan, scan_degrees] = run(true, nullopt);
+    set_learned_nogoods_scan(false);
+
+    CHECK(refined.restarts > 0);
+    CHECK(refined.learned_nogoods > 0);
+    CHECK(refined.solutions == 0);
+    CHECK(scan.solutions == 0);
+
+    // Five disequalities, and the store.
+    CHECK(refined_degrees == vector<long>(6, 6));
+    CHECK(refined_degrees == scan_degrees);
 }
 
 // An unsatisfiable Langford-pairing instance (size 5): rich enough that

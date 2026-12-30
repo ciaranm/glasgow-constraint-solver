@@ -3,9 +3,10 @@
 > **Maturity** production as restart machinery; not a supported user
 > constraint (see [What this is, and what it is not](#what-this-is-and-what-it-is-not)) ·
 > **Audited** 2026-10-22 at `86caad24` ·
-> **Open issues** filed by this audit: #1392 (the refined propagator declares no
-> scope: it never adopted #506's `scope_only`, so under dom/wdeg with restarts
-> the store's conflicts weight no variable). Fixed since: #1390 (under
+> **Open issues** filed by this audit: none. Fixed since: #1392 (the refined
+> propagator declared no scope: it had never adopted #506's `scope_only`, so
+> under dom/wdeg with restarts the store's conflicts weighted no variable), by
+> declaring it; #1390 (under
 > optimisation with restarts, the refined store armed the nogoods learned in a
 > pass that improved the incumbent only at a later root that left the objective
 > bound unchanged), by running every propagator at the root of each pass; #1393 (a `NogoodStore`
@@ -62,9 +63,7 @@ being an endorsement:
 What would need work before any other use, in short: a nogood added to a store
 mid-search is enforced only at the next root propagation on the refined path,
 and never appears in the proof on either path, so the scan path's proof is
-rejected, which is why the store is no longer public (#1393); under the default `dom_then_deg` brancher a
-posted store can change the tree depending on the path, because the refined
-one adds nothing to any variable's degree (#1392); a posted nogood
+rejected, which is why the store is no longer public (#1393); a posted nogood
 with a range literal throws with proofs on (#310); the store is not thread-safe
 and `clone()` shares it.
 
@@ -89,9 +88,9 @@ Five things to know before touching it.
   notes saying so.** For the learned store they agree in satisfaction and
   enumeration under every brancher tried except dom/wdeg, and under optimisation
   too since #1390 was fixed (before that, the refined store delayed its catch-up
-  whenever the root was seeded by an improved objective bound). Its empty
-  scope means its conflicts weight no variable under dom/wdeg (#1392). With both
-  fixed in a scratch build the two still differ under dom/wdeg, on
+  whenever the root was seeded by an improved objective bound). Its scope was
+  empty until #1392 was fixed, so its conflicts weighted no variable under
+  dom/wdeg. With both fixed the two still differ under dom/wdeg, on
   `langford --branch dom-wdeg --restarts=1` and on some random optimisation
   instances. In every case traced, a failed node charged to a different
   constraint comes before the first different decision: the two paths order
@@ -342,7 +341,9 @@ that can decide `x != v` --- `smallest_in`'s right branch does --- can put
 negations, and `smallest_in`'s right branch `x ≠ v` is exactly the negative
 decision that is dropped (`solve.cc:281-283`). All corrected by #1396.
 
-**Scope.** The refined propagator declares none: no coarse trigger, no
+**Scope.** *Fixed since (#1392): the refined propagator now lists its trigger
+variables in `scope_only`, the same scope as the scan path's. What follows
+describes `86caad24`.* The refined propagator declared none: no coarse trigger, no
 `Triggers::refined` and no `scope_only` (`nogoods.cc:375`).
 `propagators.hh:388-401` describes this case (a propagator arming its watches
 at run time "would otherwise have an empty scope and so be invisible to
@@ -713,7 +714,7 @@ Facts that hold for rules 1 and 2:
   bound-split and reject-interval branching, optimisation, enumeration
   (six solutions, each reported once), root propagation kept across restarts,
   and two scan-versus-refined differentials, both satisfaction problems
-  (`solve_test.cc:245-589`). VeriPB runs in each proving case.
+  (`solve_test.cc:245-635`). VeriPB runs in each proving case.
 - **Other families' suites that run the learned store under restarts**:
   `logical_test`'s clause sets, with and without every solution blocked, under
   `luby(1)` (`logical_test.cc:380-413`); `disjunctive_2d_test`'s shared-origin
@@ -733,7 +734,7 @@ suite's default caps apply, and they **do not fire**: the output with
 uncapped run, and every proof concludes `COMPLETE ENUMERATION` (36) or
 `UNSATISFIABLE` (4) (`nogoods_test --seed=1`, audit build). That is
 `nogoods_test`'s oracle runs; its scan-versus-refined differential calls
-`solve_with` directly (`nogoods_test.cc:286`). `solve_test`, `restarts_test`,
+`solve_with` directly (`nogoods_test.cc:292`). `solve_test`, `restarts_test`,
 `scp_reader_test` and `large_domain_audit_test` read no caps, and the other
 families' restart solves call `solve_with` directly, so the caps never touch a
 restart run. Reported results are from the audit build at `86caad24`,
@@ -742,8 +743,10 @@ run directly from scratch directories.
 **What the tests do not cover**, and what this audit ran instead:
 
 - **The scan-versus-refined differential under dom/wdeg, or under a
-  degree-reading brancher on a posted store.** They diverge (#1392). Under
-  optimisation it is now covered, by a differential in `solve_test.cc` that came
+  degree-reading brancher on a posted store.** They diverged (#1392). The
+  second is now covered by `nogoods_test.cc`'s differential, and the first by a
+  check of the store's scope in `solve_test.cc`, since the trees can still
+  differ. Under optimisation it is now covered, by a differential in `solve_test.cc` that came
   with the fix of #1390.
 - **Holey initial domains, views and constants in the fixed form.** The
   strength sweep above covers them.
@@ -925,11 +928,10 @@ Restart use:
   off, and the XCSP3 solver refuses it as a usage error. It used to hang through
   the `--timeout` of every front end that passed 0 to `luby()`, which
   `fzn-glasgow` never did (#1391).
-- **Store conflicts do not inform dom/wdeg** on the refined path, and the
-  refined and scan paths branch differently under it (#1392). The scope fix
-  removes that cause; the paths still charge some failures to different
-  constraints, which dom/wdeg reads (see [Propagator
-  inventory](#propagator-inventory)).
+- **The refined and scan paths can branch differently under dom/wdeg.** The
+  store's conflicts inform it on both since #1392 was fixed, but the paths
+  charge some failures to different constraints, which dom/wdeg reads (see
+  [Propagator inventory](#propagator-inventory)).
 - **The store grows without bound**: no deletion (under enumeration it has
   conditions of its own, [Next steps](#next-steps), item 7) and no
   minimisation (the reduction is Lecoutre et al.'s first one only), so a long
@@ -952,9 +954,6 @@ Anything else, which would need work first:
   the restart loop is the only supported caller, and it adds at restart
   boundaries after deriving the clause; user code can still reach it through
   `innards`, unsupported, and would meet the same failures.
-- **A posted store under the default brancher** can give a different tree on
-  the refined path than on the scan path, since the refined one adds nothing to
-  degree (#1392).
 - **A range literal in a posted nogood throws** with proofs on (#310, and
   `s_expr()`).
 - **No thread safety**: `clone()` shares the store, which has no
@@ -971,16 +970,15 @@ Anything else, which would need work first:
 2. **Done** (#1391): `luby(0)` throws, the examples and benchmarks treat 0
    as off, and the restart driver loop reads the abort flag between passes.
    The XCSP3 front end could also treat 0 as off, or catch the exception.
-3. **Declare the refined propagator's scope** (#1392):
-   `scope_only = trigger_vars`, as #506 intended. One line. It does not make
+3. **Done** (#1392): the refined propagator declares its scope, with
+   `scope_only = trigger_vars`, as #506 intended. It does not make
    the two paths one search under dom/wdeg, since they charge some failures to
    different constraints (`langford --branch dom-wdeg --restarts=1 8`: 3,055
    and 3,114 recursions refined without and with it, 2,928 scan; see
-   [Propagator inventory](#propagator-inventory)). The test for it is
-   solutions, verifying proofs and the domains at each branch callback under
-   replayed decisions, not equal node counts. Whether a store conflict should
-   weight every variable or only the failing clause's is a heuristic question
-   to settle with it.
+   [Propagator inventory](#propagator-inventory)), so the tests check the scope,
+   not equal node counts. Still open is whether a store conflict should
+   weight every variable, as it does now on both paths, or only the failing
+   clause's, which is a heuristic question.
 4. **Done** (#1394, by #1441): the refined-watch undo searches the watch
    list from the back. The other clients of the watch index (`NegativeTable`,
    the long-clause `Or`, the slack-watched `LinearInequality` of #507) were not
@@ -1215,7 +1213,7 @@ Anything else, which would need work first:
   `langford --restarts=1 --prove 7` both paths take 527 recursions and learn the
   same 109 nogoods, and the proofs are 26,705 and 26,661 lines, the inference
   lines differing with the propagation order. Optimisation differed in the tree
-  too (#1390, since fixed, and #1392). Both notes' wording is corrected by #1396.
+  too (#1390 and #1392, both since fixed). Both notes' wording is corrected by #1396.
   The `tsp --restarts=10000`
   table in `refined-triggers.md` is from 2026-07 and was not re-measured as
   such; the figures under [CPU performance](#cpu-performance) are a different

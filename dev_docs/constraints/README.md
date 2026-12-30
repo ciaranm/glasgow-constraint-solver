@@ -878,9 +878,9 @@ variant](TEMPLATE.md#the-presolver-variant).
   next root was seeded by an improved bound (#1390, now fixed); a restart scale of 0 never
   terminated, through the own `--timeout` of XCSP3, the examples and the
   MiniCP benchmarks, and `luby()` now refuses it (#1391); the refined
-  propagator never adopted #506's `scope_only`, so under dom/wdeg its
-  conflicts weight no variable, one cause of refined and scan diverging there
-  (#1392; with it fixed they still charge some failures to different
+  propagator had not adopted #506's `scope_only`, so under dom/wdeg its
+  conflicts weighted no variable, one cause of refined and scan diverging there
+  (#1392, now fixed; they still charge some failures to different
   constraints, which dom/wdeg reads); a store grown by user code mid-search was
   enforced on the refined path only at the next root propagation (so never,
   without restarts) and got a rejected proof on the scan path, so the store
