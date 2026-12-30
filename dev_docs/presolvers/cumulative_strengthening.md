@@ -371,7 +371,7 @@ None, and none wanted: a presolver's rewrite is unconditional.
     derived constraints are never donors, so they do not feed it, and it does
     not feed them.
     - **`DifferenceLogic` changes it.** That presolver's initialiser
-      (`difference_graph.cc:1277–1299`, with root simplification at `:361`)
+      (`difference_graph.cc:1278–1300`, with root simplification at `:361`)
       infers `¬cond` for a half-reified edge that cannot hold. A condition can
       be a bound literal on a start, so it can tighten a window before this
       presolver reads it.

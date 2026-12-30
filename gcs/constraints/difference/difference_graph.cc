@@ -41,6 +41,7 @@ using std::chrono::steady_clock;
 using std::ranges::count;
 using std::ranges::find;
 using std::ranges::find_if;
+using std::ranges::none_of;
 
 namespace
 {
@@ -1387,153 +1388,147 @@ auto gcs::innards::install_difference_propagator(Propagators & propagators, Stat
         }),
         InitialiserPriority::Expensive);
 
-    // Conditional static bounds are the only thing here that is not part of the
-    // graph and yet can still have something to say after the root.
-    auto has_conditional_static_bounds =
-        graph.static_bounds.end() != find_if(graph.static_bounds, [](const auto & sb) { return sb.cond.has_value(); });
-
     propagators.install(constraint_id,
-        explaining_overflow(
-            [all_nodes = move(graph.nodes), has_conditional_static_bounds, static_bounds = move(graph.static_bounds),
-                edge_lines = move(graph.edge_lines), incremental = move(incremental), memory = DifferencePropagatorMemory{}, trail_mark_handle,
-                first_call_pending = true, root_graph](const State & state, auto & inference, ProofLogger * const logger) mutable -> PropagatorState {
-                const auto & nodes = root_graph->nodes;
-                auto & arcs = root_graph->arcs;
-                auto & arc_conditions = root_graph->arc_conditions;
-                auto & round_bound = root_graph->round_bound;
+        explaining_overflow([nodes = move(graph.nodes), static_bounds = move(graph.static_bounds), edge_lines = move(graph.edge_lines),
+                                incremental = move(incremental), memory = DifferencePropagatorMemory{}, trail_mark_handle, first_call_pending = true,
+                                root_graph](const State & state, auto & inference, ProofLogger * const logger) mutable -> PropagatorState {
+            const auto & live_nodes = root_graph->nodes;
+            auto & arcs = root_graph->arcs;
+            auto & arc_conditions = root_graph->arc_conditions;
+            auto & round_bound = root_graph->round_bound;
 
-                auto n = nodes.size();
-                auto m = arcs.size();
+            auto n = live_nodes.size();
+            auto m = arcs.size();
 
-                // A conditional static bound applies from the moment its condition
-                // holds, so unlike the unconditional ones the initialiser dealt
-                // with, these have to be retested on every call. They are on any of
-                // the original nodes, including those the stage dropped.
-                apply_difference_static_bounds(state, inference, logger, all_nodes, static_bounds);
+            // A conditional static bound applies from the moment its condition
+            // holds, so unlike the unconditional ones the initialiser dealt
+            // with, these have to be retested on every call. They are on any of
+            // the original nodes, including those the stage dropped.
+            apply_difference_static_bounds(state, inference, logger, nodes, static_bounds);
 
-                // Simplification can leave no edges at all. Edges never come back, so
-                // unless there are bounds to retest there will never be anything to do.
-                if (arcs.empty() && ! has_conditional_static_bounds)
-                    return PropagatorState::DisableUntilBacktrack;
+            // Simplification can leave no edges at all. Edges never come back, so
+            // unless there are bounds to retest there will never be anything to do.
+            if (arcs.empty() && none_of(static_bounds, [](const auto & sb) { return sb.cond.has_value(); }))
+                return PropagatorState::DisableUntilBacktrack;
 
-                auto first_call = first_call_pending;
-                first_call_pending = false;
+            auto first_call = first_call_pending;
+            first_call_pending = false;
 
-                // The incremental machinery's own root requirement, which is not the
-                // stage's: what it builds on its first call --- the adjacency, the
-                // potential function, the Do arrays --- is never reset, so a first
-                // call below a decision would leave it holding values that only that
-                // decision justifies. Search propagates everything before it guesses
-                // anything, so this cannot happen; say so rather than assume it.
-                // Only asked on the call that would be misled by the answer.
-                bool at_root = true;
-                if (first_call)
-                    for ([[maybe_unused]] const auto & guess : state.guesses()) {
-                        at_root = false;
-                        break;
-                    }
-
-                // Which edges are in the graph *for this call*. A half-reified edge
-                // participates exactly while its condition currently holds; the
-                // paper's E' set, restricted to the entailed half, since nothing
-                // here infers a condition from the graph.
-                //
-                // Snapshotting once, rather than re-testing as we go, is what keeps
-                // the round bound and the cycle-extraction argument in
-                // dev_docs/difference-logic.md applicable verbatim: both are
-                // statements about one Bellman-Ford run over one fixed edge set, and
-                // the edge set is now fixed for the duration of the call rather than
-                // for the lifetime of the constraint. Nothing else in those
-                // arguments mentions where the edges came from.
-                //
-                // The snapshot also stays *correct* as inferences land during the
-                // call, which is why it is safe to cite a snapshotted condition in a
-                // reason later on. A literal that is definitely true holds for every
-                // value in the current domain, so it holds for every value in any
-                // subset of it; all this propagator does is shrink domains, and a
-                // domain shrunk to empty is a contradiction, which stops the call.
-                // So a condition true at snapshot time is still true at every
-                // inference made from it.
-                //
-                // An unconditional system is not snapshotted at all, and iterates
-                // the arc array straight through. That is not fastidiousness: the
-                // snapshot is a level of indirection inside the innermost loop, and
-                // going through it unconditionally cost 45% on
-                // examples/difference_chain at n = 640 (0.32 s to 0.47 s) with the
-                // propagation count unchanged. The branch is on the *outside* of the
-                // per-edge loop, so the conditional case pays nothing for it either.
-
-                // The undo trail is popped down to the mark *before* the snapshot,
-                // so that the snapshot loop can compare each arc's current activity
-                // against the restored record in the same pass. This restores exact
-                // values, which is what makes doing it here rather than at the
-                // moment of the backtrack sound *and* complete: nothing reads `Do`
-                // in between, and what is restored does not depend on the current
-                // domains. On the first call the trail is empty and the mark is
-                // zero, so this does nothing and the arrays below need not exist
-                // yet.
-                if (incremental.enabled) {
-                    auto & mark = any_cast<size_t &>(state.get_constraint_state(trail_mark_handle));
-                    while (memory.trail.size() > mark) {
-                        const auto & entry = memory.trail.back();
-                        switch (entry.kind) {
-                            using enum DifferenceTrailKind;
-                        case LowerGate: memory.do_lb[entry.index] = entry.value; break;
-                        case UpperGate: memory.do_ub_neg[entry.index] = entry.value; break;
-                        case Activation: memory.arc_was_active[entry.index] = (0_i == entry.value ? 0 : 1); break;
-                        }
-                        memory.trail.pop_back();
-                    }
+            // The incremental machinery's own root requirement, which is not the
+            // stage's: what it builds on its first call --- the adjacency, the
+            // potential function, the Do arrays --- is never reset, so a first
+            // call below a decision would leave it holding values that only that
+            // decision justifies. Search propagates everything before it guesses
+            // anything, so this cannot happen; say so rather than assume it.
+            // Only asked on the call that would be misled by the answer.
+            bool at_root = true;
+            if (first_call)
+                for ([[maybe_unused]] const auto & guess : state.guesses()) {
+                    at_root = false;
+                    break;
                 }
 
-                auto all_active = arc_conditions.empty();
-                memory.active_edges.clear();
-                memory.changed_arcs.clear();
-                if (! all_active) {
-                    // One pass over the arcs, doing everything a conditional system
-                    // needs: the flags the adjacency traversals filter on, the index
-                    // list the from-scratch relaxation walks, and the list of arcs
-                    // whose activity differs from what the incremental machinery has
-                    // established its invariants for. Three separate passes here was
-                    // 10-15% on the half-reified RCPSP/max instances, where the
-                    // conditional edges make `m` an order of magnitude larger than
-                    // `n` and these passes are the whole cost of a wake.
-                    auto detect_changes = incremental.enabled && ! first_call;
-                    memory.active_edges.reserve(m);
-                    memory.active_flags.resize(m);
-                    for (size_t e = 0; e < m; ++e) {
-                        char active = (! arc_conditions[e] || state.literal_is_entailed(*arc_conditions[e])) ? 1 : 0;
-                        memory.active_flags[e] = active;
-                        if (active)
-                            memory.active_edges.push_back(e);
-                        if (detect_changes && active != memory.arc_was_active[e])
-                            memory.changed_arcs.push_back(e);
+            // Which edges are in the graph *for this call*. A half-reified edge
+            // participates exactly while its condition currently holds; the
+            // paper's E' set, restricted to the entailed half, since nothing
+            // here infers a condition from the graph.
+            //
+            // Snapshotting once, rather than re-testing as we go, is what keeps
+            // the round bound and the cycle-extraction argument in
+            // dev_docs/difference-logic.md applicable verbatim: both are
+            // statements about one Bellman-Ford run over one fixed edge set, and
+            // the edge set is now fixed for the duration of the call rather than
+            // for the lifetime of the constraint. Nothing else in those
+            // arguments mentions where the edges came from.
+            //
+            // The snapshot also stays *correct* as inferences land during the
+            // call, which is why it is safe to cite a snapshotted condition in a
+            // reason later on. A literal that is definitely true holds for every
+            // value in the current domain, so it holds for every value in any
+            // subset of it; all this propagator does is shrink domains, and a
+            // domain shrunk to empty is a contradiction, which stops the call.
+            // So a condition true at snapshot time is still true at every
+            // inference made from it.
+            //
+            // An unconditional system is not snapshotted at all, and iterates
+            // the arc array straight through. That is not fastidiousness: the
+            // snapshot is a level of indirection inside the innermost loop, and
+            // going through it unconditionally cost 45% on
+            // examples/difference_chain at n = 640 (0.32 s to 0.47 s) with the
+            // propagation count unchanged. The branch is on the *outside* of the
+            // per-edge loop, so the conditional case pays nothing for it either.
+
+            // The undo trail is popped down to the mark *before* the snapshot,
+            // so that the snapshot loop can compare each arc's current activity
+            // against the restored record in the same pass. This restores exact
+            // values, which is what makes doing it here rather than at the
+            // moment of the backtrack sound *and* complete: nothing reads `Do`
+            // in between, and what is restored does not depend on the current
+            // domains. On the first call the trail is empty and the mark is
+            // zero, so this does nothing and the arrays below need not exist
+            // yet.
+            if (incremental.enabled) {
+                auto & mark = any_cast<size_t &>(state.get_constraint_state(trail_mark_handle));
+                while (memory.trail.size() > mark) {
+                    const auto & entry = memory.trail.back();
+                    switch (entry.kind) {
+                        using enum DifferenceTrailKind;
+                    case LowerGate: memory.do_lb[entry.index] = entry.value; break;
+                    case UpperGate: memory.do_ub_neg[entry.index] = entry.value; break;
+                    case Activation: memory.arc_was_active[entry.index] = (0_i == entry.value ? 0 : 1); break;
                     }
+                    memory.trail.pop_back();
                 }
-                else
-                    memory.active_flags.clear();
+            }
 
-                DifferenceCall<std::remove_reference_t<decltype(inference)>> call{state, inference, logger, nodes, arcs, arc_conditions, edge_lines,
-                    incremental, memory, trail_mark_handle, n, m, round_bound, all_active};
+            auto all_active = arc_conditions.empty();
+            memory.active_edges.clear();
+            memory.changed_arcs.clear();
+            if (! all_active) {
+                // One pass over the arcs, doing everything a conditional system
+                // needs: the flags the adjacency traversals filter on, the index
+                // list the from-scratch relaxation walks, and the list of arcs
+                // whose activity differs from what the incremental machinery has
+                // established its invariants for. Three separate passes here was
+                // 10-15% on the half-reified RCPSP/max instances, where the
+                // conditional edges make `m` an order of magnitude larger than
+                // `n` and these passes are the whole cost of a wake.
+                auto detect_changes = incremental.enabled && ! first_call;
+                memory.active_edges.reserve(m);
+                memory.active_flags.resize(m);
+                for (size_t e = 0; e < m; ++e) {
+                    char active = (! arc_conditions[e] || state.literal_is_entailed(*arc_conditions[e])) ? 1 : 0;
+                    memory.active_flags[e] = active;
+                    if (active)
+                        memory.active_edges.push_back(e);
+                    if (detect_changes && active != memory.arc_was_active[e])
+                        memory.changed_arcs.push_back(e);
+                }
+            }
+            else
+                memory.active_flags.clear();
 
-                if (incremental.enabled)
-                    call.run_incremental(first_call, at_root);
-                else
-                    call.run_from_scratch();
+            DifferenceCall<std::remove_reference_t<decltype(inference)>> call{state, inference, logger, live_nodes, arcs, arc_conditions, edge_lines,
+                incremental, memory, trail_mark_handle, n, m, round_bound, all_active};
 
-                // Deliberately not EnableButIdempotent, and not merely because the
-                // scope aliases whenever one variable appears in several edges
-                // (which is the normal case here, and which Propagators::install
-                // detects and ignores the claim for anyway). The claim would be
-                // wrong on its own terms: the passes above reach the fixpoint of the
-                // bounds abstraction, but an inferred bound can snap past a hole in
-                // the domain and land strictly above the value computed there, which
-                // seeds the next call higher and lets it push further. So a second
-                // call genuinely can infer more, and the propagator has to be
-                // re-woken by its own inferences until the state settles.
-                // (run_hole_snap_test in difference_constraints_test.cc pins this,
-                // for both routes.)
-                return PropagatorState::Enable;
-            }),
+            if (incremental.enabled)
+                call.run_incremental(first_call, at_root);
+            else
+                call.run_from_scratch();
+
+            // Deliberately not EnableButIdempotent, and not merely because the
+            // scope aliases whenever one variable appears in several edges
+            // (which is the normal case here, and which Propagators::install
+            // detects and ignores the claim for anyway). The claim would be
+            // wrong on its own terms: the passes above reach the fixpoint of the
+            // bounds abstraction, but an inferred bound can snap past a hole in
+            // the domain and land strictly above the value computed there, which
+            // seeds the next call higher and lets it push further. So a second
+            // call genuinely can infer more, and the propagator has to be
+            // re-woken by its own inferences until the state settles.
+            // (run_hole_snap_test in difference_constraints_test.cc pins this,
+            // for both routes.)
+            return PropagatorState::Enable;
+        }),
         triggers);
 }
