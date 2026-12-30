@@ -632,7 +632,7 @@ offset is refused outside the same range (#1214).
    not vary holes, views, the number of layers or nodes, or reach anything past
    the root, so #1339's per-node cost is invisible to it. It very probably
    trips first in `prepare()`'s alphabet, which walks the declared domain
-   through the guarded `each_value` generator (`state.cc:784`) before anything
+   through the guarded `each_value` generator (`state.cc:778`) before anything
    propagates; that is from reading the code, since the audit build has the
    guard off. In `large-domains.md`'s proof survey, `MDD` is in the "both
    grow" row, 10x OPB and 10x steps for 10x the width.

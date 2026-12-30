@@ -257,7 +257,7 @@ Nothing in the corpus asked for one.
     its caller names, propagating the whole model at every node, and installs
     the extensional propagator over every assignment of the scope that
     propagation does not refute, with no hint and no owning constraint
-    (`auto_table.cc:110-185`). It has no donors, and the table contains the
+    (`auto_table.cc:115-190`). It has no donors, and the table contains the
     projection of the model's solutions but can be larger
     ([`auto_table.md`](../presolvers/auto_table.md));
   - **`install_tabulation`** (`innards/tabulation.hh:318-345`): the
@@ -354,7 +354,7 @@ certifies against them (see [What licenses rules 2–5](#inference-catalogue)).
 
 **#1115 never affected the other tables:** `AutoTable`, whose tuples are distinct
 full assignments with `red` lines reifying each selector value both ways
-(`auto_table.cc:71-82`); the tabulated constraints, whose rows are disjoint
+(`auto_table.cc:72-83`); the tabulated constraints, whose rows are disjoint
 (`tabulation.cc:119-185`); and `NegativeTable`, which has no auxiliary and
 verifies with duplicated or overlapping forbidden rows.
 

@@ -42,6 +42,7 @@ namespace
         SimpleIntegerVariableID selector_var_id, size_t & search_nodes) -> void
     {
         ++search_nodes;
+        auto tuples_before = tuples.size();
 
         if (logger && logger->get_assertion_level() == AssertionLevel::Off)
             logger->enter_proof_level(depth + 1);
@@ -80,7 +81,6 @@ namespace
                     logger->emit_red_proof_line(
                         forward_implication >= Integer(vars.size()), {{selector_var_id == sel_value, FalseLiteral{}}}, ProofLevel::Top);
                     logger->emit_red_proof_line(reverse_implication >= 1_i, {{selector_var_id == sel_value, TrueLiteral{}}}, ProofLevel::Top);
-                    state.add_extra_proof_condition(selector_var_id != sel_value);
                 }
 
                 tuples.emplace_back(move(tuple));
@@ -98,7 +98,12 @@ namespace
 
         if (logger && logger->get_assertion_level() == AssertionLevel::Off) {
             logger->enter_proof_level(depth);
+            // Under this node's guesses, one of the tuples found below it is
+            // selected. Tuples found before it are not below it, and naming them
+            // too would make the proof quadratic in the number of tuples.
             vector<Literal> guesses;
+            for (auto t = tuples_before; t != tuples.size(); ++t)
+                guesses.push_back(selector_var_id != Integer(t));
             for (const auto & g : state.guesses())
                 guesses.push_back(g);
             logger->backtrack(guesses);
@@ -137,7 +142,7 @@ auto AutoTable::run(Problem & problem, Propagators & propagators, State & initia
     // callback once and reuse it down the subproblem recursion.
     auto branch_callback = branch_with(variable_order::dom_then_deg(_vars), value_order::smallest_first())(problem, initial_state, propagators);
 
-    auto timestamp = initial_state.new_epoch(true);
+    auto timestamp = initial_state.new_epoch();
     initial_state.guess(TrueLiteral{});
 
     // A local rather than the block's field, so that a block shared across two

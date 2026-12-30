@@ -34,10 +34,8 @@ namespace gcs::innards
     {
         unsigned long long when;
         unsigned long long how_many_guesses;
-        std::optional<unsigned long long> how_many_extra_proof_conditions;
 
-        explicit Timestamp(unsigned long long w, unsigned long long g, std::optional<unsigned long long> p) :
-            when(w), how_many_guesses(g), how_many_extra_proof_conditions(p)
+        explicit Timestamp(unsigned long long w, unsigned long long g) : when(w), how_many_guesses(g)
         {
         }
     };
@@ -288,15 +286,7 @@ namespace gcs::innards
         auto guess(const Literal & lit) -> void;
 
         /**
-         * Add an additional proof condition, similar to guess except that it
-         * does not go away on backtrack unless subsearch is specified. For
-         * use in autotabulation and similar.
-         */
-        auto add_extra_proof_condition(const Literal & lit) -> void;
-
-        /**
-         * Return the current set of guesses. Includes any extra proof
-         * conditions added using add_extra_proof_condition().
+         * Return the current set of guesses.
          *
          * \sa State::guess()
          */
@@ -306,12 +296,11 @@ namespace gcs::innards
          * Create a new epoch, that can be backtracked to. Only legal if we are in a fully
          * propagated state. Costs nothing up front: a domain or constraint state is
          * saved onto the trail when it is first changed (or, for constraint state,
-         * reached) in the epoch. If subsearch is true, also clears anything from
-         * add_extra_proof_condition() when backtracking.
+         * reached) in the epoch.
          *
          * \sa State::guess()
          */
-        [[nodiscard]] auto new_epoch(bool subsearch = false) -> Timestamp;
+        [[nodiscard]] auto new_epoch() -> Timestamp;
 
         /**
          * Backtrack to the specified Timestamp. Behaviour is currently
