@@ -1315,9 +1315,10 @@ states every Hall variable's domain already. Not filed; recorded here and in
 
 Five binaries, and a family whose coverage is uneven in an instructive way.
 
-- **`all_different_test`**, run as three lanes — `all_different_constraint` at
-  the default, `all_different_constraint_bc`, and since #999
-  `all_different_constraint_vc` — each with a mixed view lane and, since
+- **`all_different_test`**, run as four lanes — `all_different_constraint` at
+  the default, `all_different_constraint_bc`, since #999
+  `all_different_constraint_vc`, and since #1023
+  `all_different_constraint_staged` — each with a mixed view lane and, since
   #1208, its `_view_mixed_late` twin, and the full
   per-position view sweep behind `GCS_ENABLE_VIEW_WRAP_SWEEP`. Six variables per
   instance: seven fixed rows, including #108's two constant-in-a-Hall-set
@@ -1404,16 +1405,19 @@ Five binaries, and a family whose coverage is uneven in an instructive way.
   assertion**, until #999 added the `vc` lane. It failed at its first data row
   with a constant, on a wrong answer no other lane could see: the arm ignored
   variables fixed at post time (rule 4).
-- **The staged path is never reached by the family's own tests** (#1023), and
+- **The staged path was never reached by the family's own tests**, until #1023
+  added the `staged` lane, and
   that follows from arithmetic rather than from reading. Every variable is a
   constant or a range of at most six values, so a scope holds at most 36
   distinct values: `6 × 36 = 216`, under the staging threshold of 256. So the
-  per-node GAC assertion has only ever checked the unstaged propagator. The
-  dense-table sweep, at 24 or more values, is within that bound; whether any
-  seed reaches it was not checked. The staged one's claim
-  — "the per-node fixpoint is therefore still exactly the GAC closure" — is
-  argued in a comment and exercised by examples, which check solutions and
-  proofs but not consistency.
+  per-node GAC assertion had only ever checked the unstaged propagator. The
+  `staged` lane runs the same instances with fourteen more variables in the
+  scope, each fixed to a value nothing else can take, which passes the threshold
+  without adding a solution. It also reaches the dense-table sweep, at 24 or
+  more values, whenever the six variables have ten between them. So the staged
+  one's claim — "the per-node fixpoint is therefore still exactly the GAC
+  closure" — is now asserted at every node. A last case counts propagations at
+  the root, and fails if the padding stops switching staging on.
 - **There was no non-1-based `symmetric_all_different`**, which is the whole of
   why the MiniZinc bug survived; #997 added one. Every global's MiniZinc tests
   are thin on the shapes a front end gets wrong — index sets, empty arrays,
@@ -1795,13 +1799,10 @@ Ranked. The audit's six filed findings are all fixed — #997, #999, #1000,
 #1001, #1002 and #1004 — and so they are gone from this list. What is left is
 evidence, and the family's standing work.
 
-1. **Test the path nothing tests.** An instance with at least 43 distinct values
-   over six variables, so that the per-node GAC assertion reaches the staged
-   path and the dense-table sweep, which today it never does. The other half of
-   this item as the audit wrote it, a `vc` lane, is done (#999), and found a
-   wrong answer on its first run; that is the argument for this half. #1023,
-   filed from #1020's work, proposes a per-constraint staging threshold so the
-   existing instances can be run staged; cheap.
+1. *Done.* **Test the path nothing tests.** The `vc` lane (#999) found a wrong
+   answer on its first run. The `staged` lane (#1023) found nothing wrong. It
+   pads the existing instances past the threshold, so the per-constraint staging
+   threshold that #1023 proposed was not needed.
 2. **#1006 — MiniZinc differential tests over the shapes front ends get
    wrong.** #987 was invisible to every check but one, and this family's globals
    were the natural pilot. The pilot is done (#1011); what is left of #1006 is

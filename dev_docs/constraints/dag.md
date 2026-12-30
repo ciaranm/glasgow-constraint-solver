@@ -763,7 +763,7 @@ under assertions.
   under plain `solve_for_tests`. Each runs without and with proofs, and VeriPB
   checks the proofs when it is on the path. Seeded: `--seed=1`, 2, 3 and 42
   all pass, with 12 proofs verified each.
-- **Mutation lanes** (`gcs/CMakeLists.txt:1111–1125`): `dag_mutation_path`
+- **Mutation lanes** (`gcs/CMakeLists.txt:1113–1127`): `dag_mutation_path`
   and `dag_mutation_endpoint` under `run_test_and_expect_verify_failure.bash`,
   and the control `dag_mutation_none` under `run_test_and_verify.bash`, on one
   fixture. All three behave as expected at `86caad24`. Which line each lane

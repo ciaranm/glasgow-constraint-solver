@@ -1090,7 +1090,7 @@ time move apart here; see [Proof performance](#proof-performance).
 
 ### Tests
 
-- **`reachable_test`** (`reachable_constraint`, `gcs/CMakeLists.txt:1109`):
+- **`reachable_test`** (`reachable_constraint`, `gcs/CMakeLists.txt:1111`):
   twelve shapes per spelling (one node; a path; a triangle; a square; two
   pieces; a lollipop; a fixed root on a path and on a bowtie; nodes pinned in
   and out; a root over `−1..4`; edges pinned), all under
@@ -1098,7 +1098,7 @@ time move apart here; see [Proof performance](#proof-performance).
   aliased run (`dup`, two nodes sharing a variable) under plain
   `solve_for_tests`. With and without proofs; VeriPB runs when on the path. At
   most five nodes and 46 solutions. Seeded (`--seed`).
-- **Mutation lanes** (`gcs/CMakeLists.txt:1130–1145`), each run against
+- **Mutation lanes** (`gcs/CMakeLists.txt:1132–1147`), each run against
   `reachable_test --mutate=…` on a seven-node fixture, both spellings:
   `reachable_mutation_{undirected,directed}_{border,mandatory,rootdomain}` under
   `run_test_and_expect_verify_failure.bash`, and the control
