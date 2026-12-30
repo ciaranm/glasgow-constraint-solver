@@ -2,8 +2,9 @@
 
 > **Maturity** production ·
 > **Audited** 2026-10-09 at `86caad24` ·
-> **Open issues** filed by this audit: #1310 (the propagator rebuilds all of
-> its working state on every call). **Fixed since the audit**: #1303
+> **Open issues** filed by this audit: none. **Fixed since the audit**: #1310
+> (the propagator rebuilt all of its working state on every call, and searched
+> edges that cannot close a cycle); #1303
 > (MiniZinc's `dag` over an empty node set was reported unsatisfiable), by
 > #1363; #1309 (`Propagators::install_returning_id` was quadratic in a
 > propagator's trigger count, an engine issue), by #1442. Already open
@@ -92,7 +93,7 @@ alongside, as `minizinc/tests/dag/basic.mzn` does.
 
 Degenerate cases:
 
-- **No edges:** `prepare` returns `false` (`dag.cc:184`), so the constraint
+- **No edges:** `prepare` returns `false` (`dag.cc:201`), so the constraint
   installs nothing and writes no OPB rows. The nodes are unconstrained, which
   is the meaning. The bounds check below still runs first.
 - **No nodes:** only meaningful with no edges, which is the case above, from
@@ -101,7 +102,7 @@ Degenerate cases:
 - **Bad arguments throw** `InvalidProblemDefinitionException` from `prepare`:
   a different number of edge variables and edges, an endpoint that is not a
   node, or a node or edge variable whose initial bounds leave `0..1`
-  (`dag.cc:166–181`).
+  (`dag.cc:183–198`).
 - **A repeated variable** is accepted and means what it says: two nodes
   sharing a variable are selected together (`dag.hh:45–48`). Consistency is not
   claimed then.
@@ -228,7 +229,7 @@ DAG can reach the top level. `connectivity-proofs.md` records that one level
 fewer rejects valid DAGs, checked by enumeration at four to six nodes. **Edges
 between components get no level rows**, because a cycle is strongly connected
 and so lies inside one component (`cyclic_parts_of`, `dag.cc:50–122`, an
-iterative Tarjan). `define_proof_model` is at `dag.cc:187–256`.
+iterative Tarjan). `define_proof_model` is at `dag.cc:204–278`.
 
 **It is definitional.** Every flag is fully reified, `sgf` and `sgt` are the
 subgraph half of the meaning, and `nowalk` is the acyclic half restated as "no
@@ -330,15 +331,16 @@ cake chain starts at the `.scp`, the front ends are checked separately, under
 
 ### Initialisation and global data
 
-`prepare` (`dag.cc:164–185`) checks the argument sizes, the endpoints and the
+`prepare` (`dag.cc:181–202`) checks the argument sizes, the endpoints and the
 0/1 bounds, and returns `false` on an empty edge list. There is no
 initialiser and no constraint state. The strongly connected components are
-computed in `define_proof_model`, so **only with proofs on**, in
-`O(nodes + edges)`. But `define_proof_model` then allocates two `n`-long
-vectors of vectors (`entering` and `lev`, `dag.cc:222`, `:227`) **for each
-cyclic component**, so setting up the proof model costs `Θ(n × components)`
+computed at install, for the propagator, and again in `define_proof_model`
+with proofs on, in `O(nodes + edges)` each. Until #1310 was fixed only
+`define_proof_model` did, and it then allocated two `n`-long
+vectors of vectors (`entering` and `lev`) **for each
+cyclic component**, so setting up the proof model cost `Θ(n × components)`
 whatever the components' sizes. With `n/2` disjoint two-cycles, turning proofs
-on adds about 0.5 s to the root at `n` = 10,000, 1.5 s at 20,000 and 4.5 s at
+on added about 0.5 s to the root at `n` = 10,000, 1.5 s at 20,000 and 4.5 s at
 40,000, for an OPB of only 7 to 29 MB. That is wall time inside `solve_with`
 to the first search node, serial, pinned, with the malloc thresholds fixed:
 three runs each in the fact-check's re-check (`factcheck2/dag/pairs/`), and
@@ -362,7 +364,7 @@ call.
 
 | Propagator | Triggers | Holes affect | Rule(s) | Enabled by | Idempotent? | Self-disables? |
 |---|---|---|---|---|---|---|
-| the one propagator (`dag.cc:268–393`) | `on_change`, every node and edge variable | derived: every node and edge variable, **vacuously** | 1–5 | always, unless the edge list is empty | never claims | never |
+| the one propagator (`dag.cc:309–435`) | `on_change`, every node and edge variable | derived: every node and edge variable, **vacuously** | 1–5 | always, unless the edge list is empty | never claims | never |
 
 **Idempotence.** Not claimed: it returns `PropagatorState::Enable`. The
 argument that it would be safe to claim, on distinct variables: the subgraph
@@ -387,6 +389,10 @@ calls; small.
 
 ### Mutable state and incrementality
 
+*Changed since (#1310): the scratch is kept between calls, though each call still
+refills it, the clears are gone, and only edges in a cyclic component of the
+input are searched. The rest of this passage describes `86caad24`.*
+
 **None persists.** Every call rebuilds everything from the domains:
 
 - the subgraph pass, `O(edges)`;
@@ -394,7 +400,7 @@ calls; small.
   selected edges by head: two vectors of `n` vectors each, allocated afresh;
 - for each head with a candidate, a depth-first search over the selected
   edges, after **clearing two `n`-long buffers** (`seen.assign`,
-  `came_from.assign`, `dag.cc:353–354`).
+  `came_from.assign`).
 
 The searches are bounded by the selected edges reachable from the head. The
 clears are not: a call costs Θ(n) per head with a candidate even when every
@@ -472,8 +478,8 @@ starts of −2, 0, 1 and 3.
 counts, and a flag's index is a `long long` cast of a `size_t`.
 
 **Size.** The OPB is the limit with proofs on: see [OPB encoding](#opb-encoding).
-On an input with many cyclic components, setting up the proof model is a
-limit before that: see
+On an input with many cyclic components, setting up the proof model used to be a
+limit before that, until #1310 was fixed: see
 [Initialisation and global data](#initialisation-and-global-data). With proofs
 off, the per-call rebuild is the limit on large graphs, and installation before
 it.
@@ -486,7 +492,7 @@ it.
    nodes and selected edges.
 2. **The reason side.** One literal per selected path edge, or one endpoint
    literal, never per value, and **every reason is guarded on
-   `want_reasons()`** (`dag.cc:283`). The self loop's reason is empty and
+   `want_reasons()`** (`dag.cc:325`). The self loop's reason is empty and
    needs no guard.
 3. **The proof side.** One RUP line per inference. Nothing is per value. The
    encoding is `Θ(|V_C| · (|V_C| + |E_C|))` per component, a graph-size cost,
@@ -509,7 +515,7 @@ removal and its conflict forms.
 Four facts hold for all five.
 
 **Each is one plain RUP, and its whole content is its reason.** The
-justification is `JustifyUsingRUP` (`dag.cc:272`): the solver writes the
+justification is `JustifyUsingRUP` (`dag.cc:314`): the solver writes the
 clause `inferred literal ∨ ¬reason` as one `rup` line, with no lemmas and no
 cited rows. Rules 1 and 2 are RUP against one row, `es[e] = 1 ⇒ ns[w] = 1`,
 by Theorem 2.6 of [`justification-techniques.md`](../justification-techniques.md):
@@ -537,7 +543,7 @@ under assertions.
 - **Infers** — `ns[u] = 1` and `ns[v] = 1`, one inference each, for a selected
   edge `e = (u, v)`.
 - **Fires when** — `es[e]` is fixed to 1 and an endpoint is not yet fixed to
-  1, in the subgraph pass (`dag.cc:297–300`). If the endpoint is fixed to 0
+  1, in the subgraph pass (`dag.cc:339–342`). If the endpoint is fixed to 0
   the inference fails, and that is how a selected edge at an unselected node is
   caught.
 - **Strength** — `partial`: the node half of `GAC` on each subgraph row
@@ -570,7 +576,7 @@ under assertions.
 
 - **Infers** — `es[e] = 0`.
 - **Fires when** — `es[e]` is undecided and one of its endpoints is fixed to 0,
-  in the subgraph pass (`dag.cc:302–308`). One inference per edge, from the
+  in the subgraph pass (`dag.cc:344–350`). One inference per edge, from the
   first endpoint found.
 - **Strength** — `partial`: the edge half of `GAC` on each subgraph row.
   `es[e] = 1` needs both endpoints selectable.
@@ -599,7 +605,7 @@ under assertions.
 
 - **Infers** — `es[e] = 0` for an edge from a node to itself.
 - **Fires when** — every call, for every self-loop edge not yet fixed to 0, in
-  the cycle pass (`dag.cc:339–340`). At the root that removes it for good.
+  the cycle pass (`dag.cc:384–385`). At the root that removes it for good.
 - **Strength** — `partial`: `GAC`'s removals on self-loop edge variables,
   whose 1 never has support.
 - **Algorithm** — `O(1)`.
@@ -634,7 +640,7 @@ under assertions.
   run from `v` back to `u`.
 - **Fires when** — in the cycle pass, after the subgraph pass, for each
   undecided edge whose head has a selected path to its tail
-  (`dag.cc:345–389`). The candidates are grouped by head, and one search from
+  (`dag.cc:391–431`). The candidates are grouped by head, and one search from
   each head answers for every candidate into it.
 - **Strength** — `partial` alone: `GAC`'s removals of cycle-closing edges.
   With rules 1 to 3 the constraint is `GAC`, over node and edge variables
@@ -887,6 +893,20 @@ node counts and optimum agree. The control matches the shipped binary, so
 there is no layout penalty in the comparison. That is 29.0% of the
 instructions (#1310).
 
+**Landed since (#1310),** with the generation stamp as well. One run each,
+pinned, malloc thresholds fixed, fataepyc-05, 2026-12-30, against `785760ed`:
+
+| `fzn-glasgow -s` | nodes | `instructions:u` | solve time |
+|---|---|---|---|
+| `25_04` before | 1,138,559 | 156.0·10⁹ | 32.9 s |
+| `25_04` after | 1,138,559 | 105.8·10⁹ | 25.7 s |
+| `25_01` before, stopped at 100 s | 3,398,080 | | |
+| `25_01` after, stopped at 100 s | 4,385,252 | | |
+
+The OPB and proof files are byte-identical on six probe runs
+(`probes/scale.cc`): three maximum-acyclic-subgraph runs and three
+enumerations, up to 2,966,717 proof lines.
+
 **Measured elsewhere.** `connectivity-proofs.md` gives `Dag` 46.35 s and
 4,877,311 nodes on `25_01`, and 15.84 s and 1,412,837 nodes on `31_02`,
 measured for #918. Those figures come from a different measurement and are
@@ -947,9 +967,9 @@ holds in every solution.
   components**, sparse ones included: the OPB costs nodes × (nodes + edges)
   per component, 52 MB for one 400-node cycle. With many small cyclic
   components, it is the proof model's setup that grows instead.
-- **It repeats work on every call**, including on edges that cannot close a
-  cycle. On large graphs one call costs time proportional to nodes times heads,
-  and installing it costs time quadratic in nodes plus edges.
+- **It repeats work on every call**: the subgraph rows are checked for every
+  edge, and the cycle search for every edge in a cyclic component, whatever
+  changed.
 - **Repeated variables weaken it**, without losing solutions.
 
 ### Next steps
@@ -959,18 +979,12 @@ holds in every solution.
    each. The same guard must not go into
    the rooted families' `_enum` overrides, whose empty case is genuinely
    unsatisfiable; see [Robustness and limits](#robustness-and-limits).
-2. **Stop the per-call rebuild doing useless work.** Skip edges between input
-   components in the candidates and the searches, keep the scratch buffers
-   between calls, and replace the per-head clears with a generation stamp. Small.
-   The first two are measured: 29.0% of the instructions on `25_04`, same tree.
-   The third removes the Θ(n)-per-head cost on large graphs. #1310. The
-   reason paths cannot change: a node outside the head's component can never
-   lead back into it, so the depth-first search finds the in-component nodes in
-   the same order with the same `came_from`. The fact-check found the first
-   two changes' proofs byte-identical to the shipped ones on three
-   maximum-acyclic-subgraph runs. Also size `define_proof_model`'s
-   per-component vectors by the component, or index them by position in it,
-   rather than by the whole graph's node count.
+2. **Done** (#1310): the cycle rule looks only at edges inside the input's
+   strongly connected components, its scratch buffers are kept between calls,
+   and a generation stamp replaces the per-head clears. No inference or reason
+   changes: a node outside the head's component can never lead back into it, so
+   the depth-first search finds the in-component nodes in the same order.
+   `define_proof_model`'s per-component vectors are sized by the component.
 3. **Done** (#1309, by #1442): `install_returning_id` deduplicates the scope
    and the constraint scope in linear time.
 4. **Claim idempotence, and disable once every edge is fixed.** Both look safe
