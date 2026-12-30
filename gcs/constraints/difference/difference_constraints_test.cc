@@ -866,8 +866,7 @@ namespace
     // sub-step and would otherwise have to restate every other count.
     //
     // These assertions are the whole reason the counters exist. Redundant-edge
-    // removal, the lower round bound (node removal, which keeps the nodes:
-    // #1385) and zero-cycle detection are all invisible from outside: they
+    // removal, node removal and zero-cycle detection are all invisible from outside: they
     // change no solution, no proof and no search tree. A stage
     // that quietly did nothing at all would pass the solution-equivalence check,
     // the recursion check, the OPB byte-diff and VeriPB. So "the counters say it
@@ -903,8 +902,7 @@ namespace
     // and once with it off, and insist that the only thing that changed is how
     // much searching it took.
     //
-    // Redundant-edge removal, the lower round bound (node removal, which keeps
-    // the nodes: #1385) and zero-cycle detection are propagation-neutral by
+    // Redundant-edge removal, node removal and zero-cycle detection are propagation-neutral by
     // construction, so on a fixture where no condition is
     // fixed the recursion counts must be *equal*: a difference means an edge was
     // dropped that was carrying propagation. Fixing a condition is strictly
@@ -1005,8 +1003,28 @@ namespace
                 "no condition must search identically. An edge that was carrying propagation has been dropped."};
     }
 
+    // Once simplification has removed every edge, and no conditional bounds are
+    // left either, no change to a bound should wake the propagator (#1385).
+    auto run_no_edges_left_test() -> void
+    {
+        Problem p;
+        auto xs = p.create_integer_variable_vector(5, 0_i, 1_i, "x");
+        vector<DifferenceEdge> edges;
+        for (size_t i = 1; i < xs.size(); ++i)
+            edges.push_back(DifferenceEdge{xs[i - 1], xs[i], 0_i, ConstantIntegerVariableID{0_i} == 1_i});
+        p.post(DifferenceConstraints{edges});
+        auto stats = solve(p, [](const CurrentState &) { return true; });
+        println(cerr, "difference no edges left: {} solutions, {} propagations", stats.solutions, stats.propagations);
+        if (stats.solutions != 32 || stats.propagations != 1)
+            throw UnexpectedException{"difference with no edges left: expected 32 solutions and one propagation, got " + to_string(stats.solutions) +
+                " and " + to_string(stats.propagations)};
+    }
+
     auto run_simplify_tests(bool proofs) -> void
     {
+        if (! proofs)
+            run_no_edges_left_test();
+
         // Redundant edges. The direct edge is implied by the two-step path, so
         // it stops being propagated; the model keeps it, and nothing else moves.
         run_simplify_test(proofs, "redundant_direct", {{0, 5}, {0, 5}, {0, 5}}, {{v(0), v(1), -1}, {v(1), v(2), -1}, {v(0), v(2), 0}},
@@ -1019,9 +1037,21 @@ namespace
             SimplifyExpectation{.ran = true, .redundant_edges_removed = 3});
 
         // A node that is only ever a static bound has no arcs at all, so it
-        // drops out of the round bound (it stays in the propagator: #1385).
+        // drops out of the graph. Its bound still has to be applied.
         run_simplify_test(proofs, "isolated_node", {{0, 8}, {0, 8}, {0, 8}}, {{v(0), c(4), 3}, {v(1), v(2), -1}},
             SimplifyExpectation{.ran = true, .isolated_nodes_removed = 1});
+
+        // The same with nodes dropped from either side of the ones that stay, so
+        // that those are renumbered, and with bounds that only apply once a
+        // condition holds, on dropped nodes and on one that stays (#1385).
+        run_simplify_test(proofs, "isolated_conditional_bounds", {{0, 4}, {0, 4}, {0, 4}, {0, 4}, {0, 1}},
+            {{v(0), c(2), 0, b(4)}, {v(1), v(2), -1}, {c(3), v(2), 0, b(4)}, {c(2), v(3), 0, b(4)}},
+            SimplifyExpectation{.ran = true, .isolated_nodes_removed = 2});
+
+        // No edges left, because the only one has a condition that is false from
+        // the start, but still conditional bounds to apply.
+        run_simplify_test(proofs, "isolated_all", {{0, 4}, {0, 4}, {0, 1}, {0, 0}},
+            {{v(0), c(2), 0, b(2)}, {c(2), v(1), 0, b(2)}, {v(0), v(1), -1, b(3)}}, SimplifyExpectation{.ran = true, .isolated_nodes_removed = 2});
 
         // A zero-weight cycle, which is what the unimplemented fourth sub-step
         // would unify. Counted, so that "would it ever fire?" is a measurement.

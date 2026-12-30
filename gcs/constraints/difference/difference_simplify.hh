@@ -71,8 +71,8 @@ namespace gcs
         std::size_t conditions_fixed = 0;
 
         /// Nodes left with no incident edge once the above was done, and so
-        /// dropped from the round bound. Only from that: the propagator still
-        /// seeds and scans them and is woken by their bounds (#1385).
+        /// dropped from propagation and from the round bound. Their bounds
+        /// still wake the propagator, unless no edge at all is left.
         std::size_t isolated_nodes_removed = 0;
 
         /// Zero-weight cycles found, and how many nodes lie on one. Unifying

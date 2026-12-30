@@ -262,7 +262,7 @@ consequence of the model, so it holds unconditionally.
     variable to hold it: a fresh one in the first two, and in `logical_test`
     the constant-valued `one` that a clause set mentions.
   - **(a) The incremental difference propagator throws.** Its first call
-    checks that `state.guesses()` is empty (`difference_graph.cc:1312-1316`)
+    checks that `state.guesses()` is empty (`difference_graph.cc:1312-1329`)
     and throws if not (`:905-908`), and `AutoTable`'s `TrueLiteral` guess is
     yielded. That covers a posted `DifferenceConstraints` and a
     `DifferenceLogic` added before the `AutoTable`, both in their default
@@ -271,7 +271,7 @@ consequence of the model, so it holds unconditionally.
     protecting: the first-call memory survives the backtrack, the
     reproducer takes 40 recursions instead of 30, and the propagator's own
     audit reports lost propagation. The premise is written down in the code
-    (`difference_graph.cc:1309-1310`, "Search propagates everything before
+    (`difference_graph.cc:1325-1326`, "Search propagates everything before
     it guesses anything, so this cannot happen"), and was in
     [`difference.md`](../constraints/difference.md) as first written (:414-417,
     open PR #1376: "cannot happen because root propagation runs before any
