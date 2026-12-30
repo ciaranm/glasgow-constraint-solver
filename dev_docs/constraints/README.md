@@ -454,9 +454,9 @@ variant](TEMPLATE.md#the-presolver-variant).
   stays as the long note. Library and `.scp` only; it chains through
   `cake_pb_cp`, strictly, since #1417. Partial by design: forward checking or pairwise arc consistency on
   the sites, upper bounds only on `z`, whose lower bound nothing raises before
-  every position is fixed. Findings: with proofs, building the ladder scans
+  every position is fixed. Findings: with proofs, building the ladder scanned
   every site pair once per distinct distance, 26 s at 600 sites against 9 ms
-  without; the matching bound concluded `z ≤ t − 1` where its own certificate,
+  without, until #1169; the matching bound concluded `z ≤ t − 1` where its own certificate,
   guarded one distance lower, proves `z ≤ t*`, until #1170, which cuts the
   tree by 26 to 52% on 20-site random instances with six positions and by up
   to 58% with eight; and its assertions carry no hint. Distances near `2⁶³` crashed the
