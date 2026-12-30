@@ -151,7 +151,7 @@ Degenerate shapes, per class:
   consistency was asked for (`power.hh:22`). It has no size budget (#845).
 - **A constant zero divisor.** `Divide` and `Modulus` write a trivially false
   row and an initial contradiction, with a stats note
-  (the row at `divide_modulus.cc:1308-1311`, the initialiser at `:1422-1431`, #722). A view whose underlying variable is
+  (the row at `divide_modulus.cc:1308-1311`, the initialiser at `:1424-1433`, #722). A view whose underlying variable is
   fixed where the view maps to 0 takes the normal path, where the zero is pruned.
 - **Aliasing.** `Plus{x, x, r}`, `Multiply{x, x, z}` (a square),
   `Multiply{x, y, x}`, `Power{x, 2, x}`, `Divide{x, x, q}` and their relatives
