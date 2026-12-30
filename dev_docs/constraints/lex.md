@@ -87,14 +87,11 @@ Three things to know before touching it.
   still writes `n + 1` lemmas, so `O(n²)`. Before PR #421 every inference was
   quadratic: at `n = 200`, 211 inferences made a 654 MB proof. `opd` posts
   arrays of 350.
-- **A repeated variable weakens it, and a variable shared at one position can
-  cost the width of its domain.** Repeats within one array, sharing at one
-  position, and sharing across positions all lose generalised arc consistency.
-  The one width hazard is sharing at one position, which is treated as if the
-  pair could still differ: `[z, a] ≥_lex [z, b]` with `a < b` forced is
-  unsatisfiable, but the propagator only finds that out after pushing `z`'s
-  bounds in by one value at each end per call, 5 million calls at a domain of
-  width 10⁷. Lex-leader symmetry breaking shares variables at and across
+- **A repeated variable can cost propagation, but never a solution.** Repeats
+  within one array, and across different positions, lose generalised arc
+  consistency. A variable at the same position of both arrays does not, since
+  #1143's first step; it used to, and to take 5 million calls to fail at a domain
+  of width 10⁷. Lex-leader symmetry breaking shares variables at and across
   positions, and seven corpus models post it with repeated variables, over
   small domains.
 
