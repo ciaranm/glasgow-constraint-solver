@@ -193,12 +193,16 @@ auto ReifiedCompareLessThanOrMaybeEqual::install_propagators(Propagators & propa
             if (! or_equal && v1 == v2 && ! is_constant_variable(v1))
                 inference.contradiction(logger, JustifyUsingRUP{hints::Comparison{owner}},
                     inference.want_reasons() ? Reason{ExplicitReason{ReasonLiterals{cond}}} : Reason{});
+            // Most calls move neither bound, and asking the tracker for a push that
+            // changes nothing costs far more than seeing that here (#1375).
             auto v1_bounds = state.bounds(v1), v2_bounds = state.bounds(v2);
-            if (! inference.infer_less_than_or_stop(logger, v1, v2_bounds.second + (or_equal ? 1_i : 0_i), JustifyUsingRUP{hints::Comparison{owner}},
+            auto v1_less_than = v2_bounds.second + (or_equal ? 1_i : 0_i), v2_at_least = v1_bounds.first + (or_equal ? 0_i : 1_i);
+            if (v1_bounds.second >= v1_less_than &&
+                ! inference.infer_less_than_or_stop(logger, v1, v1_less_than, JustifyUsingRUP{hints::Comparison{owner}},
                     inference.want_reasons() ? Reason{ExplicitReason{ReasonLiterals{{cond, v2 <= v2_bounds.second}}}} : Reason{}))
                 return PropagatorState::Enable; // contradiction: loop sees tracker.contradicted()
-            if (! inference.infer_greater_than_or_equal_or_stop(logger, v2, v1_bounds.first + (or_equal ? 0_i : 1_i),
-                    JustifyUsingRUP{hints::Comparison{owner}},
+            if (v2_bounds.first < v2_at_least &&
+                ! inference.infer_greater_than_or_equal_or_stop(logger, v2, v2_at_least, JustifyUsingRUP{hints::Comparison{owner}},
                     inference.want_reasons() ? Reason{ExplicitReason{ReasonLiterals{{cond, v1 >= v1_bounds.first}}}} : Reason{}))
                 return PropagatorState::Enable;
             return v1_bounds.second < (v2_bounds.first + (or_equal ? 1_i : 0_i)) ? PropagatorState::DisableUntilBacktrack : PropagatorState::Enable;
@@ -210,13 +214,15 @@ auto ReifiedCompareLessThanOrMaybeEqual::install_propagators(Propagators & propa
             if (or_equal && v1 == v2 && ! is_constant_variable(v1))
                 inference.contradiction(logger, JustifyUsingRUP{hints::Comparison{owner}},
                     inference.want_reasons() ? Reason{ExplicitReason{ReasonLiterals{cond}}} : Reason{});
+            // As in the must-hold case, ask only for pushes that move a bound.
             auto v1_bounds = state.bounds(v1), v2_bounds = state.bounds(v2);
-            if (! inference.infer_less_than_or_stop(logger, v2, v1_bounds.second + (! or_equal ? 1_i : 0_i),
-                    JustifyUsingRUP{hints::Comparison{owner}},
+            auto v2_less_than = v1_bounds.second + (! or_equal ? 1_i : 0_i), v1_at_least = v2_bounds.first + (! or_equal ? 0_i : 1_i);
+            if (v2_bounds.second >= v2_less_than &&
+                ! inference.infer_less_than_or_stop(logger, v2, v2_less_than, JustifyUsingRUP{hints::Comparison{owner}},
                     inference.want_reasons() ? Reason{ExplicitReason{ReasonLiterals{{cond, v1 <= v1_bounds.second}}}} : Reason{}))
                 return PropagatorState::Enable; // contradiction: loop sees tracker.contradicted()
-            if (! inference.infer_greater_than_or_equal_or_stop(logger, v1, v2_bounds.first + (! or_equal ? 0_i : 1_i),
-                    JustifyUsingRUP{hints::Comparison{owner}},
+            if (v1_bounds.first < v1_at_least &&
+                ! inference.infer_greater_than_or_equal_or_stop(logger, v1, v1_at_least, JustifyUsingRUP{hints::Comparison{owner}},
                     inference.want_reasons() ? Reason{ExplicitReason{ReasonLiterals{{cond, v2 >= v2_bounds.first}}}} : Reason{}))
                 return PropagatorState::Enable;
             return v2_bounds.second < (v1_bounds.first + (! or_equal ? 1_i : 0_i)) ? PropagatorState::DisableUntilBacktrack : PropagatorState::Enable;
