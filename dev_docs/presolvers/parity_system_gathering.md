@@ -1344,9 +1344,10 @@ elimination, which runs before any unit is inferred.
   now asks for every presolver (#983 is the general design question).
 - **Three-argument `bool_xor`, and every reified Boolean equality, is
   skipped**, though an `Iff` over `{0, 1}` is a 3-XOR (#983).
-- **The pass cannot be stopped**: `Presolver::run` takes no abort flag
-  (`presolver.hh:32`; `solve.cc:396` passes none), so an abort flag, and so any
-  `--timeout`, does not reach it (#816).
+- **A timeout does not reach the pass.** It
+  cannot be stopped: `Presolver::run` takes no abort flag (`presolver.hh:32`;
+  `solve.cc:396` passes none), so an abort flag, and so any `--timeout`, does
+  not reach it (#816).
 - **A shared constant joins unrelated rows** into one system, which costs and
   buys nothing (Detection, item 7).
 - **Atoms are syntactic**: two spellings of one literal, or a view and its
