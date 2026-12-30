@@ -406,7 +406,7 @@ reasons keep them out:
     other's results;
   - `Propagators::disable_propagators_for_constraints` (`propagators.cc:864`).
     Its other caller is `parity_system_gathering`
-    (`parity_system_gathering.cc:239`).
+    (`parity_system_gathering.cc:265`).
 - **Other presolvers, and order.** It runs in the order the presolvers were
   added:
   - `examples/rcpsp` adds it before `InferredDisjunctive` and
