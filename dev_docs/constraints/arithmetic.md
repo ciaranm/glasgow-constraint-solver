@@ -16,7 +16,7 @@
 > (the engine's per-node state copy went back to the kernel on every
 > backtrack, 58% of `stable-goods`' run; #1113), and #1056 (the harness's
 > idempotence checker was off in 100 lanes; #1086). Filed from this re-audit:
-> #1102 (a hole at 0 in `Divide`'s quotient does not wake it). Filed since by
+> #1102 (a hole at 0 in `Divide`'s quotient did not wake it; fixed). Filed since by
 > the integer-range audit: #1221 (a constant-operand `Multiply` folds `c·offset`,
 > or `c1·c2`, into its linear form, which can throw `IntegerOverflow` or be
 > refused; closed by folding a view result's offset first and saying what
@@ -151,7 +151,7 @@ Degenerate shapes, per class:
   consistency was asked for (`power.hh:22`). It has no size budget (#845).
 - **A constant zero divisor.** `Divide` and `Modulus` write a trivially false
   row and an initial contradiction, with a stats note
-  (the row at `divide_modulus.cc:1306-1309`, the initialiser at `:1422-1431`, #722). A view whose underlying variable is
+  (the row at `divide_modulus.cc:1308-1311`, the initialiser at `:1422-1431`, #722). A view whose underlying variable is
   fixed where the view maps to 0 takes the normal path, where the zero is pruned.
 - **Aliasing.** `Plus{x, x, r}`, `Multiply{x, x, z}` (a square),
   `Multiply{x, y, x}`, `Power{x, 2, x}`, `Divide{x, x, q}` and their relatives
@@ -391,7 +391,7 @@ Since #1216 that `Table` is over the variables beneath any views, with each
 tuple value translated back through its view, so that every tuple value lies
 in the input range (`power_table.cc:24-46` and `:69-72` at `0a5b4ec6`).
 
-**`Divide` and `Modulus`**, cake's encoding (`divide_modulus.cc:1303-1411`).
+**`Divide` and `Modulus`**, cake's encoding (`divide_modulus.cc:1305-1413`).
 Both reuse the channel and grid emitters, but not the result channel or
 Multiply's sign clauses. With `A = BinEnc(|q|)` over `n_a` bits, `B =
 BinEnc(|y|)` over `n_b` bits and `S` the grid sum:
@@ -578,7 +578,7 @@ ordinary call.
 | `Plus` / `Minus` interval | `on_change`, all three | derived: all three | [sum-interval-prune](#rule-sum-interval-prune), [sum-hull-fallback](#rule-sum-hull-fallback) | `GAC`; `Dynamic`; `Auto` when not tabulating (the default, and an aliased post over budget) | claims it | never |
 | `Multiply` bounds | `on_bounds`, the distinct non-constant handles | derived: none | [product-bounds](#rule-product-bounds), [factor-bound](#rule-factor-bound), [zero-cofactor-contradiction](#rule-zero-cofactor-contradiction), [square-root-outer](#rule-square-root-outer), [square-root-inner](#rule-square-root-inner) | always, with two variable operands | claims it | never |
 | `Power` | `on_bounds`, base, result and every link's operands, deduplicated | derived: none | [power-zero-base](#rule-power-zero-base), [stage-bound](#rule-stage-bound), [stage-gate-refutation](#rule-stage-gate-refutation), and every link's product rules | a constant exponent | claims it | never |
-| `Divide` / `Modulus` | `on_bounds`, `x`, `y`, the result, `Modulus`'s `|q|` and both magnitudes | derived: none, **which under-reports `Divide`'s quotient**: [sign-open-magnitude-nonzero](#rule-sign-open-magnitude-nonzero) reads whether 0 is in `q`'s domain (see [Interior values](#interior-values-and-optional-pruning)) | [divisor-nonzero](#rule-divisor-nonzero) to [sign-open-magnitude-nonzero](#rule-sign-open-magnitude-nonzero), and the stage rules | a divisor that is not a constant zero | claims it | never |
+| `Divide` / `Modulus` | `on_bounds`, `x`, `y`, the result, `Modulus`'s `|q|` and both magnitudes; but `on_change` for `Divide`'s quotient when 0 is strictly inside its domain at installation | derived: none, or `Divide`'s quotient when it is on `on_change`: [sign-open-magnitude-nonzero](#rule-sign-open-magnitude-nonzero) reads whether 0 is in `q`'s domain (see [Interior values](#interior-values-and-optional-pruning)) | [divisor-nonzero](#rule-divisor-nonzero) to [sign-open-magnitude-nonzero](#rule-sign-open-magnitude-nonzero), and the stage rules | a divisor that is not a constant zero | claims it | never |
 | tabulation initialiser | — | — | [tabulate-relation](#rule-tabulate-relation), [tabulate-empty](#rule-tabulate-empty) | `Tabulated`, or `Auto` within budget (for `Plus` / `Minus`, only when aliased); `InitialiserPriority::Expensive` | n/a | n/a |
 | tabulation, extensional | `on_change`, the enumerated underlying variables | derived: all of them | [table-prune](#rule-table-prune) | as the initialiser | claims it | `DisableUntilBacktrack` when no table was built |
 | `Power`'s empty relation | initial contradiction | — | [power-empty-relation](#rule-power-empty-relation) | a constant base and exponent with no representable power | n/a | n/a |
@@ -662,11 +662,11 @@ optional-interior-pruning pair. `Auto` means "tabulate when small" (for
   of the propagator's own removal: [divisor-nonzero](#rule-divisor-nonzero)
   takes 0 out at the top of the same pass. For the quotient it is not: a
   hole at 0 that another constraint makes is something this propagator can
-  use, but its triggers are `on_bounds`, so the hole does not wake it, and its
-  derived **Holes affect** omits `q`. That under-reports in the safe direction:
-  never unsound, but another family's optional interior pruning on `q` can be
-  switched off although `Divide` would use the removal of 0, and the inference
-  waits for the next bounds wake. Found in this re-audit, by reading; #1102.
+  use. So when 0 is strictly inside `q`'s domain at installation, `Divide`
+  watches `q` `on_change` rather than `on_bounds`, which also puts `q` in its
+  derived **Holes affect** (#1102). Otherwise 0 is an end of the domain, and
+  losing it changes a bound, or it is not there to lose. The trigger is for any
+  hole, so holes elsewhere in such a `q` wake it for nothing.
   Apart from that one value, **on their default arm over large domains, this
   is a family whose whole vocabulary is bounds.**
 - **`Plus` and `Minus` observe holes on all three variables by default.** Their
@@ -679,9 +679,8 @@ optional-interior-pruning pair. `Auto` means "tabulate when small" (for
 - **Tabulation observes holes** on every enumerated variable, through the
   table family's extensional propagator.
 
-The triggers tell the truth everywhere but `Divide`'s quotient, above: no
-propagator here declares `holes_affect_propagation`, and only `Divide` would
-need to, for `q` alone. Otherwise the bounds propagators' `on_bounds`
+The triggers tell the truth everywhere: no propagator here declares
+`holes_affect_propagation`, and none needs to. The bounds propagators'
 triggers match what they read. The `Plus` bounds propagator's
 hole-snap loop reacts only to its own writes, which `propagators.hh` counts
 as unaffected.
@@ -1842,8 +1841,8 @@ Facts that hold across the family:
   **It reads an interior value**: whether 0 is in `v`'s domain. For the
   divisor, 0 is always gone by then, removed by
   [divisor-nonzero](#rule-divisor-nonzero) earlier in the same pass. For the
-  quotient, a hole at 0 comes from another constraint, and does not wake this
-  propagator; see [Interior values](#interior-values-and-optional-pruning).
+  quotient, a hole at 0 comes from another constraint, and wakes this
+  propagator (#1102); see [Interior values](#interior-values-and-optional-pruning).
 - **Strength** — `partial`.
 - **Algorithm** — one `in_domain` check.
 - **Why it is true** — a non-zero integer has magnitude at least 1.
@@ -1971,7 +1970,7 @@ Facts that hold across the family:
 | `plus_mutation_control`, `plus_mutation_{lemmas,hole_lemmas,window_holes}` | the interval propagator's derivation; see [sum-interval-prune](#rule-sum-interval-prune) |
 | `multiply_constraint` (`multiply_test`), `…_view_mixed`, `…_view_mixed_late` (since #1208) | `Auto`, `BC` and `Tabulated` over small boxes, views, negatives and zero; six aliasing shapes; constant operands and a constant result; wide `Auto` rows; eight random forced-`BC` boxes, four with random view wraps; one forced `Tabulated` box. GAC checked at every node except under `BC`, on the wide rows, on the constant-operand rows and on `x · x = x`, which use plain `solve_for_tests` under every tag |
 | `power_constraint` (`power_test`), `…_view_mixed`, `…_view_mixed_late` (since #1208) | a variable exponent, including negative exponents; `k ∈ {0, 1, 2, 3, −2, 100, −3}` under each tag; views at `k = 2, 3`; `x^2 = x`; pinned `9^18` (`9^19` until #1214 moved it inside the range, `power_test.cc:341-346` at `0a5b4ec6`), `10^20`, `0^0` and `0^−2` |
-| `divide_modulus_constraint` (`divide_modulus_test`), `…_view_mixed`, `…_view_mixed_late` (since #1208) | both classes over signs and aliasing shapes (`x op x = y`, `x op y = x`, `y op x = x`), seeded random rows, and constant-slot, zero-divisor and two-constant rows; GAC checked where tabulation promises it, solutions only on the bounds propagator. **Since #1081**, for both classes under `BC`: seven root-hull fixtures over sign-open or weakly signed operands (eight for `Divide`), each checking that the root bounds are exactly the relation's hull; and four fixtures with a weakly signed dividend and a constant divisor, checking the result's bounds (the harness's `BC`, which is `bounds(Z)`) at every node |
+| `divide_modulus_constraint` (`divide_modulus_test`), `…_view_mixed`, `…_view_mixed_late` (since #1208) | both classes over signs and aliasing shapes (`x op x = y`, `x op y = x`, `y op x = x`), seeded random rows, and constant-slot, zero-divisor and two-constant rows; GAC checked where tabulation promises it, solutions only on the bounds propagator. **Since #1081**, for both classes under `BC`: seven root-hull fixtures over sign-open or weakly signed operands (eight for `Divide`), each checking that the root bounds are exactly the relation's hull; and four fixtures with a weakly signed dividend and a constant divisor, checking the result's bounds (the harness's `BC`, which is `bounds(Z)`) at every node. **Since #1102**, for `Divide` under `BC`: the root hull when another constraint removes 0 from the quotient before `Divide`, after it, or at the end of a chain, with the quotient bare and through two views |
 | `product_bounds` | every `product_bounds.hh` function, exhaustively over small ranges, with the quotient filter's known inexactness pinned; since #1079, the saturating corners too |
 | `wide_product` (since #1079) | #1064's shapes for all four product classes, without proofs, each solution checked against a direct listing |
 | `product_justify` | 20 justification-fragment runs over 16 small boxes, each helper's claimed bound restated as a checked `ia` (except the trivial-RUP fragment): the harness for testing one helper at a time |
@@ -2319,9 +2318,6 @@ asserted there. Three gaps sit around that:
   open, which needs a case split, and on a variable divisor's own bounds; see
   [quotient-sign](#rule-quotient-sign). The weakly signed dividend of #1065
   is fixed (#1081).
-- **`Divide`'s quotient under-reports its holes**: a hole at 0 made by another
-  constraint does not wake it, and its derived **Holes affect** omits `q`
-  (see [Interior values](#interior-values-and-optional-pruning)); #1102.
 - **An aliased `Plus` or `Minus` can take time linear in a domain's width**:
   `Plus{x, y, x}` with `y ≥ 1` takes 2.8 s to fail at the root with `x` over
   `[0, 10^7]`, under every tag (#1068).
@@ -2363,10 +2359,8 @@ Ranked by what they buy for what they cost.
    channellings and uses one, and the same waste was worth removing from
    product-bounds (`0eaeaa48`). Unfiled until measured. #540 covers the case
    of a factor fixed during search.
-5. **Declare `Divide`'s quotient in `holes_affect_propagation`**, or wake on
-   `q`'s interior, since [sign-open-magnitude-nonzero](#rule-sign-open-magnitude-nonzero)
-   reads whether 0 is in `q`'s domain. Tiny, and it only restores what another
-   family's `consistency::Auto` may lose; #1102.
+5. (Done: #1102, `Divide` wakes on its quotient's interior when there is a 0
+   in it to lose.)
 6. **Tests that would have caught this audit's findings.** Run the
    arithmetic chain cases at `Inferences` (#1067). Add a `BC`-forced
    `multiply` chain case, so the bounds proofs are chain-verified at all. Add

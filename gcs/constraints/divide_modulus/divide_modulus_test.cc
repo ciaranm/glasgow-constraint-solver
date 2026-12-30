@@ -1,4 +1,6 @@
+#include <gcs/constraints/comparison.hh>
 #include <gcs/constraints/divide.hh>
+#include <gcs/constraints/equals.hh>
 #include <gcs/constraints/innards/constraints_test_utils.hh>
 #include <gcs/constraints/modulus.hh>
 #include <gcs/exception.hh>
@@ -180,6 +182,61 @@ auto run_divmod_root_hull_test(bool proofs, bool is_div, pair<int, int> x_range,
     vector<pair<int, int>> root;
     solve_with(p, SolveCallbacks{.trace = [&](const CurrentState & s) -> bool {
         for (auto & v : {x, y, out})
+            root.emplace_back(s.lower_bound(v).raw_value, s.upper_bound(v).raw_value);
+        return false;
+    }},
+        proof_name ? make_optional<ProofOptions>(ProofFileNames{*proof_name}) : nullopt);
+    if (proof_name)
+        verify_proof_and_clean_up(*proof_name);
+
+    if (root != hull) {
+        println(cerr, "root bounds are {}", root);
+        throw UnexpectedException{"root bounds are not the hull"};
+    }
+}
+
+// A hole at 0 that another constraint makes in Divide's sign-open quotient has
+// to wake it (issue #1102): no bound of the quotient changes, but its magnitude
+// is then at least 1, which decides the signs here. The root must be the same
+// hull whether the hole is there before Divide first runs, or is made after, by
+// a constraint posted later or at the end of a chain of them.
+auto run_divide_quotient_hole_test(
+    bool proofs, const string & hole, pair<int, int> x_range, pair<int, int> y_range, pair<int, int> q_range, const ViewWrap & q_wrap) -> void
+{
+    print(cerr, "divide bc quotient hole {} {} {} {} views {}{}", hole, x_range, y_range, q_range, view_wraps_label({q_wrap}),
+        proofs ? " with proofs:" : ":");
+    cerr << flush;
+
+    set<tuple<int, int, int>> expected;
+    build_expected(expected, [&](int a, int b, int c) { return c != 0 && div_ok(a, b, c); }, x_range, y_range, q_range);
+    vector<pair<int, int>> hull(3, pair{std::numeric_limits<int>::max(), std::numeric_limits<int>::min()});
+    for (const auto & [a, b, c] : expected)
+        for (auto [i, v] : vector<pair<int, int>>{{0, a}, {1, b}, {2, c}})
+            hull[i] = pair{std::min(hull[i].first, v), std::max(hull[i].second, v)};
+    println(cerr, " expecting {}", hull);
+
+    Problem p;
+    auto x = p.create_integer_variable(Integer(x_range.first), Integer(x_range.second), "x");
+    auto y = p.create_integer_variable(Integer(y_range.first), Integer(y_range.second), "y");
+    auto q = create_integer_variable_or_constant_with_view(p, q_range, q_wrap, "q");
+
+    if (hole == "before")
+        p.post(NotEquals{q, 0_c});
+    p.post(Divide{x, y, q}.with_consistency(consistency::BC{}));
+    if (hole == "after")
+        p.post(NotEquals{q, 0_c});
+    else if (hole == "chain") {
+        auto z1 = p.create_integer_variable(0_i, 3_i, "z1");
+        auto z2 = p.create_integer_variable(0_i, 3_i, "z2");
+        p.post(NotEquals{q, z1});
+        p.post(LessThanEqual{z1, z2});
+        p.post(LessThanEqual{z2, 0_c});
+    }
+
+    auto proof_name = proofs ? make_optional("divide_modulus_test" + test_proof_suffix) : nullopt;
+    vector<pair<int, int>> root;
+    solve_with(p, SolveCallbacks{.trace = [&](const CurrentState & s) -> bool {
+        for (const IntegerVariableID & v : vector<IntegerVariableID>{x, y, q})
             root.emplace_back(s.lower_bound(v).raw_value, s.upper_bound(v).raw_value);
         return false;
     }},
@@ -418,6 +475,12 @@ auto main(int argc, char * argv[]) -> int
             run_divmod_root_hull_test(proofs, is_div, {0, 20}, {-7, 9}, {-50, 50});
             if (is_div)
                 run_divmod_root_hull_test(proofs, is_div, {0, 6}, {-10, 10}, {5, 6});
+            if (is_div)
+                for (const string hole : {"before", "after", "chain"})
+                    for (const auto & q_wrap : {view_none(), view_offset(3), view_neg_offset(1)}) {
+                        run_divide_quotient_hole_test(proofs, hole, {-2, 20}, {3, 4}, {-5, 5}, q_wrap);
+                        run_divide_quotient_hole_test(proofs, hole, {-20, 2}, {3, 4}, {-5, 5}, q_wrap);
+                    }
             run_divmod_bc_result_test(proofs, is_div, {0, 20}, {3, 3}, {-20, 20});
             run_divmod_bc_result_test(proofs, is_div, {-20, 0}, {3, 3}, {-20, 20});
             run_divmod_bc_result_test(proofs, is_div, {0, 20}, {-3, -3}, {-20, 20});

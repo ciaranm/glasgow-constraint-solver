@@ -1145,6 +1145,8 @@ namespace
         // load-bearing: an auxiliary's index appears in its proof variable names.
         if (expose_quotient) {
             st.q = out;
+            auto [qlo, qhi] = initial_state.bounds(out);
+            st.quotient_could_lose_interior_zero = qlo < 0_i && qhi > 0_i && initial_state.in_domain(out, 0_i);
             // The divide path materialises no remainder (neither in the OPB nor in the
             // proof): cake's rem_* rows range x - w directly, so the aux is an inert state
             // slot, never introduced, enumerated, or meaningfully watched.
@@ -1469,6 +1471,15 @@ namespace
         watch(st.aux);
         watch(st.data->mag_a);
         watch(st.data->mag_b);
+
+        // Bounds are all the propagator reads, except that a sign-open quotient
+        // without 0 has a magnitude of at least 1. Another constraint can make
+        // that hole, so wake for it, if there is a 0 in there to lose. (The
+        // divisor's 0 is removed by this propagator itself.)
+        if (st.quotient_could_lose_interior_zero) {
+            std::erase(watched, st.q);
+            triggers.on_change = {st.q};
+        }
         triggers.on_bounds = watched;
 
         propagators.install(
