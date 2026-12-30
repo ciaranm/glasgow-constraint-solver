@@ -27,6 +27,7 @@
 
 #include <algorithm>
 #include <any>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -43,6 +44,7 @@ using namespace gcs::innards;
 using std::any_cast;
 using std::cmp_less;
 using std::make_shared;
+using std::map;
 using std::max;
 using std::min;
 using std::move;
@@ -94,8 +96,11 @@ namespace
     struct RegularGraph
     {
         // states_supporting[i][val] = states in layer i with an outgoing transition
-        // on val that currently sit on a root-to-accepting path.
-        vector<unordered_map<Integer, set<long>>> states_supporting;
+        // on val that currently sit on a root-to-accepting path, each with how many
+        // such transitions it has. That is one for a DFA, but an NFA may have
+        // several on the same value. The count means that losing one of them does
+        // not need a look through the state's other edges (#1352).
+        vector<unordered_map<Integer, map<long, long>>> states_supporting;
         // out_edges[i][q] maps target state q' (in layer i+1) to the set of values
         // labelling edges q -> q'.
         vector<vector<unordered_map<long, unordered_set<Integer>>>> out_edges;
@@ -107,7 +112,7 @@ namespace
         bool initialised = false;
 
         explicit RegularGraph(long num_vars, long num_states) :
-            states_supporting(vector<unordered_map<Integer, set<long>>>(num_vars)),
+            states_supporting(vector<unordered_map<Integer, map<long, long>>>(num_vars)),
             out_edges(vector<vector<unordered_map<long, unordered_set<Integer>>>>(
                 num_vars, vector<unordered_map<long, unordered_set<Integer>>>(num_states))),
             out_deg(vector<vector<long>>(num_vars, vector<long>(num_states, 0))),
@@ -139,17 +144,6 @@ namespace
         cache.dead[i].insert(q);
     }
 
-    // True if state l at position pos still has a live out-edge labelled val. For
-    // a DFA this is never the case once the single (l, val) edge is gone, but an
-    // NFA may have several edges on the same value.
-    auto still_supports(const RegularGraph & graph, const long pos, const long l, Integer val) -> bool
-    {
-        for (const auto & [next_q, vals] : graph.out_edges[pos][l])
-            if (vals.contains(val))
-                return true;
-        return false;
-    }
-
     auto initialise_graph(RegularGraph & graph, DeadCache & cache, const vector<IntegerVariableID> & vars, const long num_states,
         const vector<unordered_map<Integer, set<long>>> & transitions, const vector<long> & final_states,
         const vector<vector<ProofFlag>> & state_at_pos_flags, const State & state, const ReasonLiterals & reason, ProofLogger * const logger)
@@ -163,7 +157,7 @@ namespace
                 for (const auto & q : graph.nodes[i]) {
                     const auto & next_states = find_transitions(transitions[q], val);
                     if (! next_states.empty()) {
-                        graph.states_supporting[i][val].insert(q);
+                        graph.states_supporting[i][val].emplace(q, 0);
                         for (const auto & next_q : next_states)
                             graph.nodes[i + 1].insert(next_q);
                     }
@@ -206,22 +200,23 @@ namespace
                 auto supporting = graph.states_supporting[i].find(val);
                 if (supporting == graph.states_supporting[i].end())
                     continue;
-                set<long> states = supporting->second;
-                for (const auto & q : states) {
-                    bool any_live_target = false;
+                for (auto state_and_count = supporting->second.begin(); state_and_count != supporting->second.end();) {
+                    auto & [q, live_targets] = *state_and_count;
                     for (const auto & next_q : find_transitions(transitions[q], val)) {
                         if (graph.nodes[i + 1].contains(next_q)) {
                             graph.out_edges[i][q][next_q].emplace(val);
                             graph.out_deg[i][q]++;
                             graph.in_edges[i + 1][next_q][q].emplace(val);
                             graph.in_deg[i + 1][next_q]++;
-                            any_live_target = true;
+                            ++live_targets;
                         }
                     }
-                    if (any_live_target)
+                    if (live_targets > 0) {
                         state_is_support[q] = 1;
+                        ++state_and_count;
+                    }
                     else
-                        graph.states_supporting[i][val].erase(q);
+                        state_and_count = supporting->second.erase(state_and_count);
                 }
             }
 
@@ -259,8 +254,10 @@ namespace
             [&](long at, long, long l, Integer val) {
                 // For an NFA, l may still reach a live state on val via
                 // another edge; only drop support once no such edge remains.
-                if (! still_supports(graph, at - 1, l, val))
-                    graph.states_supporting[at - 1][val].erase(l);
+                auto & supporting = graph.states_supporting[at - 1][val];
+                auto state_and_count = supporting.find(l);
+                if (0 == --state_and_count->second)
+                    supporting.erase(state_and_count);
             },
             [](long, long) {});
     }
@@ -316,19 +313,17 @@ namespace
                 auto val = val_and_states.first;
 
                 if (! graph.states_supporting[i][val].empty() && ! state.in_domain(vars[i], val)) {
-                    for (const auto & q : graph.states_supporting[i][val]) {
+                    for (const auto & [q, _] : graph.states_supporting[i][val]) {
                         // Remove every edge out of q that carries this value; an
-                        // NFA may have several. Collect them first to avoid
-                        // mutating out_edges[i][q] while iterating it.
-                        vector<long> next_qs;
-                        for (const auto & [next_q, vals] : graph.out_edges[i][q])
-                            if (vals.contains(val))
-                                next_qs.push_back(next_q);
-
-                        for (const auto & next_q : next_qs) {
-                            graph.out_edges[i][q][next_q].erase(val);
-                            if (graph.out_edges[i][q][next_q].empty())
-                                graph.out_edges[i][q].erase(next_q);
+                        // NFA may have several. They are looked up by the
+                        // transitions on this value, some of whose targets may be
+                        // dead by now, because q may have many other edges.
+                        for (const auto & next_q : find_transitions(transitions[q], val)) {
+                            auto edge = graph.out_edges[i][q].find(next_q);
+                            if (edge == graph.out_edges[i][q].end() || 0 == edge->second.erase(val))
+                                continue;
+                            if (edge->second.empty())
+                                graph.out_edges[i][q].erase(edge);
 
                             if (graph.in_edges[i + 1][next_q].contains(q)) {
                                 graph.in_edges[i + 1][next_q][q].erase(val);

@@ -27,9 +27,9 @@
 > `PerCall` too by #1446).
 > Filed since, from review of this document: #1351 (the degree cascade
 > recursed once per layer, so a long sequence exhausted the native stack;
-> shared with `MDD`, and fixed for both) and #1352 (`Upfront` and `PerCall` rescan a state's
-> targets for every edge removed, so deleting many edges out of one state is
-> quadratic). #1353 (each pruning copied the whole reason), filed for
+> shared with `MDD`, and fixed for both) and #1352 (`Upfront` and `PerCall` rescanned a state's
+> targets for every edge removed, so deleting many edges out of one state was
+> quadratic; fixed). #1353 (each pruning copied the whole reason), filed for
 > `MDD`, was fixed for `PerCall` too by #1445 (with proofs off, or with short
 > reasons off, it had the same copy). Filed while fixing #1331: #1368 (`Bacchus`'s scaffold also
 > leaves out the published variable-support unit `x_i ≠ v` for a symbol no
@@ -126,7 +126,7 @@ initial domains, as MiniZinc does.
 
 The symbols are the values themselves, any integers in the bounded range: the
 two sparse constructors and the regex tokenizer check each value with
-`innards::require_bounded` (`regular.cc:485`, `:508`, `regex.cc:80`; #1215,
+`innards::require_bounded` (`regular.cc:480`, `:503`, `regex.cc:80`; #1215,
 and #1268 for the non-deterministic constructor). There is no requirement that
 the alphabet start at 0 or 1, or be
 contiguous.
@@ -258,12 +258,12 @@ two more (an NFA whose start is reached only as a target, and a permuted
 is `std::variant<proof_strategy::Upfront, proof_strategy::PerCall,
 proof_strategy::Bacchus>`; the default is `Upfront`. It is proof-only: the
 three install the same algorithm (three copies of the propagator and its
-graph type, `regular.cc:95`/`:280`, `regular_legacy.cc:82`/`:342`,
+graph type, `regular.cc:97`/`:280`, `regular_legacy.cc:84`/`:342`,
 `regular_bacchus.cc:73`/`:173`) and draw the same inferences, and on every
 benchmark here their search statistics are identical.
 `Upfront` is the class's own path; for the other two, `prepare()` builds the
 sibling class (`RegularLegacy`, `RegularBacchus`), installs it in full and
-returns `false` (`regular.cc:552-575`). `Bacchus` throws
+returns `false` (`regular.cc:547-570`). `Bacchus` throws
 `UnimplementedException` for a regex, and for any transition set that is not a
 singleton, which includes an empty set from the set-valued constructor. Why
 `Upfront` is the default is
@@ -319,7 +319,7 @@ view lanes run only the deterministic data: the regex, NFA and duplicate
 shapes are skipped under a wrap (`regular_test.cc:355-359`), and every lane is
 at `Off`. The regex form's `s_expr()` recomputes the alphabet from
 each position's tracked bounds, views and constants included
-(`regular.cc:735-754`).
+(`regular.cc:730-749`).
 
 ### Reification
 
@@ -369,7 +369,7 @@ worth it: no Challenge model posts one.
 The same block for every strategy, McIlree's Encoding Procedure 5.1, extended
 to a non-deterministic automaton. With `n = |vars|`, states `Q = 0..S−1`, and
 the OPB alphabet of position `i`, `A_i`, = **every value of `x_i`'s initial
-domain** (`regular.cc:603-613`):
+domain** (`regular.cc:598-608`):
 
 ```
 s[i][q]                proof flag, i ∈ 0..n, q ∈ Q            x[id][<i>_<q>][st]
@@ -460,7 +460,7 @@ Divergences:
 
 Everything here is in the proof, not the OPB, apart from the state flags.
 
-**`Upfront`, at the root** (one initialiser, `regular.cc:677-694`):
+**`Upfront`, at the root** (one initialiser, `regular.cc:672-689`):
 
 1. *If the automaton is ambiguous* (`regular_is_ambiguous`), the canonical
    run, written as real steps at every assertion level, before any other line
@@ -479,7 +479,7 @@ Everything here is in the proof, not the OPB, apart from the state flags.
 
 **`Upfront`, during search:** one `¬s[i][q] ∨ ¬R` per newly dead state at
 `ProofLevel::Current`, where `R` is the call's whole-scope reason, cache-gated
-per search path (`emit_dead_state`, `regular.cc:132-141`), and only at `Off`.
+per search path (`emit_dead_state`, `regular.cc:137-146`), and only at `Off`.
 Then each pruning's own line. Nothing is deleted explicitly; `Current` lines
 go on backtrack, together with their cache entries, since the cache is
 backtrackable.
@@ -493,11 +493,11 @@ need the static dead lines (#1203's analysis, `canonical_run.hh`), and
 **`PerCall`, at the root:** the canonical run if ambiguous, else, if the
 automaton is non-deterministic, `emit_regular_static_dead_states` (static dead
 flags at `Top`, its per-value chains at `Temporary`), written as real steps at
-every level (`regular_legacy.cc:596-604`). It verifies at every level when
+every level (`regular_legacy.cc:590-598`). It verifies at every level when
 unit propagation can recover the sequence variables' bounds, and is rejected
 at `Inferences` and `Backtracking` otherwise (#1330).
 
-**`PerCall`, during search** (every call, `regular_legacy.cc:339-425`): with
+**`PerCall`, during search** (every call, `regular_legacy.cc:335-419`): with
 `short_reasons` on, a flag `f ⇔ R` defined by two `red` lines at
 `ProofLevel::Current`, deleted on backtrack with the lines that name it; then
 McIlree's per-edge lemmas, each stated under `f` at `Current`. Until #1465
@@ -579,10 +579,10 @@ propagator reads it only when a logger exists.
 `prepare()` compiles a regex (building the `min..max` alphabet value by value,
 commented on #1227), builds one OPB alphabet per position by walking that
 variable's initial domain value by value (#841), and allocates the backtrackable
-`RegularGraph` and, for `Upfront`, the `DeadCache` (`regular.cc:577-613`).
+`RegularGraph` and, for `Upfront`, the `DeadCache` (`regular.cc:572-608`).
 
 The graph itself is built on the first propagator call, not in an initialiser
-(`initialise_graph`, `regular.cc:154-239`): a forward pass over every value of
+(`initialise_graph`, `regular.cc:148-234`): a forward pass over every value of
 every domain and every reachable state, then a backward pass. That is
 `O(Σ_i |D_i| · S · t)` set operations, `t` the largest target set.
 
@@ -660,9 +660,9 @@ passes, and on the regex form before the constraint exists. A domain
 | Propagator | Triggers | Holes affect | Rule(s) | Enabled by | Idempotent? | Self-disables? |
 |---|---|---|---|---|---|---|
 | `Upfront` initialiser | — | — | scaffolding, canonical run | `Upfront`, proofs on | — | — |
-| `Regular` (`propagate_regular`, `regular.cc:284-356`) | `on_change`, every position | derived: **every sequence variable** | 1, 2 | `Upfront` (default) | never claims | never |
+| `Regular` (`propagate_regular`, `regular.cc:281-351`) | `on_change`, every position | derived: **every sequence variable** | 1, 2 | `Upfront` (default) | never claims | never |
 | `PerCall` initialiser | — | — | canonical run, or static dead flags for an NFA | `PerCall`, proofs on | — | — |
-| `RegularLegacy` (`regular_legacy.cc:339-425`) | `on_change`, every position | derived: every sequence variable | 1, 2 | `PerCall` | never claims | never |
+| `RegularLegacy` (`regular_legacy.cc:335-419`) | `on_change`, every position | derived: every sequence variable | 1, 2 | `PerCall` | never claims | never |
 | `Bacchus` initialiser | — | — | Bacchus scaffold | `Bacchus`, proofs on | — | — |
 | `RegularBacchus` (`regular_bacchus.cc:164-204`) | `on_change`, every position | derived: every sequence variable | 2 only (rule 1 missing) | `Bacchus` | never claims | never |
 
@@ -700,7 +700,7 @@ every value of every root domain** (strictly, of each domain at the
 propagator's first call, which another propagator may already have narrowed),
 because the first call's backward pass and
 every call's pruning loop looked values up with `operator[]` (`regular.cc:210`,
-`:352`; `regular_legacy.cc:178`, `:411`; `regular_bacchus.cc:118`, `:199`),
+`:347`; `regular_legacy.cc:182`, `:405`; `regular_bacchus.cc:118`, `:199`),
 and those entries were never removed, until #1339 made both lookups `find()`. `Upfront` adds the
 `DeadCache`, a `vector<set<long>>`
 of states whose dead line this search path has written. `RegularLegacy` and
@@ -708,9 +708,8 @@ of states whose dead line this search path has written. `RegularLegacy` and
 
 The graph's **content** is maintained incrementally, as Pesant's algorithm
 intends: a call removes only the edges whose value has gone and cascades from
-there, though under `Upfront` and `PerCall` each removal also scans the source
-state's live targets, which makes a large deletion out of one state quadratic
-(#1352; rule 2's **Algorithm**; [Next steps](#next-steps) item 5). The
+there. Until #1352 each removal under `Upfront` and `PerCall` also scanned the
+source state's live targets. The
 cascade itself is `cascade_from` (`innards/layered_graph_cascade.hh`), shared by
 the three strategies and `MDD`; it keeps its own stack (#1351; see
 [Robustness](#robustness-and-limits)). But its **restoration** is not
@@ -725,7 +724,7 @@ supporting-value map to find values that have gone, which with the stale
 entries is `O(Σ_i |D_i⁰|)` for the **root** domains `D_i⁰`, then every value of
 every current domain to find values to prune (`O(Σ_i |D_i|)`), instead of the
 variables the trigger says changed; and `Upfront` materialises the whole-scope
-reason first, unguarded by `want_reasons()` (`regular.cc:308`). Until #1445,
+reason first, unguarded by `want_reasons()` (`regular.cc:305`). Until #1445,
 `PerCall` did the same and, with proofs off (or short reasons off), then copied
 that materialised reason at every pruning; it now builds it only when a proof
 or the tracker will read it, as one `Reason` per call (see [Interval
@@ -760,7 +759,7 @@ and the XCSP3 check has negative symbols. FlatZinc numbers symbols `1..S`, and
 **Degenerate shapes.**
 
 - *Empty sequence:* correct under `Upfront` and `PerCall` (#254's special case,
-  `regular.cc:294-304`, which `contradiction()`s when 0 is not final), and
+  `regular.cc:291-301`, which `contradiction()`s when 0 is not final), and
   since #1366 under `Bacchus` too (`regular_bacchus.cc:336-347`, an initial
   contradiction). Before that `Bacchus` had no such case and was wrong (#1329):
   a root-strength sweep found a solution-count mismatch on 319 and 325 of
@@ -810,7 +809,7 @@ backwards; `Bacchus` 80,000 and 90,000 both ways. Every failure is a
 64 MiB stack the lengths 20,000 and 80,000, which fail on 8 MiB, pass, as do
 `Upfront` and `Bacchus` at 160,000, while `PerCall` dies at 160,000
 (`sweep64m.txt`). The first call builds the graph in iterative passes
-(`initialise_graph`, `regular.cc:154-239`, and its copies), and on that call
+(`initialise_graph`, `regular.cc:148-234`, and its copies), and on that call
 no value has yet left a domain, so it runs no cascade: only later calls'
 cascades were exposed. This was propagation depth, not search depth (#1085).
 
@@ -852,14 +851,9 @@ the OPB, in the root's proof and in the regex front end.
      **one `infer_not_equal` at a time**, `n · (W − |Σ|)` inferences for a
      width-`W` domain; afterwards the pruning loop is bounded by the alphabet,
      and the scan is not.
-   - Under `Upfront` and `PerCall`, two target scans (#1352; rule 2's
-     **Algorithm**): per removed `(q, v)`, the main loop scans `q`'s live
-     targets; and per in-edge `(l, v)` of a node that dies by its
-     out-degree, one call per value `v` on the edge (`regular.cc:262-263`),
-     `still_supports` scans `l`'s live targets. A state with
-     a distinct target per value of a width-`W` variable makes a call that
-     removes most of those values cost `Θ(W²)`, and so does one removed value
-     that kills most of its targets at once.
+   - Until #1352, under `Upfront` and `PerCall`, two scans of a state's live
+     targets per removed edge, so a call that removed most values of a width-`W`
+     variable with a distinct target each cost `Θ(W²)`; see rule 2's **Algorithm**.
    - `prepare()`: the OPB alphabet walks every initial domain (#841), with
      proofs off too, since it is not gated on a proof model; a regex
      builds `min..max` of the union of the domains as a vector before parsing
@@ -873,17 +867,17 @@ the OPB, in the root's proof and in the regex front end.
    two bound literals per unfixed position plus one range literal per run of
    holes, never per value, and the runs are found by interval (#935). `Upfront`
    materialises it on every call before anything is known to need it
-   (`eager_reason`, `regular.cc:308`), unguarded by `want_reasons()`, proofs
+   (`eager_reason`, `regular.cc:305`), unguarded by `want_reasons()`, proofs
    off too. `RegularBacchus` uses `NoReason`. Until #1445, `PerCall` did the
    same (`regular_legacy.cc:298` then), and passed that materialised
    `ReasonLiterals` to each `infer_not_equal`, which takes a `const Reason &`,
    so every pruning copied it through `Reason`'s converting constructor: with
    proofs off a call that pruned `p` values cost `O(p · n)` in copies. Since
    #1445 `PerCall` builds the reason only when a logger or the tracker will
-   read it (`regular_legacy.cc:347`) and converts it to one `Reason` at the
+   read it (`regular_legacy.cc:343`) and converts it to one `Reason` at the
    first pruning (`:421-422`), and since #1446 the short-reason flag is defined
    only when a line or an inference first cites it. `Upfront` passes the declarative reason
-   (`regular.cc:344`), so with proofs off it copies nothing; with proofs on,
+   (`regular.cc:339`), so with proofs off it copies nothing; with proofs on,
    the inference tracker materialises that generic reason at every removal
    (`snapshot_reason`, `inference_tracker.hh:103-129`), as it does for every
    family whose reason is not lazy, at `Backtracking` too, where nothing is
@@ -996,7 +990,7 @@ row and the exactly-one.
 
 - **Infers** — a contradiction.
 - **Fires when** — `vars` is empty and state 0 is not final, on the first call
-  (`regular.cc:294-304`, `regular_legacy.cc:356-365`), under `Upfront` and
+  (`regular.cc:291-301`, `regular_legacy.cc:352-361`), under `Upfront` and
   `PerCall`; under `Bacchus`, since #1366, as an initial contradiction
   justified by RUP with `hints::RegularBacchus` (`regular_bacchus.cc:336-347`).
   Before #1366 `Bacchus` had no such rule and accepted the empty word
@@ -1036,7 +1030,7 @@ row and the exactly-one.
   edge of layer `i` carries. When it removes a domain's last value it is the
   conflict; the code never calls `contradiction()` for it.
 - **Fires when** — every call, after the edge removals for values that have
-  left the domains have cascaded (`regular.cc:315-355`). At the root it removes
+  left the domains have cascaded (`regular.cc:312-350`). At the root it removes
   every value outside the alphabet, every value whose edges lead nowhere, and,
   when no accepting path exists, every value. All three strategies.
 - **Strength** — `GAC` on the sequence variables, when they are distinct;
@@ -1058,23 +1052,20 @@ row and the exactly-one.
   in- or out-degree reaches zero is deleted with its remaining edges,
   and so on, forwards or backwards; a value is supported while some edge
   carries it. Per call: `O(Σ_i |D_i⁰| + Σ_i |D_i|)` scanning, `D_i⁰` the root
-  domain, because the support map keeps an entry for every root value
-  (#1339), plus the cascade. Under `Bacchus` the cascade is `O(edges removed)`,
+  domain, because the support map kept an entry for every root value
+  until #1339 (now only those some transition reads), plus the cascade. The cascade is `O(edges removed)`,
   amortised over a search path: the main loop finds an edge's target with one
   lookup in the transition table (`regular_bacchus.cc:178-193`), and
   `decrement_outdeg` drops a parent's support on the value with no check at
   all (`:148-149`), which is right for the deterministic automata it accepts.
-  **Under
-  `Upfront` and `PerCall` it is not** (#1352): the main loop finds the edges
-  of a removed `(q, v)` by scanning all of `q`'s live targets
-  (`regular.cc:325-327`, `regular_legacy.cc:384-386`), and when a node dies by
-  its out-degree, each in-edge `(l, v)` removed calls `still_supports`, which
-  scans all of `l`'s remaining live targets for `v` (`regular.cc:146-152`,
-  `:262`; `regular_legacy.cc:292-298`, `:311`). For a deterministic automaton
-  that scan always fails and so always runs to the end. So each removed edge
-  costs up to its source's number of distinct live targets, at most
+  `Upfront` and `PerCall` also take non-deterministic automata, so their main
+  loop looks up each target of a removed `(q, v)` in the transition table and
+  skips those already dead, and `states_supporting` holds a count of live edges
+  per state and value, so that the last one to go drops the support. **Until
+  #1352** they scanned all of a state's live targets for both jobs. So each removed edge
+  cost up to its source's number of distinct live targets, at most
   `min(S, |Σ| · t)`: for a fixed automaton a constant factor, but a state
-  with a distinct target per value makes it quadratic. Two variables,
+  with a distinct target per value made it quadratic. Two variables,
   `x ∈ 1..k` and `y ∈ 0..1`, under a deterministic automaton with
   `0 →q→ q` for `q = 1..k`, `1 →0→ F` and `q →1→ F` for `q ≥ 2`, stopping at
   the first solution with proofs off, two recursions
@@ -1084,7 +1075,10 @@ row and the exactly-one.
   4.52·10⁹ instructions at `k = 2,000, 4,000, 8,000, 16,000`, `PerCall` the
   same to three figures, and `Bacchus` 0.079, 0.156, 0.312 and 0.624·10⁹;
   branching on `x` first, so that `x = 1` removes `k − 1` values through the
-  main loop's scan, the same figures to within 0.6%. The edges are
+  main loop's scan, the same figures to within 0.6%. With the counts, on
+  fataepyc-05 (2026-12-30) and branching on `y` first, `Upfront` goes from 0.388
+  to 0.147·10⁹ at `k = 4,000` and from 4.40 to 0.587·10⁹ at 16,000, `PerCall` from
+  0.378 to 0.138 and 4.36 to 0.548, and `Bacchus` stays at 0.133 and 0.531. The edges are
   `(i, q, v, q')` tuples, so the graph is `O(n · S · |Σ| · t)`.
 - **Why it is true** — a value at position `i` is in some accepted word only if
   some run reads it on an edge from a state reachable from the start to a
@@ -1104,11 +1098,11 @@ row and the exactly-one.
     `i`'s at-least-one has no true term. Why each lemma is RUP is the preamble's
     two directions. The cascade order matters and is commented in the code:
     `decrement_outdeg` writes a node's line before moving on to its parents
-    (`regular.cc:248-255`, `7abd37d5`).
+    (`regular.cc:243-250`, `7abd37d5`).
   - *`PerCall`:* `RUP sequence` with `cases`, the thesis's procedures. For a
     state unreachable at the first pass, one `cases` line, `¬s[i+1][q']` by
     cases on the previous layer's live states (`log_dead_state`,
-    `regular_legacy.cc:192-201`; before PR #421, `x_i ≠ v ∨ ¬s[i][q] ∨
+    `regular_legacy.cc:196-205`; before PR #421, `x_i ≠ v ∨ ¬s[i][q] ∨
     ¬s[i+1][q']` for each value, then `¬s[i][q] ∨ ¬s[i+1][q']` per state,
     then the unit);
     in the first call's backward pass, `x_i ≠ v ∨ ¬s[i][q]` per edge with no
@@ -1273,9 +1267,9 @@ solves there, 40 with proofs, in 0.75 s; `regular_legacy_test` 50 (25),
 - **A long, narrow sequence** (#1351): *covered since.* `regular_test` runs the
   `0ⁿ`/`1ⁿ` automaton under [Robustness](#robustness-and-limits) at 100,000
   positions, under every strategy and in both directions, with proofs off.
-- **A large deletion out of one state** (#1352): a high-fanout state whose
-  targets die together, as in rule 2's **Algorithm**, branching on each
-  side; a cost regression wants an instruction count, not a pass/fail test.
+- **The cost of a large deletion out of one state** (#1352). `regular_test`'s
+  `fanout` case checks the answers there; a cost regression wants an instruction
+  count, not a pass/fail test.
 - **A canonical run over a wide layer**: every ambiguous shape in the tests
   has a handful of live states per layer.
 - **A start state other than 1 through MiniZinc** (#1328), until #1361:
@@ -1487,9 +1481,6 @@ here.
   wide variable (#1227, and this audit's comment on it).
 - **It is far slower per node than Gecode** (49 to 264 times the instructions
   on nonograms), because its graph is copied at every node (#1338).
-- **Deleting many edges out of one state is quadratic** under `Upfront` and
-  `PerCall`, which rescan the state's live targets per removed edge; `Bacchus`
-  does not (#1352).
 - **The canonical run grows as a layer's live width times the edge choices
   into it**, through its pairwise at-most-one: at least quadratic in the
   width, cubic for a dense layer; linear in `n` only for a fixed automaton (see
@@ -1535,13 +1526,8 @@ here.
    half the profile, and the gap to Gecode is two orders of magnitude, so this
    is the family's main performance item. Each step wants the solution
    sequence and node counts checked unchanged.
-5. **Remove the target rescans** (#1352): find a removed `(q, v)`'s targets
-   through the transition table, as `Bacchus` does, filtered by the live
-   edges, and replace `still_supports` by a live-edge count per
-   `(layer, state, value)`, or skip it for a deterministic automaton, where it
-   always fails. Small; it wants an instruction count on rule 2's fixture,
-   and solution sequences and node counts unchanged. (Building the `Reason`
-   once per call in `PerCall`, #1353's fix, is done by #1445.)
+5. **Done** (#1352): the target rescans are gone, replaced by a lookup in the
+   transition table and a count of live edges per `(layer, state, value)`.
 6. **Done** (#1333): every automaton constructor validates the indices, and
    the `.scp` reader goes through them.
 7. **Done** (#1335): the reader builds the set-valued `Regular`, and two NFA
@@ -1658,7 +1644,7 @@ here.
     #1396);
   - it says the graph is built "once in `prepare()`" and that each call
     "builds the per-call support graph" (it is built at the first call and
-    then maintained, `regular.cc:312-313`; corrected by #1396);
+    then maintained, `regular.cc:309-310`; corrected by #1396);
   - it counts `Bacchus`'s incoming at-least-ones as one per `(i+1, q')` and
     its variable-support ones as one per `(i, v)` with `v` in the initial
     domain (each is skipped when no transition exists, `regular_bacchus.cc:406`,
@@ -1674,7 +1660,7 @@ here.
     #1396).
 
   And `regular.hh:103-104` says `Bacchus` "requires every such set to have at
-  most one member", where an empty set is refused too (`regular.cc:568`;
+  most one member", where an empty set is refused too (`regular.cc:563`;
   corrected by #1396).
 - [`decision-diagram-proof-strategies.md`](../decision-diagram-proof-strategies.md):
   the cost model shared with `MDD`, `Knapsack` and `BinPacking` (and with

@@ -235,6 +235,12 @@ auto run_all_nfa_tests(bool proofs) -> void
     // over a domain with a value that has no transition at all.
     run_regular_nfa_test(proofs, "contains_a_1", {{0, 2}, {0, 1}, {0, 1}, {0, 1}}, //
         {{{0_i, {0}}, {1_i, {0, 1}}}, {{0_i, {1}}, {1_i, {1}}}}, {1});
+    // A start state with many targets, one per value and all of them on 1, which
+    // mostly die together whichever variable is decided first (#1352).
+    run_regular_nfa_test(proofs, "fanout", {{1, 6}, {0, 1}}, //
+        {{{1_i, {1, 2, 3, 4, 5, 6}}, {2_i, {2}}, {3_i, {3}}, {4_i, {4}}, {5_i, {5}}, {6_i, {6}}}, {{0_i, {7}}}, {{1_i, {7}}}, {{1_i, {7}}},
+            {{1_i, {7}}}, {{1_i, {7}}}, {{1_i, {7}}}, {}},
+        {7});
 }
 
 auto run_all_regex_tests(bool proofs) -> void
