@@ -12,7 +12,7 @@
 > makespan bound's window and its `deview` fixture), #868 (cross-solver
 > comparison), #364 (an incremental profile). Filed by this audit: #1234
 > (derived Cumulatives above `AssertionLevel::Off`). Filed from the Codex
-> review: #1267 (the makespan initialiser scans the whole candidate horizon).
+> review: #1267 (the makespan initialiser scanned the whole candidate horizon; fixed).
 > **Fixed since the audit**: #1223 and #1235 (the overflow sites, now a clear
 > error by decision), #1236 (the elastic conflicts are not counted), #1237 (a
 > time-table push's certificate is linear in the distance), #1238 (the
@@ -603,8 +603,8 @@ What the proof contains, and how an external tool finds it.
   end-proxy task. Nothing is horizon-sized: the definer is lazy. A derived
   `Cumulative` installs none of these. If it names a makespan it installs
   one, the makespan initialiser (`InitialiserPriority::Expensive`), whose
-  candidate scan is horizon-shaped (see
-  [`makespan-bound`](#rule-makespan-bound), #1267).
+  candidate scan has not depended on the unused horizon since #1267 (see
+  [`makespan-bound`](#rule-makespan-bound)).
 
 No root cost dominates on a scheduling-shaped instance. On a `0..10⁹` horizon
 the root's and each call's horizon-sized arrays (`8 × 10⁹` bytes each) cost
@@ -839,15 +839,14 @@ axis the four questions are answered on.
      the set's own figures against the condition before anything is pushed
      (`cumulative.cc:2879-2894`).
    - **The derived makespan initialiser's candidate scan**, on a derived
-     constraint that names a makespan: once, at the root, every time point
-     from `rows_lo` up to `min(ub(M), last window end)`, at `O(n)` each, with
-     proofs on or off. With a loose `ub(M)` that is the horizon, whatever the
-     bound found (#1267; see [`makespan-bound`](#rule-makespan-bound)).
+     constraint that names a makespan: once, at the root, time points one at
+     a time at `O(n)` each, with proofs on or off. Since #1267 only those from
+     the bound found to where the supply reaches the tasks' whole energy, not
+     the horizon (see [`makespan-bound`](#rule-makespan-bound)).
 
    No site uses an interval primitive. None needs one for correctness, since
    the domains are not read as sets. What is missing is a profile kept as
-   plateaus rather than as a flat array (#364) and, for the makespan
-   scan, event-based candidates or a stopping bound (#1267).
+   plateaus rather than as a flat array (#364).
 2. **The reason side.** The reason is `generic_reason` over every scoped
    variable. It is one or two bound literals per variable, plus one
    `not_in_range` literal per **run** of holes (never per value), plus a
@@ -995,7 +994,7 @@ Facts true of every rule:
   listed under `overload`. **Seven lanes were deleted at the encoding flip**
   (2026-09-12), because under the shipped encoding the corrupted step is no
   longer load-bearing: unit propagation over the checkpoint rows supplies what
-  the step did (`gcs/CMakeLists.txt:717-733`). The certificates still emit
+  the step did (`gcs/CMakeLists.txt:718-734`). The certificates still emit
   those steps.
 
 ### Rule: time-table-overflow
@@ -1722,19 +1721,25 @@ New since the audit (#1284, for #1239).
   Sidorov's `L`, sometimes better (it divides by the rows actually present,
   not by `μ`) and sometimes worse (it counts only tasks the lemma can speak
   about) (`certified-makespan-bounds.md`).
-- **Algorithm** — `makespan_energy_bound` walks **every** integer candidate
-  `μ` from `rows_lo` (defined under Proof size below) up to the smaller of
-  `ub(M)` and the end of the last task window, and returns the largest
-  refuted. Each candidate sums every counted task's window energy, `O(n)`.
-  So one initialiser call is `O(n · W)` for those `W` candidates, with proofs
-  on or off. With a loose `ub(M)` that is the horizon, even when the bound
-  and its certificate window are small (#1267). On #1267's helper-level
+- **Algorithm** — `makespan_energy_bound` returns the largest refuted `μ` from
+  `rows_lo` (defined under Proof size below) up to the smaller of
+  `ub(M)` and the end of the last task window. A refuted `μ` supplies less than
+  the counted tasks' whole energy, and supply never falls as `μ` grows, so a
+  binary search over `time_slot_prefix` drops every candidate past that point,
+  and the rest are tried from the largest down until one is refuted. Each
+  sums every counted task's window energy, `O(n)`. So one initialiser call is
+  `O(n · W + log H)`, with proofs on or off, where `W` is how far the bound is
+  below the last candidate that supplies less than the whole energy: at most
+  about that energy over the capacity, plus any stretches of time in which no
+  task can run, which supply nothing. Until #1267 it tried
+  every candidate, so a loose `ub(M)` cost the horizon even when the bound
+  and its certificate window were small. On #1267's helper-level
   probe (three length-2 tasks, bound 6 throughout) one call took 0.032,
   0.30, 3.03 and 30.3 ms at horizons of 10³, 10⁴, 10⁵ and 10⁶: linear in
   the unused horizon (`tmp/fd-codex-1005/sched/probes/hz1267.cc`,
   `7e1c4178`, fataepyc-10, 2026-10-05, serial, pinned to one core, malloc
   thresholds fixed; three runs agree within 1% from 10⁴ up and within a few
-  per cent at 10³). This scan is separate
+  per cent at 10³); it now takes about 0.2 µs from 10⁴ up (fataepyc-05, 2026-12-30, 20 calls each). This scan is separate
   from `time_slot_prefix`'s `O(n + H)` storage and from the certificate,
   whose window ends at `μ`.
 - **Why it is true** — suppose `M ≤ μ`. Each counted task then has a start
@@ -1904,7 +1909,7 @@ the part a reader of the presolver documents needs.
     `C_{t−1}` out of the no-start case; guard each case on "started by `t`"
     rather than "starts at `t`"). Those two run only on the shipped encoding,
     since under `both-recovering` the second verifies against the very rows
-    being recovered (`gcs/CMakeLists.txt:630-641`);
+    being recovered (`gcs/CMakeLists.txt:631-642`);
   - **8 `cumulative_checkpoint_recovery_*` leak checks**, four `.scp` cases in
     two modes. `whole` rechecks a `BothRecovering` proof against an OPB with
     every per-time row stripped, so the recovery cannot be closing against the
@@ -2340,9 +2345,6 @@ family's headline cost.
   such as a Slurm allocation, any span past the limit; without one, arrays
   that fit singly but not together. Short tasks pushed far
   produce enormous certificates.
-- **A derived constraint's makespan initialiser scans the candidate
-  horizon** once at the root, proofs on or off: `O(n)` per time point up to
-  `min(ub(M), last window end)`, however small the bound it finds (#1267).
 - **Large heights, capacities and windows throw `IntegerOverflow`** at four
   sites, within the integer range policy, and at a fifth when the published
   detection runs (`not_first_not_last` and `not_first_not_last_published`
@@ -2429,12 +2431,9 @@ Ranked by what they buy against what they cost.
    rule and the time point would turn most `search` verdicts into `hinted`.
    Per the standing rule, that is for the justifier to show is needed, not for
    an issue now.
-10. **Stop the makespan scan walking the unused horizon** (#1267). Event-based
-    candidates, or a stopping bound past which no candidate can be refuted,
-    preserving the bound found. Not "stop at the first candidate that fails":
-    supply and energy both move with `μ`. A root-only cost, but it is paid
-    with proofs off by every derived constraint that names a makespan. The
-    regression should vary the unused horizon at a fixed bound.
+10. *Done* (#1267). **Stop the makespan scan walking the unused horizon**, by a
+    stopping bound past which no candidate can be refuted, preserving the bound
+    found. `makespan_energy_test` checks it against trying every candidate.
 11. **Tidy stale comments.** The `CumulativeRules` "All three are on"
     comment (`cumulative.hh:24`); `define_proof_model`'s "emitted alongside
     the time-indexed block" and "Nothing cites these yet"

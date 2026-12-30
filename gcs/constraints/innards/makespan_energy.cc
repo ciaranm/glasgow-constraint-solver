@@ -68,24 +68,52 @@ auto gcs::innards::makespan_energy::makespan_energy_bound(const vector<EnergyTas
     auto lo = time_slot_lo;
     auto last = lo + Integer(static_cast<long long>(time_slot_prefix.size()) - 1);
 
-    optional<MakespanBound> best;
-    for (Integer mu = lo; mu <= min(search_up_to, last); ++mu) {
-        if (mu + 1_i <= known_bound)
-            continue;
+    // Every candidate worth looking at: one below first says nothing new.
+    auto first = max(lo, known_bound);
+    auto top = min(search_up_to, last);
+    if (first > top)
+        return nullopt;
 
+    // The most the tasks can ever need, over any window considered. A candidate
+    // is refuted only when its supply is less than this, and supply never falls
+    // as mu grows, so the first candidate that supplies this much, and everything
+    // after it, can be left out: that is the unused end of a loose horizon
+    // (#1267). There is nothing to leave out if even the last supplies less.
+    auto supply_at = [&](Integer mu) { return capacity * slots_within(time_slot_prefix, lo, lo, mu); };
+    auto most_supply = supply_at(top);
+    Integer most_energy = 0_i;
+    for (const auto & task : tasks) {
+        most_energy += task.height * min(task.length, top - lo);
+        if (most_energy > most_supply)
+            break;
+    }
+
+    if (most_energy <= most_supply) {
+        // Invariant: enough is supplied at top + 1.
+        --top;
+        for (auto below = first - 1_i; below < top;) {
+            auto mid = below + Integer{((top - below).raw_value + 1) / 2};
+            if (supply_at(mid) >= most_energy)
+                top = mid - 1_i;
+            else
+                below = mid;
+        }
+    }
+
+    // It is the largest refuted candidate that is wanted, so look from the top.
+    for (Integer mu = top; mu >= first; --mu) {
         Integer energy = 0_i;
         for (const auto & task : tasks)
             energy += task.height * energy_within(task, lo, mu);
 
-        auto supply = capacity * slots_within(time_slot_prefix, lo, lo, mu);
-        if (energy > supply)
-            best = MakespanBound{.bound = mu + 1_i,
+        if (energy > supply_at(mu))
+            return MakespanBound{.bound = mu + 1_i,
                 .lo = lo,
                 .hi = mu,
                 .wider_supplies_more = slots_within(time_slot_prefix, lo, lo, mu + 1_i) > slots_within(time_slot_prefix, lo, lo, mu)};
     }
 
-    return best;
+    return nullopt;
 }
 
 auto gcs::innards::makespan_energy::derive_makespan_bound(ProofLogger & logger, const ReasonLiterals & reason, IntegerVariableID makespan,
