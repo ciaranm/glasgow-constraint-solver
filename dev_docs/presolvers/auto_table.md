@@ -99,7 +99,7 @@ clone's `run` once. A caller that passes no stats block still gets one.
 
 **When it runs.** As every presolver does: after `create_propagators`, after
 the proof model is finalised, and after the posted constraints' initialisers
-(`solve.cc:391`). Nothing has propagated yet. If an initialiser refuted the
+(`solve.cc:398`). Nothing has propagated yet. If an initialiser refuted the
 model, no presolver runs. After `run` returns, `solve_with` initialises
 whatever it installed before the next presolver runs (`:394-414`). This one
 installs no initialiser. `choose_optional_interior_pruning()` runs after the
@@ -812,7 +812,7 @@ selector introduced, a cover derived, a propagator installed, and a refutation.
   - **The subproblem's own `a` lines carry that search's results.** At
     `Definitions`, `Links` and `Inferences` its propagation stays in the
     proof as assertions, and is never deleted: presolvers run at the
-    logger's initial proof level 0 (`solve.cc:395-396`,
+    logger's initial proof level 0 (`solve.cc:402-403`,
     `proof_logger.cc:186`), above `Off` the subproblem enters no level
     (`auto_table.cc:46`, `:99`), and the main search forgets only deeper
     ones. At `Backtracking` no inference is written. Once those lines are
@@ -899,7 +899,7 @@ selector introduced, a cover derived, a propagator installed, and a refutation.
   scope that propagation leaves standing.
 - **Posts.** Nothing. `run` returns `false`, `solve_with` skips the search
   and `choose_optional_interior_pruning()`, and concludes unsatisfiable
-  (`solve.cc:396-399`, and the `else` branch after the search).
+  (`solve.cc:403-406`, and the `else` branch after the search).
 - **Derived mode.** n/a.
 - **Why it is true.** The cover with no disjuncts is the empty clause: every
   assignment of the scope was refuted by propagation somewhere in the

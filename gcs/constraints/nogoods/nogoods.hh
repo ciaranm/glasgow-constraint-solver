@@ -26,8 +26,8 @@ namespace gcs
          * restart loop). Held by shared_ptr so a nogood can be added mid-search
          * while the propagator reads the same store. The scan path initialises a
          * newly added nogood's watches lazily on its next wake; the refined path
-         * does so only at its next root re-propagation (normally the next
-         * restart; see issue #1390).
+         * does so only at its next root re-propagation, which is the next
+         * restart.
          *
          * Internal, and deliberately so (#1393). A nogood added here is
          * enforced only if it is added at a point where the proof already has

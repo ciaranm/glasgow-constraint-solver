@@ -214,12 +214,12 @@ This has been fixed by the **refined per-literal trigger** redesign, which is it
 own subsystem — see [Refined triggers](refined-triggers.md). The learned-nogood
 store now defaults to a **two-watched-literal** scheme over refined watches: the
 propagator wakes only when a clause loses a non-entailed literal and visits only
-the clauses that fired. For satisfaction and enumeration it explores the same
+the clauses that fired. It explores the same
 tree and learns the same nogoods as the scan path under every brancher tested
 so far but dom/wdeg (#1392), though its proof's inference lines can differ with
-the propagation order; under optimisation the tree can differ too (#1390). Two
-scan-vs-refined differentials in `gcs/solve_test.cc`, both on unsatisfiable
-models, check the search counts. On the worst case
+the propagation order. Three
+scan-vs-refined differentials in `gcs/solve_test.cc`, two on unsatisfiable
+models and one optimising, check the search counts. On the worst case
 measured it takes the learned-nogood overhead from a 3.4× tax down to ~free
 (`tsp --restarts=10000`: 190.6s → 58.4s against a 55.6s no-nogoods floor). The
 original scan path is kept as the differential oracle, reachable via

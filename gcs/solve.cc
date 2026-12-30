@@ -103,9 +103,16 @@ namespace
             // The branch-and-bound bound tightened the objective variable, so seed the queue with
             // its propagators too. Without this only this_branch_guess seeds the queue, and a
             // propagator that would react to the new objective bound is not re-run here (issue #418).
+            //
+            // Not at the root of a pass, where there is no guess: leaving guesses empty there runs
+            // every propagator, which covers the objective's, and which the learned-nogood store
+            // needs, because it arms the nogoods of earlier passes only then (issue #1390).
             case Inference::BoundsChanged:
             case Inference::InteriorValuesChanged:
-            case Inference::Instantiated: guesses.push_back(objective_bound); break;
+            case Inference::Instantiated:
+                if (this_branch_guess)
+                    guesses.push_back(objective_bound);
+                break;
             }
         }
 

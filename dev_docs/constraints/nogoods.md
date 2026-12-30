@@ -3,12 +3,12 @@
 > **Maturity** production as restart machinery; not a supported user
 > constraint (see [What this is, and what it is not](#what-this-is-and-what-it-is-not)) ·
 > **Audited** 2026-10-22 at `86caad24` ·
-> **Open issues** filed by this audit: #1390 (under optimisation with
-> restarts, the refined store arms the nogoods learned in a pass that improved
-> the incumbent only at a later root that leaves the objective bound
-> unchanged), #1392 (the refined propagator declares no
+> **Open issues** filed by this audit: #1392 (the refined propagator declares no
 > scope: it never adopted #506's `scope_only`, so under dom/wdeg with restarts
-> the store's conflicts weight no variable). Fixed since: #1393 (a `NogoodStore`
+> the store's conflicts weight no variable). Fixed since: #1390 (under
+> optimisation with restarts, the refined store armed the nogoods learned in a
+> pass that improved the incumbent only at a later root that left the objective
+> bound unchanged), by running every propagator at the root of each pass; #1393 (a `NogoodStore`
 > grown by user code mid-search: the two paths disagreed, and the scan path's
 > proof was rejected), by moving the store into `innards`; #1391 (a Luby
 > scale of 0 never terminated), by #1474, which refuses it; #1394 (the engine's refined-watch undo, 59% of the
@@ -30,7 +30,7 @@ records, and propagating them in later passes.** When a
 `SolveCallbacks::restarts` schedule is set, `solve_with` builds a
 `NogoodStore`, installs one `Nogoods` over it with every problem variable as
 its trigger set, and grows the store at each restart unwind
-(`solve.cc:363-376`, `:139-164`). That is the only use in the tree, and the
+(`solve.cc:370-383`, `:146-171`). That is the only use in the tree, and the
 only one this audit treats as supported. **It is not meant to be a
 user-facing constraint**, and it would probably need work before anything other
 than restarts relied on it: see [Known limitations](#known-limitations) and
@@ -74,7 +74,7 @@ Five things to know before touching it.
   any trigger variable and visits every clause; the *refined* path is two
   watched literals over the engine's refined per-literal watches
   ([`refined-triggers.md`](../refined-triggers.md)). The learned store uses
-  refined unless `GCS_LEARNED_NOGOODS_SCAN` is set (`solve.cc:372`); the fixed
+  refined unless `GCS_LEARNED_NOGOODS_SCAN` is set (`solve.cc:379`); the fixed
   constructor defaults to refined; the learned store's mode is chosen by
   `solve_with`, through `innards::nogoods_over_learned_store`. The header's and
   the source's comments that the learned store "stays coarse until ... stage
@@ -87,9 +87,9 @@ Five things to know before touching it.
   both paths, with views, constants, holes, empty and one-literal nogoods.
 - **The scan and refined paths are not the same search, despite both design
   notes saying so.** For the learned store they agree in satisfaction and
-  enumeration under every brancher tried except dom/wdeg. Under optimisation
-  with restarts the refined store delays its catch-up whenever the root is
-  seeded by an improved objective bound (#1390), and its empty
+  enumeration under every brancher tried except dom/wdeg, and under optimisation
+  too since #1390 was fixed (before that, the refined store delayed its catch-up
+  whenever the root was seeded by an improved objective bound). Its empty
   scope means its conflicts weight no variable under dom/wdeg (#1392). With both
   fixed in a scratch build the two still differ under dom/wdeg, on
   `langford --branch dom-wdeg --restarts=1` and on some random optimisation
@@ -137,10 +137,10 @@ and propagate correctly (below). In a posted nogood they throw with proofs on
 The learned store's nogoods are **reduced nld-nogoods** (Lecoutre et al., see
 [Prior art](#prior-art)): at a restart cutoff, for each frame on the abandoned
 path and each sibling `s` that frame had fully refuted, the nogood is the
-frame's positive decisions plus `s` (`solve.cc:131-164`). A second sibling that
+frame's positive decisions plus `s` (`solve.cc:138-171`). A second sibling that
 is the negation of the first (for instance `x = v` then `x ≠ v`, `x ≠ v` then
 `x = v`, `x < v` then `x ≥ v`, `x ∉ I` then `x ∈ I`) is a negative decision and
-is left out of the prefix passed down (`solve.cc:270-277`); every other
+is left out of the prefix passed down (`solve.cc:277-284`); every other
 descended sibling is kept, including a first sibling `x ≠ v` or `x ∉ I`.
 
 ### Concrete constraints and frontend coverage
@@ -168,7 +168,7 @@ descended sibling is kept, including a first sibling `x ≠ v` or `x ∉ I`.
 | Route | Flag | Notes |
 |---|---|---|
 | C++ | `SolveCallbacks::restarts = RestartSchedule::luby(scale)` | `luby(0)` throws `InvalidProblemDefinitionException`; it used to never terminate (#1391) |
-| `fzn-glasgow` | `--restarts=N` | `N = 0` means off (`fzn_glasgow.cc:1438-1442`), as the help text (`:371-374`) and the `.msc` flag text (`minizinc/glasgow.msc.in:10`) say; both used to say "find-one / optimisation only" too, though enumeration with restarts is supported (`solve.cc:255-257`), until #1396 |
+| `fzn-glasgow` | `--restarts=N` | `N = 0` means off (`fzn_glasgow.cc:1438-1442`), as the help text (`:371-374`) and the `.msc` flag text (`minizinc/glasgow.msc.in:10`) say; both used to say "find-one / optimisation only" too, though enumeration with restarts is supported (`solve.cc:262-264`), until #1396 |
 | `xcsp_glasgow_constraint_solver` | `--restarts[=N]` | bare means 100; prints `d RESTARTS` and `d LEARNED NOGOODS`; `N = 0` used to hang through its own `--timeout` and SIGTERM (#1391), then aborted with `luby()`'s exception, and is now refused as a usage error before the instance is read (#1482) |
 | examples | `--restarts` on `langford`, `colour`, `ortho_latin`; MiniCP `tsp`, `qap`, `magic_series`, `magic_square`, `n_queens` | `N = 0` means off, as in `fzn-glasgow`; each used to pass it straight to `luby()` and hang (#1391) |
 | `gcspy`, `glasgow_scp_solver` | none | |
@@ -197,7 +197,7 @@ force instead.
   and `solve_with` passes `true`. (Before #1393 the store-sharing constructor
   was public and defaulted to `false`.)
 - **`GCS_LEARNED_NOGOODS_SCAN`**, an environment variable read once per solve
-  by `solve_with` (`solve.cc:372`): if set, even to the empty string, the
+  by `solve_with` (`solve.cc:379`): if set, even to the empty string, the
   learned store uses the scan path. It exists as the differential oracle.
 
 Neither changes the OPB model, which is the same rows either way; they choose
@@ -238,7 +238,7 @@ nogood would be one more literal in the clause.
   grows the store and derives every learned clause in the proof
   (`ProofLogger::emit_learned_nogood`, `proof_logger.cc:495-509`), and
   `Stats::learned_nogoods` is the store's size at the end of the solve
-  (`solve.cc:529-530`).
+  (`solve.cc:536-537`).
 
 ## The proof model
 
@@ -340,7 +340,7 @@ that "a nogood holds the negation of each decision on a path, so any brancher
 that can decide `x != v` --- `smallest_in`'s right branch does --- can put
 `x == v` in a nogood". A nogood holds the kept decisions themselves, not their
 negations, and `smallest_in`'s right branch `x ≠ v` is exactly the negative
-decision that is dropped (`solve.cc:274-276`). All corrected by #1396.
+decision that is dropped (`solve.cc:281-283`). All corrected by #1396.
 
 **Scope.** The refined propagator declares none: no coarse trigger, no
 `Triggers::refined` and no `scope_only` (`nogoods.cc:375`).
@@ -426,8 +426,8 @@ propagator returns `Enable` on every call.
   restored with the watches (`:249-254`). Catch-up runs only when the propagator
   is called with no fired payloads, which happens only at a root propagation
   that runs every propagator (`:268-308`): once for the fixed form, and once per
-  restart pass for the learned store, except when that pass's root is seeded by
-  an improved objective bound instead (#1390). On a fire it visits only the
+  restart pass for the learned store (until #1390 was fixed, not when that
+  pass's root was seeded by an improved objective bound). On a fire it visits only the
   clauses whose watches fired, deduplicated by a sort (`:310-316`).
 
 What is recomputed that could be kept: `find_unbroken` searches each clause
@@ -633,7 +633,7 @@ Facts that hold for rules 1 and 2:
   abandoned at a restart cutoff, its kept positive decisions `P`, and a sibling
   decision `s` it had fully refuted. The same nogood goes into the store.
 - **Fires when** — the restart unwind, at every frame with a refuted sibling,
-  deepest first (`solve.cc:139-164`); never on a normal backtrack.
+  deepest first (`solve.cc:146-171`); never on a normal backtrack.
 - **Strength** — n/a: a derived clause, not a propagation.
 - **Algorithm** — one line per refuted sibling: `O(|P| + 1)` literals each. The
   number per restart is bounded by the abandoned path's total sibling count.
@@ -660,7 +660,7 @@ Facts that hold for rules 1 and 2:
   procedure**; the thesis's backtracking justifications (§3.3.2) are the
   unreduced, non-restart case. Preconditions: emitted before this frame's
   `forget_proof_level`, and the root's level 1 kept across restarts
-  (`solve.cc:168-177`), without which later passes' backtracks are not RUP.
+  (`solve.cc:175-184`), without which later passes' backtracks are not RUP.
   Always `rup`, even at `Inferences` and `Backtracking`, where the backtrack
   clauses it uses are themselves asserted.
 - **Reason** — none; the clause is the conclusion.
@@ -741,9 +741,10 @@ run directly from scratch directories.
 
 **What the tests do not cover**, and what this audit ran instead:
 
-- **The scan-versus-refined differential under optimisation, under dom/wdeg,
-  or under a degree-reading brancher on a posted store.** Both diverge (#1390
-  and #1392).
+- **The scan-versus-refined differential under dom/wdeg, or under a
+  degree-reading brancher on a posted store.** They diverge (#1392). Under
+  optimisation it is now covered, by a differential in `solve_test.cc` that came
+  with the fix of #1390.
 - **Holey initial domains, views and constants in the fixed form.** The
   strength sweep above covers them.
 - **The proof at any assertion level but `Off`**, and with value-list
@@ -810,8 +811,7 @@ is no cake chain to run.
 - **For CPU:** `tsp --restarts=N`, with a node limit so the work is fixed
   (`tmp/fd-nogoods/nogoods/cpu/tspn.cc`, a copy of `minicp_benchmarks/tsp`
   that stops after `GCS_PROBE_NODE_LIMIT` trace calls). It is optimisation, so
-  the refined and scan trees differ (#1390); compare paths on the
-  `src-rootfix` build, where they do not.
+  the refined and scan trees differ on builds before the fix of #1390.
 - **For proof verification:** `qap --restarts=1 8` (26 s at `Off`) and
   `langford --restarts=1 8` (6 s). `langford --restarts=10 11` writes 733 MB and
   takes 27 minutes to check.
@@ -920,10 +920,6 @@ is logged.
 
 Restart use:
 
-- **Optimisation with restarts propagates learned nogoods late** on the
-  refined path, which is the learned store's default: those learned in a pass
-  that improved the incumbent stay unarmed until a later root that leaves the
-  objective bound unchanged (#1390). The answers are right.
 - **A restart scale of 0 is refused** by `luby()`, which throws; the
   examples, the MiniCP benchmarks and `fzn-glasgow` treat `--restarts=0` as
   off, and the XCSP3 solver refuses it as a usage error. It used to hang through
@@ -966,13 +962,12 @@ Anything else, which would need work first:
 
 ### Next steps
 
-1. **Fix the optimisation catch-up** (#1390). Small: at depth 0, do
-   not push the objective bound onto `guesses`, so the root runs every
-   propagator, the objective's included; that is a superset of what #418 wakes,
-   and #418 predates the restart loop, so it restores the root behaviour #418
-   changed by accident. Tested in a scratch build only by counts: refined then
-   equals scan on every `qap` size tried and every non-dom/wdeg pair of the
-   random differential. Needs the suite and a timing check.
+1. **Done** (#1390): at depth 0 the objective bound is no longer pushed onto
+   `guesses`, so the root of every pass runs every propagator, the objective's
+   included. That is a superset of what #418 wakes, and #418 predates the
+   restart loop, so it restores the root behaviour #418 changed by accident.
+   Refined then equals scan on every `qap` size tried and every non-dom/wdeg
+   pair of the random differential.
 2. **Done** (#1391): `luby(0)` throws, the examples and benchmarks treat 0
    as off, and the restart driver loop reads the abort flag between passes.
    The XCSP3 front end could also treat 0 as off, or catch the exception.
@@ -1028,7 +1023,7 @@ Anything else, which would need work first:
 
    Under optimisation and in a decision run no learned line is moved to core,
    and under optimisation the objective bound is imposed at every node
-   (`solve.cc:97-110`): forgetting every nogood, with a `del` of each line,
+   (`solve.cc:97-117`): forgetting every nogood, with a `del` of each line,
    gave the right optimum or verdict in all 3,441 and 212 restarting runs, and
    every proof verifies at `Off`.
 
@@ -1119,7 +1114,7 @@ Anything else, which would need work first:
 - **What the refined path chose, against these.** One propagator for the whole
   store, every restart's nogoods in it, and the restart unwind records every
   refuted sibling on the abandoned path, with no depth limit
-  (`solve.cc:139-164`); each clause is watched on two literals of its own (one
+  (`solve.cc:146-171`); each clause is watched on two literals of its own (one
   once it is unit at first sight), not structured on the path; literals `=`,
   `≠`, `≥`, `<`, `∈` and `∉` over variables, views and constants, where a
   learned `x ≠ v` or `x ∉ I` comes from a kept first sibling. Each watch is the
@@ -1211,15 +1206,16 @@ Anything else, which would need work first:
   that constructor defaults to scan (`nogoods.hh:103`), and it is `solve_with`
   that picks refined. `:245-247`: catch-up at "`propagate(nullopt)`, depth 0,
   which the restart loop re-enters once per pass"; under optimisation the root
-  is seeded by the objective bound instead (#1390). All corrected by #1396.
+  was seeded by the objective bound instead, until #1390 was fixed. All
+  corrected by #1396.
 - `restarts-nogoods-weighting.md` and `refined-triggers.md`: "semantics-preserving
   (identical tree, nogoods and proof)". For the learned store, satisfaction and
   enumeration give the same tree and the same learned nogoods on both paths under
   every brancher tried except dom/wdeg, but not the same proof: on
   `langford --restarts=1 --prove 7` both paths take 527 recursions and learn the
   same 109 nogoods, and the proofs are 26,705 and 26,661 lines, the inference
-  lines differing with the propagation order. Optimisation differs in the tree
-  too (#1390 and #1392). Both notes' wording is corrected by #1396.
+  lines differing with the propagation order. Optimisation differed in the tree
+  too (#1390, since fixed, and #1392). Both notes' wording is corrected by #1396.
   The `tsp --restarts=10000`
   table in `refined-triggers.md` is from 2026-07 and was not re-measured as
   such; the figures under [CPU performance](#cpu-performance) are a different
