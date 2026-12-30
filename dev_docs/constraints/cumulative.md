@@ -994,7 +994,7 @@ Facts true of every rule:
   listed under `overload`. **Seven lanes were deleted at the encoding flip**
   (2026-09-12), because under the shipped encoding the corrupted step is no
   longer load-bearing: unit propagation over the checkpoint rows supplies what
-  the step did (`gcs/CMakeLists.txt:718-734`). The certificates still emit
+  the step did (`gcs/CMakeLists.txt:717-733`). The certificates still emit
   those steps.
 
 ### Rule: time-table-overflow
@@ -1909,7 +1909,7 @@ the part a reader of the presolver documents needs.
     `C_{t−1}` out of the no-start case; guard each case on "started by `t`"
     rather than "starts at `t`"). Those two run only on the shipped encoding,
     since under `both-recovering` the second verifies against the very rows
-    being recovered (`gcs/CMakeLists.txt:631-642`);
+    being recovered (`gcs/CMakeLists.txt:630-641`);
   - **8 `cumulative_checkpoint_recovery_*` leak checks**, four `.scp` cases in
     two modes. `whole` rechecks a `BothRecovering` proof against an OPB with
     every per-time row stripped, so the recovery cannot be closing against the

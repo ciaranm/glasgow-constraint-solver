@@ -1244,7 +1244,7 @@ basis.
 One test binary, `difference_test` (`difference_constraints_test.cc`), run as
 nine ctest lanes (`difference_constraint_{basic, cycles, views, alias,
 reified, simplify, incremental, random, random_reified}`), plus seven view-sweep
-registrations under `add_view_tests` (`gcs/CMakeLists.txt:986-992`). Elsewhere:
+registrations under `add_view_tests` (`gcs/CMakeLists.txt:985-991`). Elsewhere:
 `scp_reader_test` (two cases: enumeration, and write→read→write with
 `=` and `≥` conditions), `integer_ranges_test` (a weight out of range is
 refused), `solve_test` (`x − x ≤ −1` reports its message), the large-domain
@@ -1782,7 +1782,7 @@ first:
   `difference-logic.md`, "Defects in the paper's pseudocode" and "Arc
   activation"); it is in §4.2, and §4.4 is "Possible Variations and
   Optimizations". All corrected by #1396.
-- "Ten of the nineteen wraps negate" (`gcs/CMakeLists.txt:986`,
+- "Ten of the nineteen wraps negate" (`gcs/CMakeLists.txt:985`,
   `difference_constraints_test.cc:206`, and `difference-logic.md`, "The
   view-wrap sweep"): nine do. All corrected by #1396.
 - The comment that an aliased edge "render[s] as a row whose left hand side is
