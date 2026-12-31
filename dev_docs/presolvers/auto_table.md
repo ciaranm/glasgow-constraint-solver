@@ -280,7 +280,7 @@ consequence of the model, so it holds unconditionally.
     open PR #1376: "cannot happen because root propagation runs before any
     guess"), which now records the exception. With an `AutoTable` it can.
   - **(b) `propagate_extensional`'s root trim is lost.** It runs once, behind
-    `residues.initialised` (`extensional_utils.cc:771-852`), and its
+    `bitmaps.initialised` (`extensional_utils.cc:680-711`), and its
     removals are undone by the backtrack. The real root never re-trims, so
     the support scan walks the domain. That reaches every caller: a posted
     `Table`, every tabulated constraint (`install_tabulation`), and an

@@ -604,6 +604,64 @@ namespace
         trail_mark = ct.trail.size();
         return PropagatorState::EnableButIdempotent;
     }
+
+    /**
+     * Take each variable's domain down to the values the table can supply at its
+     * position. Done exactly once, on the first call, which is at the root:
+     * domains only ever shrink, so a domain that is inside the table's reach
+     * stays inside it. Doing it per call instead cost 7% on Dubois, whose
+     * two-value domains make every one of these checks a no-op across a million
+     * and a half nodes.
+     *
+     * This has to come before anything that walks a domain, whichever algorithm
+     * is about to run: the rasteriser, the support scan and the compact table's
+     * filter all visit a domain's values one at a time, and the last two remove
+     * the ones no tuple has one at a time as well. Afterwards they are bounded by
+     * the table's own size rather than by the width of the domain. Without it a
+     * column holding only 1 and 1000000 made the scan walk a million values; with
+     * proofs that was 3.6 GB and still growing.
+     *
+     * Needs the bitmap positions to have been laid out.
+     */
+    template <typename Hint_>
+    auto trim_to_table(const ExtensionalData & table, const State & state, auto & inference, ProofLogger * const logger, const Hint_ & hint) -> void
+    {
+        visit(
+            [&](const auto & tuples) {
+                const auto n_tuples = table.live->dense.size();
+                for (unsigned idx = 0; idx < table.vars.size(); ++idx) {
+                    const auto & pos = table.bitmaps->positions[idx];
+                    if (pos.usable) {
+                        // A position the bitmaps accepted spans at most a few
+                        // thousand values, so the ends are all there is to take
+                        // off, and they are bound tightenings: a bound moves one
+                        // order atom, where a range literal is a conjunction of
+                        // two and materialises the variable's interval partition.
+                        auto [var_lo, var_hi] = state.bounds(table.vars[idx]);
+                        auto table_lo = Integer{pos.base};
+                        auto table_hi = Integer{pos.base + static_cast<long long>(pos.n_values) - 1};
+                        if (var_lo < table_lo)
+                            inference.infer_greater_than_or_equal(logger, table.vars[idx], table_lo, JustifyUsingRUP{hint}, table.reason);
+                        if (var_hi > table_hi)
+                            inference.infer_less_than(logger, table.vars[idx], table_hi + 1_i, JustifyUsingRUP{hint}, table.reason);
+                        continue;
+                    }
+
+                    // The table's range is too wide to rasterise, so take the
+                    // domain down to the values the table actually holds here.
+                    // The number of removals is bounded by the number of distinct
+                    // values in the column.
+                    auto present = tuple_value_set(*tuples, n_tuples, idx);
+                    if (! present)
+                        continue;
+
+                    auto domain = state.copy_of_values(table.vars[idx]);
+                    for (auto [lo, hi] : domain.each_interval_minus(*present))
+                        inference.infer_not_in_range(logger, table.vars[idx], lo, hi, JustifyUsingRUP{hint}, table.reason);
+                }
+            },
+            table.tuples);
+    }
 }
 
 template <typename Hint_>
@@ -648,6 +706,7 @@ auto gcs::innards::propagate_extensional(
             },
             table.tuples);
         bitmaps.words.resize(next_offset);
+        trim_to_table(table, state, inference, logger, hint);
         bitmaps.initialised = true;
     }
 
@@ -769,64 +828,6 @@ auto gcs::innards::propagate_extensional(
     // the same as a full scan; only the search for a witness is incremental.
     auto & residues = *table.residues;
     if (! residues.initialised) {
-        // Before anything is laid out, and exactly once: take each variable's
-        // domain down to the values the table can actually supply at its
-        // position. Once, because domains only ever shrink -- a domain that is
-        // inside the table's reach stays inside it -- so nothing here can fire
-        // after the first call, which is at the root. Doing it per call instead
-        // cost 7% on Dubois, whose two-value domains make every one of these
-        // checks a no-op across a million and a half nodes.
-        //
-        // On a position whose table range was too wide to rasterise, this takes
-        // the domain down to the values the table actually holds there. Those gaps are static -- they are a fact
-        // about the tuples, not about the search -- so this happens once, at the
-        // root, and the number of removals is bounded by the number of distinct
-        // values in the column rather than by the width of the domain.
-        //
-        // This is what stops the support scan below being O(domain). Without it
-        // a column holding only 1 and 1000000 makes the scan walk a million
-        // values, removing all but two of them one at a time; with proofs that
-        // was 3.6 GB and still growing. Afterwards the domain holds at most as
-        // many values as the column has distinct entries, so the scan is bounded
-        // by the table's own size, which is the cost the table was always going
-        // to be.
-        //
-        // A position the bitmaps accepted is skipped: its range is already at
-        // most a few thousand values, so there is nothing here to win and the
-        // compact case pays nothing at all -- not even the pass over the tuples,
-        // which only happens for a position already known to be wide.
-        visit(
-            [&](const auto & tuples) {
-                const auto n_tuples = live.dense.size();
-                for (unsigned idx = 0; idx < table.vars.size(); ++idx) {
-                    const auto & pos = bitmaps.positions[idx];
-                    if (pos.usable) {
-                        // A position the bitmaps accepted spans at most a few
-                        // thousand values, so the ends are all there is to take
-                        // off, and they are bound tightenings: a bound moves one
-                        // order atom, where a range literal is a conjunction of
-                        // two and materialises the variable's interval partition.
-                        auto [var_lo, var_hi] = state.bounds(table.vars[idx]);
-                        auto table_lo = Integer{pos.base};
-                        auto table_hi = Integer{pos.base + static_cast<long long>(pos.n_values) - 1};
-                        if (var_lo < table_lo)
-                            inference.infer_greater_than_or_equal(logger, table.vars[idx], table_lo, JustifyUsingRUP{hint}, table.reason);
-                        if (var_hi > table_hi)
-                            inference.infer_less_than(logger, table.vars[idx], table_hi + 1_i, JustifyUsingRUP{hint}, table.reason);
-                        continue;
-                    }
-
-                    auto present = tuple_value_set(*tuples, n_tuples, idx);
-                    if (! present)
-                        continue;
-
-                    auto domain = state.copy_of_values(table.vars[idx]);
-                    for (auto [lo, hi] : domain.each_interval_minus(*present))
-                        inference.infer_not_in_range(logger, table.vars[idx], lo, hi, JustifyUsingRUP{hint}, table.reason);
-                }
-            },
-            table.tuples);
-
         residues.support.resize(table.vars.size());
         residues.base.resize(table.vars.size());
         for (unsigned idx = 0; idx < table.vars.size(); ++idx) {
