@@ -171,6 +171,35 @@ auto run_regular_regex_test(bool proofs, const string & label, const string & re
     check_results(proof_name, expected, actual);
 }
 
+// run_regular_nfa_test's proofs at the assertion levels, where a strategy's
+// scaffolding is mostly not written, but the solution lines still need what is
+// left to fix every state flag (issue #1332).
+auto run_regular_nfa_assertion_levels_test(const string & label, const vector<pair<int, int>> & var_ranges,
+    const vector<unordered_map<Integer, set<long>>> & transitions, const vector<long> & final_states) -> void
+{
+    for (const auto & [strategy_name, strategy] :
+        vector<pair<string, RegularProofStrategy>>{{"upfront", proof_strategy::Upfront{}}, {"percall", proof_strategy::PerCall{}}})
+        for (const auto & [level_name, level] : vector<pair<string, AssertionLevel>>{
+                 {"definitions", AssertionLevel::Definitions}, {"links", AssertionLevel::Links}, {"inferences", AssertionLevel::Inferences}}) {
+            println(cerr, "regular nfa {} {} at assertion level {}", label, strategy_name, level_name);
+
+            Problem p;
+            vector<IntegerVariableID> vars;
+            for (const auto & [a, b] : var_ranges)
+                vars.push_back(p.create_integer_variable(Integer(a), Integer(b)));
+            p.post(Regular{vars, static_cast<long>(transitions.size()), transitions, final_states}.with_proof_strategy(strategy));
+
+            auto proof_name = "regular_nfa_levels_test_" + label + "_" + strategy_name + "_" + level_name;
+            auto options = ProofOptions{ProofFileNames{proof_name}};
+            options.set_assertion_level(level);
+            solve_with(p, SolveCallbacks{.solution = [](const CurrentState &) -> bool { return true; }, .stats_report = silent_stats_report()},
+                make_optional(options));
+            if (! run_veripb(veripb_checked_deletion_flag, proof_name + ".opb", proof_name + ".pbp"))
+                throw UnexpectedException{"veripb verification failed"};
+            dispose_of_proof_files(proof_name);
+        }
+}
+
 // A non-deterministic automaton through the public constructor that takes
 // one, under the strategies that accept one. The oracle simulates the
 // automaton directly.
@@ -209,6 +238,9 @@ auto run_regular_nfa_test(bool proofs, const string & label, const vector<pair<i
         solve_for_tests_checking_gac(p, proof_name, expected, actual, tuple{vars});
         check_results(proof_name, expected, actual);
     }
+
+    if (proofs)
+        run_regular_nfa_assertion_levels_test(label, var_ranges, transitions, final_states);
 }
 
 auto run_all_nfa_tests(bool proofs) -> void

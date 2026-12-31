@@ -268,8 +268,8 @@ along transitions labelled by the variable's value; nothing else. The flags
 are determined by unit propagation on a solution, which `solx` relies on: the
 root row sets `state[0][0]`, each forward chain with its variable's value sets
 the next layer's node, and the at-most-one half of the exactly-one clears the
-rest. That is why `Regular`'s non-deterministic failure above `Off` (#1332) cannot
-happen here: a deterministic diagram leaves no flag
+rest. That is why `Regular`'s non-deterministic failure above `Off` (#1332, since fixed) could
+not happen here: a deterministic diagram leaves no flag
 unassigned.
 
 **Size**, from the emission code (`mdd.cc:482–519`):
@@ -1011,7 +1011,7 @@ accepted at whichever of `Definitions`, `Links` and `Inferences` it was run at
 (800 runs each, above; and 6,400 each in the fact-check), and at `Backtracking`
 (800 runs, in review), where the family writes nothing and only the backtracks
 and the solution lines remain; and `Regular`'s non-deterministic failure
-(#1332) does not arise: an
+(#1332, since fixed) does not arise: an
 `MDD` is deterministic, so unit propagation assigns every flag on a solution.
 Nor does #1210 (`Links` rejects the first solution line when a variable wider
 than `{0, 1}` has undefined order atoms) reach `MDD`'s variables, by reading

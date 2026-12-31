@@ -10,8 +10,8 @@
 > #1331 (`Bacchus`'s proofs were rejected because its scaffold left out three
 > kinds of unit clause from the published encoding), both fixed by #1366 ·
 > **Open issues** filed by this audit: #1332 (above
-> `AssertionLevel::Off`, `Upfront`'s solution lines are rejected for an
-> unambiguous non-deterministic automaton), #1330 (the root scaffolding
+> `AssertionLevel::Off`, `Upfront`'s solution lines were rejected for an
+> unambiguous non-deterministic automaton; fixed since), #1330 (the root scaffolding
 > `Regular` writes at every level is rejected above `Links` for a sequence
 > variable declared as a range whose bounds unit propagation cannot recover,
 > or a view whose own range is such a range, because the tracker omits the
@@ -80,10 +80,10 @@ Four things to know before touching it.
   transition, one with no incoming transition, a non-final last-layer state):
   7 of 1,300 random proofs here and 63 of 10,000 in the fact-check's sweep
   were rejected at `Off`, some with a single final state (#1331). `Upfront`
-  omits the statically dead
-  state lines above `Off`, which an unambiguous non-deterministic automaton's
-  solution lines need, so the default strategy's proofs fail at the assertion
-  levels on 6 of 100 random NFAs (#1332). And the root scaffolding
+  omitted the statically dead state lines above `Off`, which an unambiguous
+  non-deterministic automaton's solution lines need, so the default strategy's
+  proofs failed at the assertion levels on 6 of 100 random NFAs (#1332, fixed
+  since). And the root scaffolding
   written as real steps at every level (the canonical run, `PerCall`'s static
   dead lines, `Bacchus`'s encoding) is rejected at `Inferences` and
   `Backtracking` for a sequence variable declared as a range whose bounds unit
@@ -316,10 +316,10 @@ state](#proof-time-state)). By default two view lanes run,
 per-position lanes `add_view_tests(regular_constraint regular_test 4)` defines
 exist only with `GCS_ENABLE_VIEW_WRAP_SWEEP=ON`, off by default. Either way the
 view lanes run only the deterministic data: the regex, NFA and duplicate
-shapes are skipped under a wrap (`regular_test.cc:355-359`), and every lane is
+shapes are skipped under a wrap (`regular_test.cc:387-391`), and every lane is
 at `Off`. The regex form's `s_expr()` recomputes the alphabet from
 each position's tracked bounds, views and constants included
-(`regular.cc:730-749`).
+(`regular.cc:736-755`).
 
 ### Reification
 
@@ -484,11 +484,11 @@ Then each pruning's own line. Nothing is deleted explicitly; `Current` lines
 go on backtrack, together with their cache entries, since the cache is
 backtrackable.
 
-**Above `Off`, `Upfront` writes no scaffold** unless the automaton is
-ambiguous. For a deterministic automaton that is harmless. For a
-non-deterministic but unambiguous one it is not, because its solution lines
-need the static dead lines (#1203's analysis, `canonical_run.hh`), and
-`PerCall` writes them at every level while `Upfront` does not (#1332).
+**Above `Off`, `Upfront` writes only what solution lines need:** the canonical
+run if the automaton is ambiguous, `emit_regular_static_dead_states` if it is
+non-deterministic but not ambiguous (#1203's analysis, `canonical_run.hh`), as
+`PerCall` does, and nothing for a deterministic one. The second was missing
+until #1332.
 
 **`PerCall`, at the root:** the canonical run if ambiguous, else, if the
 automaton is non-deterministic, `emit_regular_static_dead_states` (static dead
@@ -1188,8 +1188,8 @@ row and the exactly-one.
 - **Gaps** — `None` at `Off`, under every strategy since #1366 (before it,
   `Bacchus` had rejected re-derivations wherever the backtracks are real
   RUPs, up to `Links`, and at one shape a rejected scaffold RUP at every
-  level; #1331). Above `Off`, `Upfront`'s solution lines for an unambiguous NFA (#1332), and
-  above `Links` the every-level root scaffolding for a variable
+  level; #1331), and up to `Links` since #1332, which gave an unambiguous NFA's
+  solution lines under `Upfront` the static dead states. Above `Links`, the every-level root scaffolding for a variable
   whose bounds unit propagation cannot recover (#1330): the
   scaffold's gaps rather than this rule's. The propagator
   is the same with proofs on or off.
@@ -1255,13 +1255,13 @@ solves there, 40 with proofs, in 0.75 s; `regular_legacy_test` 50 (25),
 
 **What the tests do not cover.**
 
-- **Any assertion level.** Every proof in the suite is at `Off`, which is how
-  #1332 went unnoticed: `nonfinal_sibling` is in `regular_test` and passes
-  there, and fails under any non-`Off` `GCS_ASSERTION_LEVEL`. No lane sets
-  that variable, and no CI job does.
+- **Most assertion levels.** `regular_test` runs its five NFA cases at
+  `Definitions`, `Links` and `Inferences` too, under both strategies (#1332).
+  Every other proof in the suite is at `Off`: no lane sets
+  `GCS_ASSERTION_LEVEL`, and no CI job does.
 - **The every-level scaffolding above `Links`** (#1330), over a range or a
-  view whose bounds unit propagation cannot recover: no lane runs above
-  `Off`, the view lanes run the deterministic data only, and the
+  view whose bounds unit propagation cannot recover: the NFA cases above `Off`
+  have no such variable, the view lanes run the deterministic data only, and the
   regex and NFA shapes' domains (`0..1`, `0..2`, `1..3`, `{1, 3}`) run only
   at `Off`.
 - **`Bacchus` with an empty sequence**, or with an instance that needs one of
@@ -1456,11 +1456,6 @@ here.
   `Inferences` over range-declared variables the new no-outgoing units meet
   #1330 (below) like the rest of the scaffold: 18 proofs there are newly
   rejected and 9 newly accepted, of about 2,100 rejected either way.
-- **`Upfront` above `Off`: rejected solution lines** for a non-deterministic,
-  unambiguous automaton, because the static dead lines are skipped (#1332).
-  6 of 100 random NFAs at `Inferences`. `PerCall` had none at any level in the
-  fact-check's sweep without views, because that sweep declared its variables
-  from value lists, which #1330 does not affect.
 - **At `Inferences` and `Backtracking`: rejected root scaffolding** under
   every strategy that writes some at every level: the canonical run
   (`Upfront`, `PerCall`), `PerCall`'s static dead lines and `Bacchus`'s
@@ -1517,15 +1512,12 @@ here.
    permutation applied to rows, targets and `F`, with lanes for `q0 ≠ 1`,
    the enum form and the reified form.
 1. **Give `Upfront` the static dead lines at every level for an NFA**
-   (#1332): call `emit_regular_static_dead_states` from `Upfront`'s
-   initialiser for a non-deterministic, unambiguous automaton when the level
-   is not `Off` (at `Off` `emit_top_scaffolding` writes those lines already).
-   Small; the fact-check's patch of exactly that had no rejection in 3,800
-   proofs, but over variables declared from value lists, which #1330 does not
-   affect: the pass is a
-   domain collapse, so above `Links` it needs #1330's pins (as `PerCall`'s
-   copy of it already does). Add an `Inferences` run of the NFA cases to
-   `regular_test`.
+   (#1332). **Done**, with the NFA cases run at three assertion levels. The
+   lines are real steps, so above `Links` they meet #1330 as `PerCall`'s do: of
+   1,000 random NFAs over range-declared variables at `Inferences`, `PerCall`
+   and `Upfront` now have the same 112 rejected, where `Upfront` had 101 (30
+   newly accepted, 41 newly rejected). Over variables declared from value lists,
+   and at `Links` over either, none is.
 2. **Repair `Bacchus`** (#1329 and #1331). **Done** by #1366: #254's
    empty-sequence check, and the three unit clauses of the published encoding
    (#215). Above `Links` the no-outgoing unit is a domain collapse that needs

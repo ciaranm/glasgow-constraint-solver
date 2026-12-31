@@ -695,8 +695,14 @@ auto Regular::install_propagators(Propagators & propagators) -> void
         bool ambiguous = regular_is_ambiguous(vars, t, fs, state);
         if (ambiguous)
             emit_regular_canonical_run(*logger, vars, ns, t, fs, bridge->state_at_pos_flags, state);
-        if (logger->get_assertion_level() != AssertionLevel::Off)
+        if (logger->get_assertion_level() != AssertionLevel::Off) {
+            // Solution lines also need an unambiguous non-deterministic
+            // automaton's statically dead states ruled out. The canonical run
+            // does that for an ambiguous one, and the scaffolding at Off.
+            if (! ambiguous && regular_is_nondeterministic(t))
+                emit_regular_static_dead_states(*logger, vars, ns, t, fs, bridge->state_at_pos_flags, state);
             return;
+        }
         bridge->static_dead = compute_static_dead(vars, ns, t, fs, state);
         emit_top_scaffolding(logger, vars, ns, t, bridge->state_at_pos_flags, state, bridge->static_dead, ambiguous);
         auto & cache = any_cast<DeadCache &>(state.get_constraint_state(dead_cache_handle));
