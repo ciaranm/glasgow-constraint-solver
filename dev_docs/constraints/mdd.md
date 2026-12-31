@@ -614,11 +614,11 @@ offset is refused outside the same range (#1214).
    instructions shipped, 5.12·10⁹ converting once per call, 4.28·10⁹ with
    proofs off, and the same 655,916-byte proof either way (fataepyc-09,
    2026-10-16). `Regular`'s default `Upfront` passes its declarative reason
-   to the same call (`regular.cc:344`) and has no such copy. Its `PerCall`
+   to the same call (`regular.cc:339`) and has no such copy. Its `PerCall`
    passed a materialised `ReasonLiterals` and had the same copy, which cost
    only with proofs off, since with proofs on its default short reason is one
    flag; #1445 ended that copy too, converting the reason to one `Reason` at
-   the call's first pruning (`regular_legacy.cc:419-420`; see
+   the call's first pruning (`regular_legacy.cc:413-414`; see
    [`regular.md`](regular.md), the reason side).
 3. **The proof side.** Per value throughout, with no width gate: one RUP per
    removed value; one backward chain per node and value; and in the OPB one row
@@ -645,8 +645,8 @@ after that. Both phases give the same reason, the same assertion, the same hint
 and the same reconstruction, so they are one rule, whose **Algorithm** and
 **Proof size** fields describe each phase. [`regular.md`](regular.md) describes
 `Regular`'s copy of the same code the same way, except that `Regular`'s
-`Upfront` and `PerCall` cascades rescan a parent's targets before dropping its
-support (#1352); `MDD`'s finds the one target by `find_transition`
+`Upfront` and `PerCall` cascades count a parent's edges on a value before dropping
+its support, because it may be non-deterministic (#1352); `MDD`'s finds the one target by `find_transition`
 (`mdd.cc:257`) and drops the parent's support with no check (`mdd.cc:224`).
 
 ### Rule: unsupported-value
@@ -693,8 +693,8 @@ support (#1352); `MDD`'s finds the one target by `find_transition`
   - *Later calls:* a degree-counting cascade in the style of Pesant's `Regular`
     propagator, each edge removed at most once per branch; each removal costs
     a few hash-table and `std::set` operations (`nodes_supporting` holds a
-    `set<long>`), with no rescan of a parent's targets (#1352 is `Regular`'s
-    only). It keeps its own stack, not the native one (#1351). On top of that, every call walks every key of every layer's
+    `set<long>`), with no rescan of a parent's targets (`Regular`'s had one
+    until #1352). It keeps its own stack, not the native one (#1351). On top of that, every call walks every key of every layer's
     `nodes_supporting` and every value of every domain, whatever changed, and
     until #1353 (#1445) every removed value copied the call's materialised
     reason, proofs off too.

@@ -719,9 +719,9 @@ variant](TEMPLATE.md#the-presolver-variant).
   node counts), and a stale entry per declared value made every node cost
   time linear in the declared width (#1339, fixed); a long, narrow sequence
   exhausted the native stack in the recursive degree cascade (#1351, shared
-  with `mdd`, fixed), and `Upfront`'s and `PerCall`'s cascades rescan a state's
-  targets, so one decision that deletes many edges costs quadratic time even
-  for a deterministic automaton (#1352); the regex form's value-by-value
+  with `mdd`, fixed), and `Upfront`'s and `PerCall`'s cascades rescanned a state's
+  targets, so one decision that deleted many edges cost quadratic time even
+  for a deterministic automaton (#1352, fixed); the regex form's value-by-value
   alphabet is a comment on #1227.
 - [`mdd.md`](mdd.md) — `MDD`, MiniZinc's and XCSP3's `mdd`: a sequence of
   variables spells a root to accepting path through a deterministic layered
