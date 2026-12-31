@@ -91,7 +91,7 @@ jobs:
 
     - name: Test
       working-directory: ${{github.workspace}}/build
-      run: ctest -j $(nproc 2>/dev/null || sysctl -n hw.logicalcpu) --output-on-failure --rerun-failed
+      run: ctest -j $(nproc 2>/dev/null || sysctl -n hw.logicalcpu) --output-on-failure
 
   sanitize:
     name: Sanitize (ubuntu-26.04)
@@ -129,4 +129,4 @@ jobs:
     # Run through the test preset rather than repeating its environment here, so a
     # local `ctest --preset sanitize` and this lane run with the same options.
     - name: Test (Sanitize)
-      run: ctest --preset sanitize -j $(nproc 2>/dev/null || sysctl -n hw.logicalcpu) --rerun-failed
+      run: ctest --preset sanitize -j $(nproc 2>/dev/null || sysctl -n hw.logicalcpu)
