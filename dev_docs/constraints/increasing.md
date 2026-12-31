@@ -3,16 +3,15 @@
 > **Maturity** production ·
 > **Audited** 2026-09-29 at `c9ceea25`; re-audited 2026-10-08 at `0a5b4ec6`
 > for #1146 ·
-> **Open issues** filed by this audit: #1144 (an impossible repeated pair
-> costs the width of its domain). Filed from review of #1178: #1186 (the
+> **Open issues:** filed from review of #1178: #1186 (the
 > standard library's reified forms are wrong over an empty array). **Fixed
 > since the audit**: #1146 (MiniZinc's int `decreasing` never reached the
 > family), by #1178; #1186, for this solver, by our own reified
-> decompositions (#1006); see [Re-audit, 2026-10-08](#re-audit-2026-10-08).
-> Already open and touching this family: #833 (the large-domain policy, which
-> the impossible repeated pair below falls outside), #868 (cross-solver
-> comparisons; this document gives a whole-solve comparison by hand, not
-> #868's identical-tree one). Tracked under #871.
+> decompositions (#1006); see [Re-audit, 2026-10-08](#re-audit-2026-10-08);
+> #1144 (an impossible repeated pair cost the width of its domain).
+> Already open and touching this family: #833 (the large-domain policy), #868
+> (cross-solver comparisons; this document gives a whole-solve comparison by
+> hand, not #868's identical-tree one). Tracked under #871.
 
 ### Re-audit, 2026-10-08
 
@@ -54,14 +53,11 @@ Three things to know before touching it.
   GCS takes 2.5 to 2.7 times Gecode's time to enumerate the same solutions,
   under different branching schemes, and one chain takes about 10% less time
   than the `n − 1` `LessThan`s it replaces.
-- **A repeated variable weakens it, and an impossible repeated pair costs the
-  width of its domain.** `StrictlyIncreasing{x, x}`, and equally the
-  non-strict `Increasing{x + 1, x}`, are unsatisfiable, but the propagator never
-  sees that. Each call pushes both of `x`'s bounds by one, and it fails after up
-  to W/2 calls on a domain of width W: 50,001 propagations at W = 10⁵.
-  `LessThan(x, x)` has contradicted at once since #1088; this family has no
-  such check. A repeat with the same sign stays sound and `bounds(D)`; one
-  through an opposite-sign view (`x` and `c − x`) is not even `bounds(Z)`.
+- **A repeated variable weakens it to `bounds(Z)`.** The sweeps see each
+  position as a variable of its own. What any two positions over one variable say
+  between themselves is settled once at the root (#1144), so an impossible pair
+  such as `StrictlyIncreasing{x, x}` fails there, and `Increasing{x, c − x}`
+  bounds `x`.
 - **No front end can reach a reified form, and no presolver reads it.** The
   chain's rows are difference constraints, but the difference-logic presolver
   recognises only `Comparison` and two-term linear donors, so a model that
@@ -165,8 +161,8 @@ There is no case for a class of its own yet.
   family.
 - **Presolvers:** none reads it. The difference-logic presolver lifts
   `Comparison` and two-term `LinearInequality` donors, found by
-  `dynamic_cast`, and needs a labelled row to cite. An `IncreasingChain` is
-  `n − 1` difference edges with unlabelled rows, so it is invisible to it. See
+  `dynamic_cast`, and has no case for an `IncreasingChain`, whose `n − 1` rows
+  are difference edges, so it is invisible to it. See
   [Next steps](#next-steps).
 - **The merge question with `comparison`:** separate. The encoding is the same
   row, and the proof argument is the same theorem, but the classes share no
@@ -190,32 +186,27 @@ is logarithmic in domain width.
 
 ### Labels
 
-`None.` The rows are written unlabelled, and no rule cites a row: every
-inference is a plain RUP, so unit propagation finds the row it needs.
+The row between the `i`th and `i + 1`th variables *as posted* is `@c[id][i]`, and
+the rows are written in that order, since #1144. For a descending class that is
+the reverse of the order the propagator works in, so `_pair_lines` is reversed
+once they are written. Only rule 3 cites a row; the sweeps' inferences are plain
+RUPs.
 
 ### Cake conformity
 
 `cake_pb_cp` encodes the family as the same chain of comparisons, labelled
-`@c[id][i]`. The ascending chain cases (`increasing_sat`, `increasing_unsat`,
-`strictly_increasing_sat`, `strictly_increasing_unsat`) and the two-variable
-`decreasing_sat` are `strict`: `opbdiff` matches every row, by position,
-because the solver's rows carry no label. `strictly_decreasing_unsat` is
-`none`: the solver reverses a descending chain before writing it, so its rows
-come out in the opposite order to cake's, which defeats the positional
-fallback. It still chain-verifies, since the proof never cites a row.
-
-The divergence is benign, but it is the solver's to fix: labelling the rows
-`@c[id][i]` in the user's order would make all six cases `strict`.
+`@c[id][i]`, and all six chain cases (`increasing_sat`, `increasing_unsat`,
+`strictly_increasing_sat`, `strictly_increasing_unsat`, `decreasing_sat` and
+`strictly_decreasing_unsat`) are `strict`. The last was `none` until the rows
+were labelled and written in the posted order (#1144).
 
 ### Proof-time state
 
-Nothing is emitted at the root, and there is no proof-only auxiliary. The
+Nothing is emitted at the root unless a variable is repeated (rule 3), and there
+is no proof-only auxiliary. The
 family writes no scaffolding and deletes nothing itself; its inference lines
 are written at the current search level, and the shared backtrack machinery
-deletes them when search leaves that level. The `W = 200` root-unsatisfiable
-proof of `StrictlyIncreasing{x, x}` ends with 200 `del` lines after its final
-backtrack, 199 `del id` and one `del range -3 -1`, which between them delete
-its 201 inference RUPs; the final `rup >= 1` is kept. Nothing a later step
+deletes them when search leaves that level. Nothing a later step
 needs is deleted. The only things the proof mentions besides the chain rows
 are the variables' order literals, which the shared literal layer introduces
 lazily the first time an inference names them.
@@ -225,8 +216,14 @@ lazily the first time an inference names them.
 ### Initialisation and global data
 
 `prepare()` moves the variables into `_ordered_vars`, reversing them for a
-descending class, and declines to install anything for fewer than two. There is
-no initialiser. Nothing is computed once but the order.
+descending class, and declines to install anything for fewer than two.
+
+`find_repeats()` lists the pairs of positions over one underlying variable that
+matter, and if there are any, an initialiser settles them at the root (rule 3).
+Each position is paired with the latest earlier one of each sign. Other pairs
+add nothing: the offsets less the accumulated steps must be nondecreasing along
+the positions of one sign, so the nearest pairs are the tightest. So there are
+at most two per position. The sweeps still run over every position.
 
 ### Propagator inventory
 
@@ -245,9 +242,7 @@ the first call pushes `x1 ≥ 1`, which lands on 3, and carries 1 on to `x2`. Th
 second call finishes the job. Measured: five propagations, three effectful, to
 reach `x1 ≥ 3, x2 ≥ 3` at the root (`probes/incidem.cc`). Over interval domains
 and distinct variables one call is a fixpoint. Carrying `state.lower_bound()`
-after each push would make it one over holes too, still on distinct variables:
-a repeated variable (`StrictlyIncreasing{x, x}`) takes W/2 calls whatever is
-carried. An idempotence claim would nonetheless be safe, since the
+after each push would make it one over holes too, still on distinct variables. An idempotence claim would nonetheless be safe, since the
 propagator machinery ignores claims when positions alias (`propagators.cc`,
 around lines 113–120 and 780). See [Next steps](#next-steps).
 
@@ -275,9 +270,9 @@ applies to a chain of them.
 
 ### Robustness and limits
 
-**Unbounded domains.** Fine on distinct variables: every call is `O(n)` bounds
-reads whatever the width. An impossible repeated pair, strict or not, is the
-exception, below.
+**Unbounded domains.** Every call is `O(n)` bounds reads whatever the width. The
+number of calls can depend upon the width only for two or more variables repeated
+with opposite signs, interleaved; see below.
 
 **Negative values and zero.** Tested: `increasing_test` runs `[−2, 1]`,
 `[−1, 2]` and `[0, 3]`, and its random shapes reach from −3 to 7.
@@ -291,55 +286,24 @@ exception, below.
   domain. The root probe below finds `bounds(D)` on every one of 3,000 random
   aliased instances, and GAC failing on 579 of them (seed 2; 596 at seed 1).
   That holds for plain repeats and same-sign views only.
-- ***A repeat through an opposite-sign view*** is not even `bounds(Z)`, and an
-  unsatisfiable one is not always failed at the root; it stays sound.
-  `StrictlyIncreasing{x, 2 − x}` with `x ∈ {−2, 1, 3}` leaves the root unchanged,
-  though 1 and 3 have no support; `Increasing{x, −x}` over `−3..6` stops at
-  `x ≤ 3`, though 1 to 3 have none (`probes/incneg.cc`). The fact-check's sweep
-  over 3,000 aliased instances with `±1` views, seed 1, finds `bounds(Z)`
-  failing on 129, 70, 120 and 74 (`Increasing`, strict, `Decreasing`, strict)
-  and 11, 5, 10 and 0 unsatisfiable instances not failed at the root. The
-  alias mode of this audit's own `ordcheck.cc` has no views, which is why it
-  missed this.
-- ***An impossible repeated pair costs its width.*** `StrictlyIncreasing{x,
-  x}`, `StrictlyIncreasing{x, y, x}` and the non-strict `Increasing{x + 1, x}`
-  are unsatisfiable, but no pass notices. The forward sweep pushes `lb(x)` up,
-  the backward sweep pushes `ub(x)` down, and the propagator is woken again by
-  its own change until the domain empties. For a repeated pair at positions
-  `i < j` with offsets `b_i` and `b_j`, each call closes the domain by about
-  `2d`, where `d = step·(j − i) + b_i − b_j` is how far the pair falls short,
-  so it takes about W / (2d) calls: W/2 for `{x, x}` strict and for
-  `Increasing{x + 1, x}` or `Increasing{x + 1, y, x}`, W/4 for
-  `StrictlyIncreasing{x, y, x}`, and W/6 for `StrictlyIncreasing{x, y, z, x}`.
-  Measured, with proofs off, on the Release build of `c9ceea25` on
-  fataepyc-10, 2026-09-29 (`probes/aliaswide.cc`; the last two rows from
-  `tmp/fd-ordering/factcheck2/increasing/cyc.cc`, 2026-09-30); the sub-20 ms
-  times are single runs that do not reproduce closely, and the propagation
-  counts are the meaningful column:
-
-  | Shape | W | Propagations | Time |
-  |---|---|---|---|
-  | `StrictlyIncreasing{x, x}` | 10³ | 501 | — |
-  | `StrictlyIncreasing{x, x}` | 10⁵ | 50,001 | 0.017 s |
-  | `StrictlyIncreasing{x, y, x}` | 10⁵ | 25,001 | 0.015 s |
-  | `Increasing{x + 1, x}` | 10⁵ | 50,001 | 0.017 s |
-  | `Increasing{x + 1, y, x}` | 10⁵ | 50,001 | — |
-  | `StrictlyIncreasing{x, y, z, x}` | 10⁵ | 16,667 | — |
-
-  The proof is sound: at W = 200 `StrictlyIncreasing{x, x}` takes 101
-  propagations and 201 inferences (101 forward, 100 backward), and its proof is
-  2,019 lines and verifies as unsatisfiable. It is width-proportional, about one
-  inference per unit of width. The per-call large-domain guard does not see it,
-  because no single call walks anything: a guard build of `c9ceea25`
-  (`tmp/fd-table/build-guard`) runs W = 2·10⁵ to its 100,001 propagations
-  without tripping, while a `LexSmartTable` control over the same width, built
-  the same way, trips it (`probes/guardctl.cc`). `LessThan(x, x)` contradicts on
-  its first call since #1088, and the same check belongs here.
+- *A repeat through an opposite-sign view* bounds the variable to one side, which
+  rule 3 infers. The fact-check's sweep over 3,000 aliased instances with `±1`
+  views (`tmp/fd-ordering/factcheck2/increasing/chk2.cc`, `aliasviews`, seed 1)
+  finds no `bounds(Z)` failure in any of the four classes, and every
+  unsatisfiable instance fails at the root. Before #1144, `bounds(Z)` failed on
+  129, 70, 120 and 74 (`Increasing`, strict, `Decreasing`, strict), and 11, 5, 10
+  and 0 unsatisfiable ones were not failed at the root.
+- *An impossible repeated pair* fails at the root, by rule 3. Before #1144 each
+  call only pushed the variable's two bounds in, by how far the pair falls short,
+  so over `0..10⁵` `StrictlyIncreasing{x, x}` and `Increasing{x + 1, x}` took
+  50,001 propagations and `StrictlyIncreasing{x, y, x}` took 25,001.
+- ***Interleaved repeats can still cost the width.*** `Increasing{x, y, 10 − x,
+  9 − y}` is unsatisfiable, but no two positions over one variable say so on their
+  own. Over `±10⁵` it took 100,001 propagations, and 50,003 with rule 3's
+  bounds.
 - *A satisfiable repeat through a same-sign view* is harmless:
   `StrictlyIncreasing{x, x + 1}` holds for every `x` and takes two propagations
-  at W = 10⁵. What stalls is a same-sign repeat whose offsets make the pair
-  impossible, strict or not. (An opposite-sign repeat is weak in a different
-  way, above.)
+  at W = 10⁵.
 
 **Overflow.** `prev_lb + step` and `prev_ub − step` go through
 `Integer::operator+` and `operator−`, which throw `IntegerOverflow` rather than
@@ -347,13 +311,11 @@ wrap. A bound at `±2⁶¹` plus one is still in range.
 
 ### Interval efficiency
 
-**Fine at any width on distinct variables**, by inspection. There is no loop
+**Fine at any width**, by inspection. There is no loop
 over values anywhere in `increasing.cc`.
 
 1. **The propagation side.** Two `O(n)` sweeps and an `O(n)` entailment check,
-   all bounds reads. No `each_value`, no `in_domain`, no `IntervalSet`. The
-   exception is not a walk but a call count: the impossible repeated pair above
-   makes about W / (2d) calls of `O(n)` each, W/2 at worst.
+   all bounds reads. No `each_value`, no `in_domain`, no `IntervalSet`.
 2. **The reason side.** One order literal per inference, never per value. It
    is built as an `ExplicitReason` at the inference site, so only when an
    inference is made, and it is not guarded on `want_reasons()`. Its one
@@ -363,19 +325,19 @@ over values anywhere in `increasing.cc`.
    form, so there is nothing for a width gate to choose.
 4. **The audit lane.** One row, `IncreasingChain`, pinned `Clean`:
    `Increasing{wide(p, 4)}`, four distinct plain variables over `0..10⁹`. It
-   does not vary strictness, direction, repetition, holes or views. The one
-   width hazard this family has is a repeated strict variable, and a row posting
-   `StrictlyIncreasing{x, x}` would still pass, since the guard counts values
-   walked per call and this hazard walks none. The lane has no instrument for
-   it.
+   does not vary strictness, direction, repetition, holes or views. A repeat that
+   costs calls rather than work per call is invisible to it, since the guard
+   counts values walked per call, so `increasing_test` counts propagations for
+   those instead (`run_wide_impossible_repeat_test`).
 
 ## Inference catalogue
 
-Two rules, one per sweep. A conflict is not a third rule: it arises when a sweep
+Two rules, one per sweep, and a third that runs once at the root if a variable is
+repeated. A conflict in a sweep is not a rule of its own: it arises when a sweep
 pushes a bound past the other bound, and the tracker asserts the attempted
 literal with its reason, exactly as for a successful push.
 
-Three facts hold for both rules.
+Three facts hold for the two sweep rules.
 
 **Each is a bare RUP, licensed by JP 3.2 (comparison) and Theorem 2.9.** The
 negated conclusion bounds one variable, the reason bounds its neighbour, and
@@ -386,17 +348,15 @@ the step in range because the row is written over the view's own proof
 variable, as [above](#variable-kinds-and-views). So **Proof size** is one line
 for both rules, and **Offline reconstructibility** is `offline` for both: a
 plain RUP against the database needs nothing chosen. (A *hinted* RUP would
-have to name the row, which carries no label, so it would first have to find
-the row over the clause's two variables. Labelling the rows, as cake does,
-removes that.)
+have to name the row, `@c[id][i]`.)
 
 **There is one wire form.** `hints::Increasing`, `(constraint_id <id>)`, no
 subhint and no payload. Measured on the probe enumerations: 121 annotations
 for `Increasing` over five variables in `0..4`, 73 for the strict class over
 `0..7`, every one that form.
 
-**No justification reads `state`,** and there is no `JustifyExplicitly` in the
-family.
+**No justification reads `state`.** Rule 3's is the family's only
+`JustifyExplicitly`.
 
 ### Rule: lower-bound-forward
 
@@ -413,7 +373,7 @@ family.
   `ub(v[k+1]) ≥ ub(v[k]) + step ≥ a + step`, and each of those is a domain
   value. Holes cannot remove this support, since it uses only bounds. On a
   **repeated** variable it is `bounds(D)`, not `GAC`, for plain and same-sign
-  repeats, and not even `bounds(Z)` through an opposite-sign view (see
+  repeats, and with rule 3 `bounds(Z)` through an opposite-sign view (see
   [Robustness](#robustness-and-limits)). Checked by brute force at the root
   over random domains with holes (`tmp/fd-ordering/ordcheck.cc`, 3,000
   instances per class): no GAC failure on distinct variables in any of the four
@@ -470,6 +430,32 @@ family.
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.`
 
+### Rule: repeated-variable
+
+(Rule 3, in an initialiser, once per pair `find_repeats()` lists.)
+
+- **Infers** — for positions `i < j` over one underlying `u`, with offsets `b_i`
+  and `b_j`, let `s = b_j − b_i − step·(j − i)`. With the same sign, a
+  contradiction if `s < 0`, and otherwise nothing. With opposite signs,
+  `u ≤ ⌊s / 2⌋` if `i` is the plain one, and `u ≥ −⌊s / 2⌋` if `j` is.
+- **Fires when** — at the root.
+- **Strength** — all that the pair says on its own.
+- **Algorithm** — constant time per pair, at most two pairs per position.
+- **Why it is true** — the rows from `i` to `j` sum to
+  `v[i] + step·(j − i) ≤ v[j]`, in which `u` cancels or is doubled.
+- **Proof technique** — `pol`: the sum of those rows, each in its deview form.
+  With the same sign that is `0 ≥ 1`. With opposite signs it is divided by 2 and
+  added to the definition of the negated conclusion's order atom, which leaves a
+  unit clause.
+- **Reason** — none.
+- **Hint** — `hints::Increasing`: `originator`.
+- **Offline reconstructibility** — `offline`.
+- **Proof size** — one `pol` of `j − i` rows and one RUP per pair that says
+  something new.
+- **Gaps** — `None.`
+- **Tightness** — by hand: citing a descending chain's rows in the wrong order
+  makes VeriPB reject `increasing_test`'s repeated shapes.
+
 ## Evidence
 
 ### Tests
@@ -488,6 +474,10 @@ family.
 - **Duplicate-variable runs**, bare lanes only: `{x, x}`, `{x, x, y}` and
   `{x, y, x}` over `1..5` and `1..4`, under plain `solve_for_tests`, so full
   enumeration and the proof but no consistency check.
+- **Repeats through views**, bare lanes only, since #1144: 16 fixed shapes and 40
+  random ones over one to three variables, checked for `bounds(Z)` at every node
+  (`run_repeats_test`); and five impossible chains over `±10⁵`, which must take no
+  more than 10 propagations.
 - **`scp_chain_{increasing,strictly_increasing}_{sat,unsat}`,
   `scp_chain_decreasing_sat`, `scp_chain_strictly_decreasing_unsat`:** see
   [Cake conformity](#cake-conformity).
@@ -533,12 +523,6 @@ increasing_test --seed=1`, and the same with `--view-position=mixed`, at
   `increasing_test`). No test posts a
   second constraint, so holes made by another constraint are not exercised;
   the root probe above covers explicitly holey initial domains.
-- **A repeated variable over a wide domain, or behind a view.** The duplicate
-  runs use `1..5` and plain variables, so the width-proportional cost of an
-  impossible repeated pair, and the opposite-sign weakness, are invisible to
-  the suite.
-- **The consistency of the repeated shapes**, deliberately: the duplicate runs
-  check no level.
 - **Real instances:** none ported.
 
 ### Benchmarks and examples
@@ -653,16 +637,12 @@ with proofs on or off.
 
 ### Known limitations
 
-- **A chain that repeats a variable in an impossible order takes time
-  proportional to that variable's domain to fail.** `StrictlyIncreasing{x, x}`
-  or `Increasing{x + 1, x}` over a domain of width W makes W/2 propagator
-  calls before it empties the domain, and other repeated pairs about W / (2d)
-  (see [Robustness](#robustness-and-limits)). The answer is right, the proof
-  verifies, and the proof is about W inferences long, two per call.
 - **A non-strict chain that repeats a variable is only bounds consistent** on
   it: `Increasing{x, y, x}` forces `x = y` but does not remove the values of
-  one that the other lacks. Through an opposite-sign view (`x` and `c − x`) it
-  is weaker still, and can miss that the chain is unsatisfiable.
+  one that the other lacks.
+- **Two variables repeated with opposite signs, interleaved,** can still take
+  time proportional to their domains to fail (see
+  [Robustness](#robustness-and-limits)).
 - **A reified `increasing` or `decreasing` from MiniZinc over an empty
   array was wrong** until #1006, which replaced the three reified
   decompositions below with copies that decide an empty array first; every
@@ -687,34 +667,10 @@ with proofs on or off.
 
 ### Next steps
 
-1. **Decide a repeated variable at install.** The cheapest fix, and the one
-   #1088 made for `LessThan(x, x)`: two same-sign positions `i < j` over one
-   underlying variable fix the difference between them, so compare the
-   offsets once, against the step accumulated between them, `step·(j − i)`,
-   not a single pair's step (with one step, `StrictlyIncreasing{x, y, x + 1}`
-   is missed, and takes 100,001 propagations over `±10⁵`). If the pair cannot
-   hold, the constraint is unsatisfiable, so contradict at once. A satisfiable
-   repeat forces what lies between the two occurrences, which could be posted
-   as equalities, or simply accepted as `bounds(D)`. An opposite-sign pair,
-   `a·x + b_i` and `−a·x + b_j`, does not fix a difference: it bounds `x` to
-   one side, `2a·x ≤ b_j − b_i − step·(j − i)`, a unary constraint to post at
-   install. The accumulated step matters here too: with only the pair's step,
-   strict chains still fail `bounds(Z)`, for example
-   `StrictlyIncreasing{2 − u1, u0 − 1, u1 − 1}` with `u1 ∈ {2, 4}`. With it,
-   the fact-check's sweep (`chk2.cc`, all four classes, seeds 1 to 3, lengths
-   up to 6) finds no `bounds(Z)` failure and every unsatisfiable instance
-   failed at the root, and `Increasing{x, 10 − x, x}` over `±10⁵` goes from
-   199,992 recursions to one propagation. **What it leaves:** two variables
-   repeated in interleaved opposite-sign positions still cost the width, since
-   no pair on its own is impossible: `Increasing{x, y, 10 − x, 9 − y}` over
-   `±10⁵` takes 100,001 propagations, and 50,003 with the unary bounds. So
-   the fix restores `bounds(Z)`, not failure in a constant number of calls.
-   Gecode already does the same-view half: `NaryLqLe::post`
-   (`gecode/int/rel/lq-le.hpp`, lines 208–235 in 6.3.0) fails a strict chain
-   with a repeated view outright, and for a non-strict one posts `NaryEqBnd`
-   over the positions between. Filed as #1144. Small; it buys robustness on
-   a shape MiniZinc can produce after aliasing, and it should come with a
-   wide-domain row in the audit lane.
+1. **Decide a repeated variable at install** (#1144). **Done**, at the root, as
+   rule 3. Not done: a satisfiable non-strict repeat makes everything between the
+   two positions equal, for which Gecode posts `NaryEqBnd` (`NaryLqLe::post`,
+   `gecode/int/rel/lq-le.hpp`, lines 208–235 in 6.3.0).
 2. **Route MiniZinc's `decreasing` to the family.** **Done by #1178,** much
    as proposed below, with one addition: the overloads decide an array of
    length 0 or 1 as `true` at flattening time, which #1178's review found
@@ -745,10 +701,9 @@ with proofs on or off.
    after each push makes one call a fixpoint over holes, which saves the
    re-run the probe shows. Trivial; not worth an issue on its own, but it
    should come with the idempotence claim it would then support.
-4. **Label the rows `@c[id][i]`, in the user's order.** That makes all six
-   cake cases `strict`, and lets a hinted RUP name its row. Small.
+4. **Label the rows `@c[id][i]`, in the user's order.** **Done** (#1144).
 5. **Let the difference-logic presolver lift a chain.** Its donor enumeration
-   is by class, and needs a labelled row per edge, which step 4 provides.
+   is by class, and needs a labelled row per edge, which it now has.
    Whether it would ever help is empirical: no corpus model where the chain
    matters has been found. Not worth an issue yet.
 

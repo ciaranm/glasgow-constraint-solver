@@ -1,5 +1,6 @@
 #include <gcs/constraints/increasing.hh>
 #include <gcs/constraints/innards/constraints_test_utils.hh>
+#include <gcs/exception.hh>
 #include <gcs/problem.hh>
 #include <gcs/solve.hh>
 
@@ -7,6 +8,7 @@
 #include <iostream>
 #include <random>
 #include <set>
+#include <string>
 #include <tuple>
 #include <utility>
 #include <variant>
@@ -24,10 +26,12 @@
 using std::cerr;
 using std::flush;
 using std::make_optional;
+using std::make_tuple;
 using std::mt19937;
 using std::nullopt;
 using std::pair;
 using std::set;
+using std::string;
 using std::tuple;
 using std::uniform_int_distribution;
 using std::variant;
@@ -202,6 +206,97 @@ auto run_dup_inc_test(bool proofs, const vector<pair<int, int>> & unique_domains
     check_results(proof_name, expected, actual);
 }
 
+// Issue #1144. Each position is `sign * var + offset` over an underlying
+// variable, so a variable may be repeated plainly or through views. A repeat
+// costs GAC, but not bounds(Z), which is what a repeat through a view of the
+// opposite sign used to lose.
+struct Position
+{
+    int var;
+    int sign;
+    int offset;
+};
+
+auto post_position(const Position & pos, const vector<IntegerVariableID> & vars) -> IntegerVariableID
+{
+    return (pos.sign == 1 ? vars.at(pos.var) : -vars.at(pos.var)) + Integer(pos.offset);
+}
+
+template <IncVariant V>
+auto run_repeats_test(bool proofs, const vector<pair<int, int>> & domains, const vector<Position> & positions) -> void
+{
+    print(cerr, "{} repeats domains={} positions=", variant_name<V>(), domains);
+    for (const auto & pos : positions)
+        print(cerr, "{}x{}{:+} ", pos.sign == 1 ? "" : "-", pos.var, pos.offset);
+    print(cerr, "{}", proofs ? "with proofs:" : ":");
+    cerr << flush;
+
+    set<tuple<vector<int>>> expected, actual;
+    build_expected(
+        expected,
+        [&](const vector<int> & vals) -> bool {
+            vector<int> v;
+            for (const auto & pos : positions)
+                v.push_back(pos.sign * vals.at(pos.var) + pos.offset);
+            return satisfied<V>(v);
+        },
+        domains);
+    println(cerr, " expecting {} solutions", expected.size());
+
+    Problem p;
+    vector<IntegerVariableID> vars, array;
+    for (const auto & [lo, hi] : domains)
+        vars.push_back(p.create_integer_variable(Integer(lo), Integer(hi)));
+    for (const auto & pos : positions)
+        array.push_back(post_position(pos, vars));
+    post_inc<V>(p, array);
+
+    auto proof_name = proofs ? make_optional<string>("increasing_test_repeats") : nullopt;
+    solve_for_tests_checking_consistency(p, proof_name, expected, actual, make_tuple(pair{vars, CheckConsistency::BC}));
+    check_results(proof_name, expected, actual);
+}
+
+template <IncVariant V>
+auto run_random_repeats_test(bool proofs, mt19937 & rand) -> void
+{
+    auto random_int = [&](int lo, int hi) { return uniform_int_distribution{lo, hi}(rand); };
+    vector<pair<int, int>> domains;
+    for (int i = 0, n = random_int(1, 3); i < n; ++i) {
+        auto lo = random_int(-4, 2);
+        domains.emplace_back(lo, lo + random_int(0, 6));
+    }
+    vector<Position> positions;
+    for (int i = 0, n = random_int(2, 5); i < n; ++i)
+        positions.push_back({random_int(0, static_cast<int>(domains.size()) - 1), random_int(0, 1) ? 1 : -1, random_int(-3, 3)});
+    run_repeats_test<V>(proofs, domains, positions);
+}
+
+// An impossible repeat must not take a number of propagations that grows with
+// the domain. This is a count rather than a row in the large domain audit lane,
+// because no one call did any walking for that to see.
+template <IncVariant V>
+auto run_wide_impossible_repeat_test(bool proofs, const vector<Position> & positions) -> void
+{
+    println(cerr, "{} wide impossible repeat{}", variant_name<V>(), proofs ? " with proofs" : "");
+
+    Problem p;
+    auto vars = p.create_integer_variable_vector(3, -100000_i, 100000_i);
+    vector<IntegerVariableID> array;
+    for (const auto & pos : positions)
+        array.push_back(post_position(pos, vars));
+    post_inc<V>(p, array);
+
+    auto proof_name = proofs ? make_optional<string>("increasing_test_wide_repeat") : nullopt;
+    auto stats = solve_with(
+        p, SolveCallbacks{.stats_report = silent_stats_report()}, proof_name ? make_optional<ProofOptions>(ProofFileNames{*proof_name}) : nullopt);
+    if (stats.solutions != 0)
+        throw UnexpectedException{"found a solution to an impossible chain"};
+    if (stats.propagations > 10)
+        throw UnexpectedException{"took " + std::to_string(stats.propagations) + " propagations over a wide domain"};
+    if (proofs)
+        verify_proof_and_clean_up(*proof_name);
+}
+
 auto main(int argc, char * argv[]) -> int
 {
     establish_and_announce_seed(argc, argv);
@@ -255,6 +350,37 @@ auto main(int argc, char * argv[]) -> int
             // {x, y, x} — interesting: forces y == x in non-strict, UNSAT in strict.
             run_dup_inc_test<IncVariant::Increasing>(proofs, {{1, 4}, {1, 4}}, {0, 1, 0});
             run_dup_inc_test<IncVariant::StrictlyIncreasing>(proofs, {{1, 4}, {1, 4}}, {0, 1, 0});
+
+            // Repeats through views, issue #1144: x at most, and at least, half
+            // of an odd and an even slack, of either sign.
+            for (int offset : {-3, -2, 2, 3}) {
+                run_repeats_test<IncVariant::Increasing>(proofs, {{-5, 5}}, {{0, 1, 0}, {0, -1, offset}});
+                run_repeats_test<IncVariant::Increasing>(proofs, {{-5, 5}}, {{0, -1, offset}, {0, 1, 0}});
+            }
+            // The steps between the two positions count too.
+            run_repeats_test<IncVariant::StrictlyIncreasing>(proofs, {{-5, 5}, {-5, 5}}, {{0, 1, 0}, {1, 1, 0}, {0, -1, 4}});
+            run_repeats_test<IncVariant::StrictlyDecreasing>(proofs, {{-5, 5}, {-5, 5}}, {{0, 1, 0}, {1, 1, 0}, {0, -1, 4}});
+            run_repeats_test<IncVariant::StrictlyIncreasing>(proofs, {{-5, 5}, {-5, 5}}, {{0, 1, 0}, {1, 1, 0}, {0, 1, 1}});
+            run_repeats_test<IncVariant::StrictlyIncreasing>(proofs, {{-5, 5}, {-5, 5}}, {{0, 1, 0}, {1, 1, 0}, {0, 1, 2}});
+            // Repeats over part of a descending chain, whose rows are written in
+            // the posted order and not the propagator's.
+            run_repeats_test<IncVariant::StrictlyDecreasing>(proofs, {{-5, 5}, {-5, 5}, {-5, 5}}, {{0, 1, 0}, {1, 1, 0}, {0, 1, 0}, {2, 1, 0}});
+            run_repeats_test<IncVariant::Decreasing>(proofs, {{-5, 5}, {-5, 5}, {-5, 5}}, {{0, 1, 0}, {1, 1, 0}, {0, -1, 3}, {2, 1, 0}});
+            // A repeat with another sign in between.
+            run_repeats_test<IncVariant::Increasing>(proofs, {{-5, 5}}, {{0, 1, 0}, {0, -1, 2}, {0, 1, 0}});
+            run_repeats_test<IncVariant::Increasing>(proofs, {{-5, 5}}, {{0, 1, 1}, {0, -1, 2}, {0, 1, 0}});
+            for (int i = 0; i < 10; ++i) {
+                run_random_repeats_test<IncVariant::Increasing>(proofs, rand);
+                run_random_repeats_test<IncVariant::StrictlyIncreasing>(proofs, rand);
+                run_random_repeats_test<IncVariant::Decreasing>(proofs, rand);
+                run_random_repeats_test<IncVariant::StrictlyDecreasing>(proofs, rand);
+            }
+
+            run_wide_impossible_repeat_test<IncVariant::StrictlyIncreasing>(proofs, {{0, 1, 0}, {0, 1, 0}});
+            run_wide_impossible_repeat_test<IncVariant::StrictlyIncreasing>(proofs, {{0, 1, 0}, {1, 1, 0}, {0, 1, 1}});
+            run_wide_impossible_repeat_test<IncVariant::StrictlyDecreasing>(proofs, {{0, 1, 0}, {1, 1, 0}, {2, 1, 0}, {0, 1, -2}});
+            run_wide_impossible_repeat_test<IncVariant::Increasing>(proofs, {{0, 1, 1}, {1, 1, 0}, {0, 1, 0}});
+            run_wide_impossible_repeat_test<IncVariant::Increasing>(proofs, {{0, 1, 0}, {0, -1, 9}, {0, 1, 0}});
         }
     }
     return EXIT_SUCCESS;
