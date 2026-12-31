@@ -135,6 +135,10 @@ namespace gcs
         // already says it is on the tour, or nothing when no node's does.
         std::optional<long> _anchor;
 
+        // Whether prepare() still saw the required node's own index in its successor's
+        // domain, so that the check has to be made again once the root has propagated.
+        bool _check_required_node = false;
+
         // Backtrackable state allocated by prepare(), consumed by install_propagators().
         innards::subcircuit::SubCircuitStateHandles _state_handles;
 
