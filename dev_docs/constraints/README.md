@@ -874,8 +874,8 @@ variant](TEMPLATE.md#the-presolver-variant).
   proved restarting run (1,185) verifies at `Off`, as does Langford 11's
   35,584-solution enumeration, and three mutations of the learned-clause
   derivation are refused. Filed:
-  under optimisation the refined store arms a pass's nogoods late whenever the
-  next root is seeded by an improved bound (#1390); a restart scale of 0 never
+  under optimisation the refined store armed a pass's nogoods late whenever the
+  next root was seeded by an improved bound (#1390, now fixed); a restart scale of 0 never
   terminated, through the own `--timeout` of XCSP3, the examples and the
   MiniCP benchmarks, and `luby()` now refuses it (#1391); the refined
   propagator never adopted #506's `scope_only`, so under dom/wdeg its

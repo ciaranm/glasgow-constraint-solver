@@ -32,6 +32,7 @@
 #include <sstream>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 using namespace gcs;
@@ -42,6 +43,7 @@ using std::function;
 using std::getline;
 using std::nullopt;
 using std::optional;
+using std::pair;
 using std::string;
 using std::vector;
 
@@ -496,6 +498,70 @@ TEST_CASE("Learned nogoods: refined matches scan under restarts, with a claimant
     CHECK(refined.restarts > 0);
     CHECK(refined.learned_nogoods > 0);
 
+    CHECK(refined.recursions == scan.recursions);
+    CHECK(refined.failures == scan.failures);
+    CHECK(refined.restarts == scan.restarts);
+    CHECK(refined.learned_nogoods == scan.learned_nogoods);
+    CHECK(refined.solutions == scan.solutions);
+}
+
+// The same differential, for optimisation. A pass that follows an improved
+// incumbent tightens the objective at its root, and that used to seed the root's
+// queue from the objective alone, so the refined store did not arm the nogoods
+// learned since the last full root run, and the two paths explored different
+// trees (issue #1390). A small quadratic assignment problem, whose incumbent
+// improves over several passes.
+TEST_CASE("Learned nogoods: refined matches scan under restarts, optimising")
+{
+    const int n = 6;
+    const auto proof_name = "solve_test_optimise_restarts_refined";
+
+    vector<vector<Integer>> distances(n, vector<Integer>(n, 0_i));
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < i; ++j)
+            distances[i][j] = distances[j][i] = Integer{1 + (j * 7 + i * 5) % 11};
+
+    auto run = [&](bool scan, optional<ProofOptions> proof_options) -> pair<Stats, optional<Integer>> {
+        set_learned_nogoods_scan(scan);
+
+        Problem p;
+        auto xs = p.create_integer_variable_vector(n, 0_i, Integer{n - 1});
+        p.post(AllDifferent{xs});
+
+        WeightedSum total;
+        for (int i = 0; i < n; ++i)
+            for (int j = i + 1; j < n; ++j) {
+                auto d = p.create_integer_variable(0_i, 11_i);
+                p.post(Element2DConstantArray{d, xs[i], xs[j], &distances});
+                total += Integer{1 + (i * 3 + j * 4) % 7} * d;
+            }
+        auto cost = p.create_integer_variable(0_i, 2000_i);
+        total += -1_i * cost;
+        p.post(LinearEquality{total, 0_i});
+        p.minimise(cost);
+
+        optional<Integer> best;
+        auto stats = solve_with(p,
+            SolveCallbacks{.solution = [&](const CurrentState & s) -> bool {
+                               best = s(cost);
+                               return true;
+                           },
+                .branch = branch_with(variable_order::dom(xs), value_order::smallest_in()),
+                .restarts = RestartSchedule::luby(5)},
+            move(proof_options));
+        return pair{stats, best};
+    };
+
+    auto [refined, refined_best] = run(false, ProofOptions{proof_name});
+    CHECK(verify_proof_and_dispose(proof_name));
+    auto [scan, scan_best] = run(true, nullopt);
+    set_learned_nogoods_scan(false);
+
+    CHECK(refined.restarts > 0);
+    CHECK(refined.learned_nogoods > 0);
+    CHECK(refined.solutions > 1);
+
+    CHECK(refined_best == scan_best);
     CHECK(refined.recursions == scan.recursions);
     CHECK(refined.failures == scan.failures);
     CHECK(refined.restarts == scan.restarts);

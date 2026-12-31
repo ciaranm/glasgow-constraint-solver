@@ -246,9 +246,10 @@ payload = the clause index. The two watched positions are stored in
 
 - **Catch-up.** Watches are set up at a *root re-propagation* — the only time the
   propagator runs with an empty fired set (`propagate(nullopt)`, depth 0), which
-  the restart loop re-enters once per pass, except under optimisation: a pass
-  after the incumbent has improved seeds its root from the objective bound
-  instead, so its catch-up waits for a later pass (#1390). For the fixed store
+  the restart loop re-enters once per pass. That includes a pass whose root
+  tightens the objective bound: `solve.cc` deliberately does not seed the queue
+  from the bound there, because a seeded root would leave the new nogoods
+  unarmed (#1390). For the fixed store
   this happens once; for the growable store it picks up the nogoods learned since
   the last pass. A
   high-water mark in `watch_state(0)` says how far it has got; it is kept there
@@ -434,8 +435,8 @@ For anyone changing this code:
   accepted a solution their constraint forbids (issue #1106).
 - The conversion is meant to be **semantics-preserving**: scan and refined must
   explore the identical search tree and learn the identical nogoods. That holds
-  for satisfaction and enumeration under every brancher tested so far but
-  dom/wdeg (#1392); under optimisation the tree can differ (#1390), and the
+  for satisfaction, enumeration and optimisation under every brancher tested so
+  far but dom/wdeg (#1392), though the
   proofs' inference lines can differ with the propagation order in any case.
 
 ## Testing
