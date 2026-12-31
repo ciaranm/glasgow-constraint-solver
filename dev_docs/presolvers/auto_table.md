@@ -280,7 +280,7 @@ consequence of the model, so it holds unconditionally.
     open PR #1376: "cannot happen because root propagation runs before any
     guess"), which now records the exception. With an `AutoTable` it can.
   - **(b) `propagate_extensional`'s root trim is lost.** It runs once, behind
-    `residues.initialised` (`extensional_utils.cc:755-836`), and its
+    `bitmaps.initialised` (`extensional_utils.cc:680-711`), and its
     removals are undone by the backtrack. The real root never re-trims, so
     the support scan walks the domain. That reaches every caller: a posted
     `Table`, every tabulated constraint (`install_tabulation`), and an
@@ -302,8 +302,8 @@ consequence of the model, so it holds unconditionally.
     presolver fixtures whose presolver then never ran. That cannot rule out
     state that matters only on models no lane posts, or effects on cost and
     heuristics alone, such as
-    `table::Auto`'s 32-wake decision, which counts the throwaway search's
-    wakes.
+    `table::Auto`'s choice of algorithm, which counts the throwaway search's
+    calls.
 - **Other documents' descriptions.** `table.md` (:244-246) said the
   presolver "enumerates the solutions of its donor constraints over a
   scope". It has no donors, and the table is what propagation leaves, which
@@ -981,7 +981,7 @@ anything else happens (`auto_table.cc:119`), so it reaches
 | `variables` | the scope's length, counting constants and repeats |
 | `tuples` | `T` |
 | `search_nodes` | the subproblem's `N` |
-| `compact_table` | 1 when the run that installed a table had `T ≥ 64`, so the compact arm was offered. A run with no tuple sets it to 0 (until #1387, #1449, it left a reused block's previous value, so the block could say `tuples` 0 beside `compact_table` 1). Whether `table::Auto` then takes the arm is decided after 32 wakes and reported nowhere |
+| `compact_table` | 1 when the run that installed a table had `T ≥ 64`, so the compact arm was offered. A run with no tuple sets it to 0 (until #1387, #1449, it left a reused block's previous value, so the block could say `tuples` 0 beside `compact_table` 1). Whether `table::Auto` then takes the arm is decided during propagation, usually on the first call, and reported nowhere |
 
 The summary line tells the cases apart:
 
@@ -1289,8 +1289,8 @@ carries a hint of this presolver's, because there is none.
    but any other code that propagates inside an epoch and pops it would bring the
    hazard back. The pseudo-root lanes (#1106) therefore use a test-only
    `PseudoRootPresolver`, which still does that. `ExtensionalCompactTable::decided` counts the
-   subproblem's wakes toward `table::Auto`'s decision, which can change both
-   when and which way it decides (speed only, unmeasured).
+   subproblem's calls toward `table::Auto`'s decision, which can change when
+   it decides (speed only, unmeasured).
 4. **Observe the abort flag** (#816, where this audit commented). This is an
    interface change to `Presolver::run`, and an aborted presolver must
    return `true` having installed nothing, because `false` means

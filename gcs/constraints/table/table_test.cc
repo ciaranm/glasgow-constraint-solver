@@ -6,6 +6,7 @@
 
 #include <util/overloaded.hh>
 
+#include <algorithm>
 #include <cstdlib>
 #include <iostream>
 #include <random>
@@ -216,14 +217,18 @@ auto algorithm_label(TableAlgorithm a) -> const char *
 }
 
 /**
- * A table big and busy enough to make TableAlgorithm::Auto actually switch: it
- * only builds the compact structure after watching a propagator for a while, so
- * the small tables above never reach it. This is where the hand-over from the
- * sparse set is exercised, and -- because the search backtracks above the node
- * the switch happened at -- so is starting the compact structure again from
- * scratch. Both were wrong in ways no small table could show.
+ * A table big enough for TableAlgorithm::Auto to use the compact structure,
+ * which it never does for the small tables above.
+ *
+ * Without n_dead, Auto builds the masks on the first call. With it, there are
+ * that many further tuples of values far outside the domains, which make the
+ * masks too dear to build at the root, so Auto only builds them once the search
+ * has woken it a few more times. That is where the hand-over from the sparse set
+ * is exercised, and -- because the search backtracks above the node the switch
+ * happened at -- so is starting the compact structure again from scratch. Both
+ * were wrong in ways no small table could show.
  */
-auto run_big_random_table_test(bool proofs, TableAlgorithm algorithm, unsigned n_tuples) -> void
+auto run_big_random_table_test(bool proofs, TableAlgorithm algorithm, unsigned n_tuples, unsigned n_dead) -> void
 {
     constexpr int lo = 0, hi = 7;
     auto seed = get_seed().value_or(0);
@@ -238,7 +243,12 @@ auto run_big_random_table_test(bool proofs, TableAlgorithm algorithm, unsigned n
     for (const auto & [a, b, c, d] : allowed_set)
         allowed.push_back({Integer(a), Integer(b), Integer(c), Integer(d)});
 
-    print(cerr, "big random table [{}] {} tuples{}", algorithm_label(algorithm), allowed.size(), proofs ? " with proofs:" : ":");
+    std::uniform_int_distribution<int> pick_dead(hi + 1, 999);
+    for (unsigned i = 0; i < n_dead; ++i)
+        allowed.push_back({Integer(pick_dead(rng)), Integer(pick_dead(rng)), Integer(pick_dead(rng)), Integer(pick_dead(rng))});
+    std::shuffle(allowed.begin(), allowed.end(), rng);
+
+    print(cerr, "big random table [{}] {} tuples, {} dead{}", algorithm_label(algorithm), allowed.size(), n_dead, proofs ? " with proofs:" : ":");
     cerr << flush;
 
     set<tuple<int, int, int, int>> expected, actual;
@@ -321,12 +331,13 @@ auto main(int argc, char * argv[]) -> int
         // between lanes under a parallel ctest (issue #562).
         if (run_dup) {
             for (auto algorithm : {TableAlgorithm{table::LiveSet{}}, TableAlgorithm{table::CompactTable{}}, TableAlgorithm{table::Auto{}}}) {
-                // Only Auto's threshold makes this interesting, but running it
-                // under all three keeps the comparison honest, and it is the
-                // only test here where the compact structure is handed the live
-                // set mid-search.
-                run_big_random_table_test(proofs, algorithm, 120);
-                run_big_random_table_test(proofs, algorithm, 400);
+                // The dead tuples only make a difference to Auto, but running
+                // all three keeps the comparison honest. It is the only test
+                // here where the compact structure is handed the live set
+                // mid-search.
+                run_big_random_table_test(proofs, algorithm, 120, 0);
+                run_big_random_table_test(proofs, algorithm, 400, 0);
+                run_big_random_table_test(proofs, algorithm, 120, 80);
                 // {x, y, x} with mixed-match tuples: (1, 2, 1) matches (cols 0
                 // and 2 share x=1), (1, 2, 2) does not (cols 0 and 2 disagree).
                 run_dup_table_test(

@@ -234,38 +234,6 @@ namespace gcs::innards
         /// live-set algorithm than by the memory.
         static constexpr std::size_t max_mask_words = 16 * 1024 * 1024;
 
-        /**
-         * How long table::Auto watches before deciding, and what it
-         * looks for. Every threshold here is read off the measured suite:
-         *
-         *  - \c decide_after separates the instances that never amortise a mask
-         *    build from the ones that do, and it is counted per propagator, not
-         *    per search. Kakuro wakes a table one to three times in the whole
-         *    search and Renault-megane about four; Crossword wakes one 1 898
-         *    times, srch_k5 3 146, srch_bin_d20 19 068. Nothing sits between, so
-         *    the threshold only has to be small enough that the wait itself does
-         *    not cost anything: at 512 it left srch_k5 running 16% of its calls
-         *    on the slower path, which was worth 36%.
-         *  - \c min_mean_live is where a call starts doing enough work to cover
-         *    the fixed cost of an update. Below it the compact table measured
-         *    0.74-0.96x: Dubois at 2.3 live, enum_shared at 3.0, enum_func at
-         *    12.8. Above it, 1.4x and upwards. It is a mean over the first
-         *    \c decide_after wakes, which early in a search overestimates the
-         *    steady state: srch_bin_d10_n20_s2 settles at 7.7 live but does not
-         *    look like it yet at wake 32, and is the one instance where Auto
-         *    loses (0.96x).
-         *  - the density test is the one that is easy to miss. A bitset is only
-         *    a good shape for the live set if its words are full: the support
-         *    test costs a word per live word, where the live-set scan costs a
-         *    step per tuple until it finds a witness. enum_single_k10_t200k
-         *    keeps 46 tuples live in a 200 000-tuple table -- one per word --
-         *    and measured 1.00x. Requiring \c extensional_word_bits * mean live >=
-         *    tuples asks for at
-         *    least one live tuple per word on average.
-         */
-        static constexpr unsigned long long decide_after = 32;
-        static constexpr std::size_t min_mean_live = 16;
-
         /// A table whose tuples all fit in one word cannot pay for the compact
         /// table's per-call bookkeeping -- rasterising the domains twice,
         /// counting bits, keeping a trail -- however many times it is woken, so
@@ -359,11 +327,28 @@ namespace gcs::innards
          */
         std::shared_ptr<ExtensionalSupportMasks> supports;
 
-        /// table::Auto watches this many wakes before deciding; table::CompactTable
-        /// builds at the first one. Once \c decided is set the answer never changes.
+        /// table::CompactTable builds the masks on the first call; table::Auto
+        /// when \c support_tests says to. Once \c decided is set the answer
+        /// never changes.
         bool forced = true;
-        unsigned long long wakes = 0;
-        unsigned long long total_live = 0;
+
+        /**
+         * What table::Auto weighs against the masks: how many support tests the
+         * live set may have had to make so far, as the live tuples times the
+         * values in the domains, added up over the calls. It is an upper bound,
+         * since a test stops at the first tuple that supports the value. Auto
+         * builds the masks on the call where this reaches the number of words
+         * they take, so building them never costs more than the live set could
+         * already have cost.
+         *
+         * For most tables that is the first call, at the root, and it has to be
+         * able to be: nearly all of what Renault spends in a table is that one
+         * call, and masks built on the second gain nothing (#1118). What it
+         * leaves to the live set is a table with very wide columns and very
+         * narrow domains, where nearly every tuple is dead from the start and
+         * the masks would be mostly for values nothing can take.
+         */
+        unsigned long long support_tests = 0;
         bool decided = false;
         bool built = false;
 

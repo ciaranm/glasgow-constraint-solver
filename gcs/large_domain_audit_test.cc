@@ -247,6 +247,27 @@ namespace
         return result;
     }
 
+    struct TableAlgorithmCase
+    {
+        string suffix;
+        TableAlgorithm algorithm;
+    };
+
+    auto table_algorithms() -> vector<TableAlgorithmCase>
+    {
+        return {{"/auto", table::Auto{}}, {"/live", table::LiveSet{}}, {"/compact", table::CompactTable{}}};
+    }
+
+    // Enough tuples over two variables for table::Auto to run a compact table,
+    // with every value at the bottom of the wide range.
+    auto many_tuples() -> SimpleTuples
+    {
+        SimpleTuples tuples;
+        for (int i = 0; i < 64; ++i)
+            tuples.push_back({Integer{i}, Integer{i % 8}});
+        return tuples;
+    }
+
     auto all_probes() -> vector<Probe>
     {
         vector<Probe> probes;
@@ -825,6 +846,19 @@ namespace
             SimpleTuples tuples{{1_i, 1_i}, {1000000_i, 1000000_i}};
             p.post(Table{v, tuples});
         });
+        for (const auto & c : table_algorithms())
+            add("Table/many-tuples" + c.suffix, Expect::Clean, [algorithm = c.algorithm](Problem & p) {
+                // Two tuples, as above, are too few for the domains to be
+                // rasterised or for a compact table to be used, and both of those
+                // visit every value of a domain. So the domains have to be cut
+                // down to the table before either, not just before the support
+                // scan (#1116).
+                p.post(Table{wide(p, 2), many_tuples()}.with_algorithm(algorithm));
+            });
+        add("Table/one-tuple-compact", Expect::Clean, [](Problem & p) {
+            // A forced compact table rasterises however few tuples there are.
+            p.post(Table{wide(p, 2), SimpleTuples{{1_i, 1_i}}}.with_algorithm(table::CompactTable{}));
+        });
         add("NegativeTable", Expect::Clean, [](Problem & p) {
             // Genuinely clean rather than merely unreached: it is watched-literal
             // over tuples and never iterates a domain, so it takes none of the
@@ -1342,7 +1376,7 @@ TEST_CASE("Large domain proof sizes")
         return v;
     };
 
-    const auto probes = vector<SizeProbe>{
+    auto probes = vector<SizeProbe>{
         {"GlobalCardinality/confined",
             [&](Problem & p) {
                 // Every variable is confined to the hall set, which is what puts
@@ -1385,6 +1419,16 @@ TEST_CASE("Large domain proof sizes")
                 p.post(Plus{ends(), ends(), p.create_integer_variable(wide_lo, probe_width * 2_i)}.with_consistency(consistency::GAC{}));
             }},
     };
+
+    for (const auto & c : table_algorithms())
+        probes.push_back({"Table" + c.suffix, [&, algorithm = c.algorithm](Problem & p) {
+                              // A table whose values are all at one end of the wide range. The
+                              // compact table's filter removes one value at a time, so unless
+                              // the domain has been cut down to the table first, this costs
+                              // about 34 lines for every value of the range (#1116).
+                              auto x = p.create_integer_variable(wide_lo, probe_width);
+                              p.post(Table{{x, p.create_integer_variable(0_i, 0_i)}, many_tuples()}.with_algorithm(algorithm));
+                          }});
 
     auto restore = probe_width;
     probe_width = width;

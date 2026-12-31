@@ -4,11 +4,12 @@
 > **Audited** 2026-09-27 at `c9ceea25`; re-audited 2026-10-08 at `0a5b4ec6`
 > for #1115 and #1117 ·
 > **Open issues** filed from this audit: a wide domain is still walked value
-> by value on three paths, one of them on every call (#1116), and
-> `table::Auto` no longer picks the faster arm on Renault (#1118). **Fixed
-> since the audit**: #1115 (overlapping tuples made the proof's solution
-> lines fail), by #1202, and #1117 (extreme tuple values overflowed
-> arithmetic or threw `IntegerOverflow` or a `ProofError`), by #1215; see
+> by value, on every call, on a column where some tuple has a wildcard (#1116;
+> its other two paths are fixed). **Fixed
+> since the audit**: #1118 (`table::Auto` did not pick the faster arm on
+> Renault), by comparing costs instead of counting wakes; #1115 (overlapping
+> tuples made the proof's solution lines fail), by #1202, and #1117 (extreme
+> tuple values overflowed arithmetic or threw `IntegerOverflow` or a `ProofError`), by #1215; see
 > [Re-audit, 2026-10-08](#re-audit-2026-10-08). Already open and touching
 > this family: #503 (the engine, which is where the remaining gap to Gecode
 > is), #364 (incrementality survey), #833 (large domains), #131 (a generic
@@ -63,21 +64,16 @@ clause, watched by two literals.
 Three things to know before touching it.
 
 - **The algorithm choice is invisible to every front end.** `table::Auto` is the
-  default and the only setting MiniZinc, XCSP3 or `gcspy` can reach. It watches
-  32 wakes and then switches to a compact table (bitsets) where the live set is
-  big and dense enough. Against Gecode on the same tree, `Table`'s search is
+  default and the only setting MiniZinc, XCSP3 or `gcspy` can reach. It runs a
+  compact table (bitsets) from the call where building one costs no more than
+  the live set could already have cost, usually the first. Against Gecode on the same tree, `Table`'s search is
   1.1–1.3× slower on Crossword, 2× on Dubois and 1.4–4.2× on the synthetic
   matrix. End to end it is ahead on most Renault and Kakuro instances, whose
   cost is posting, but 1.8× behind on the two small Renaults. #508's measurements
   put most of what remains in the engine (#503), not the table.
 - **A wide domain is trimmed to the table's values once, at the root**, which is
-  what keeps a `0..10^9` variable from costing its width. There are four ways
-  round the trim.
-  - It runs after the domain rasteriser, so a table of eight or more tuples,
-    or any table under a forced `table::CompactTable`, still walks the whole
-    of a variable's domain once, on a column the rasteriser accepts.
-  - It runs only on the live-set path, so a forced `table::CompactTable`
-    removes every out-of-range value separately, at about 34 proof lines each.
+  what keeps a `0..10^9` variable from costing its width. It comes before
+  anything that walks a domain, under every algorithm. Two things to know:
   - It never touches a column where any tuple has a wildcard. While a
     wildcard row there is live, the support scan walks the whole domain **on
     every call**, even with only two tuples and under the default algorithm.
@@ -190,15 +186,19 @@ anything else is a compile-time error.
 - `table::CompactTable` keeps them in a bitset, with a support mask per (column,
   value), and removes the tuples that used a value as the value goes. It costs
   what changed. It is forced from the first call.
-- `table::Auto`, **the default**, runs the live set and watches. After 32 wakes
-  it switches to the compact table if the mean live count over those wakes is
-  at least 16 and at least one in 64 of the tuples, so that a bitset's words are
-  worth scanning. A table of fewer than 64 tuples never gets the state that
-  would let it switch. The thresholds and their measurements are in the
-  comments on `ExtensionalCompactTable` (`extensional_utils.hh:237-273`), from
-  #804. **Re-measured here, they no longer pick the better arm everywhere**:
-  forced compact is 2.2× faster end to end on Renault, which `Auto` never
-  switches on (see [Developer commentary](#developer-commentary)).
+- `table::Auto`, **the default**, compares two costs on each call. One is the
+  support tests the live set may have had to make so far: live tuples times
+  domain values, added up over the calls. The other is the number of words the
+  masks take. It runs the live set until the first reaches the second, and the
+  compact table from then on (`ExtensionalCompactTable::support_tests`). For
+  most tables that is the first call. The exception is a table whose columns
+  are at least 64 times wider than the domains, nearly all of it dead from the
+  start, where the masks would be large and mostly unused. Masks another
+  constraint over the same tuples has already built are free, so it takes them
+  at once. A table of fewer than 64 tuples never gets the state that would let
+  it switch. Until #1118 the rule was a wait of 32 wakes and two thresholds on
+  the live count; see [Developer commentary](#developer-commentary) for why it
+  changed.
 
 The compact table cannot run on a column holding a wildcard, on a column whose
 values span more than 4,096 (64 words), or where the masks would exceed 16M
@@ -207,10 +207,10 @@ for every constraint over that tuple set.
 
 **The option never changes the OPB model or the search tree**: the three
 algorithms write byte-identical `.opb` files, and every table test and
-benchmark instance explores the same nodes under each. It **does change the
-proof** when a domain extends past its column's range, which the header comment
-on `TableAlgorithm` says it never does: see [Interval
-efficiency](#interval-efficiency). No front end exposes the option. Only the
+benchmark instance explores the same nodes under each. Nor does it change the
+proof, as the header comment on `TableAlgorithm` says. Until the root trim ran
+on every path it did, when a domain extended past its column's range: see
+[Interval efficiency](#interval-efficiency). No front end exposes the option. Only the
 `tables` example (`--table`) and the benchmark driver do.
 
 There is no `with_consistency`. `Table` is always generalised arc consistent;
@@ -224,7 +224,7 @@ tuple entry a constant cannot take gives that tuple's flag a unit row
 `¬flag ≥ 1` (`table.cc:199-200`), and a matching entry is left out of the
 flag's rows. Both views and constants are tested
 (`table_constraint_view_mixed`, `negative_table_constraint_view_mixed`, and,
-since #1202, `run_constant_table_test`, `table_test.cc:191`, which posts a real
+since #1202, `run_constant_table_test`, `table_test.cc:192`, which posts a real
 `ConstantIntegerVariableID` with a tuple it rules out).
 
 **The proof handles views.** Every rule states literals on the positions as
@@ -455,7 +455,7 @@ agreeing on the table rows, that gap is closed.
   constraints over one tuple set find one set of masks).
 
 **The first propagator call** does the rest. It is at the root, which the
-marker that says the trim below is done (`ExtensionalResidues::initialised`)
+marker that says the trim below is done (`ExtensionalDomainBitmaps::initialised`)
 relies on, since it is not backtracked. `AutoTable`, which searches before the
 real root does, propagates there first for that reason (#1378).
 
@@ -467,10 +467,13 @@ real root does, propagates there first for that reason (#1378).
 - It sizes the residue rows by the column's table range. They used to be
   sized by the variable, and three `0..10^9` columns asked for 12 GB (#833's
   work, per the code's comment).
-- **This trim runs only on the live-set path, and after the rasteriser**, which
-  is the root-width finding (#1116). It also skips any column where a tuple
-  has a wildcard, live or not. `tuple_value_set` reads the whole tuple list,
-  so a wildcard row that is already dead at the root still blocks the trim.
+- **This trim comes before anything that walks a domain**, whichever algorithm
+  is about to run: `trim_to_table` is called as soon as the columns' ranges are
+  known. Until then it ran only on the live-set path and after the rasteriser,
+  which was the root-width finding (#1116). It still skips any column where a
+  tuple has a wildcard, live or not. `tuple_value_set` reads the whole tuple
+  list, so a wildcard row that is already dead at the root still blocks the
+  trim.
 
 **`NegativeTable`** installs an initialiser that walks every tuple once, at the
 default priority, looking for a tuple already violated or unit against the
@@ -489,7 +492,7 @@ watches per tuple.
 | `NegativeTable` watched propagator | `scope_only` on every position, plus refined watches on `x_i = t[i]` armed at run time | derived as every position; **the truth is none** | 6, 7 | always, even with no tuples | not claimed, and not idempotent | no |
 
 **Idempotence.** `propagate_extensional` claims it on both paths, and the claim
-is argued in the code (`extensional_utils.cc:905-916`). A value survives only
+is argued in the code (`extensional_utils.cc:922-933`). A value survives only
 if a live tuple matches it, and a live tuple's own entries are all still in
 domain, so a re-run finds everything still supported. A repeated variable breaks
 that: a tuple can be feasible position by position but not as an assignment.
@@ -520,8 +523,9 @@ barely runs, and the compact table is exercised only when forced. A second
 run with up to 119 tuples (`gacbf_big.cc`, 1,500 instances, seed 7), which
 makes the rasteriser run and the forced compact table work on tables above 64
 tuples, found the same: no mismatch, and no non-GAC node with distinct
-variables under any of the three settings. In that second run `Auto`
-reached its 32-wake decision on 79 instances and switched to the compact
+variables under any of the three settings. In that second run `Auto`, under
+the rule it had before #1118, reached its 32-wake decision on 79 instances
+and switched to the compact
 table on 18 of them, counted with a local print at the decision
 (`tmp/fd-table/autoswitch/`, never committed); the result was the same on
 those. `NegativeTable` had non-GAC nodes with distinct variables on 36 of
@@ -533,7 +537,7 @@ those 1,500 instances, and none in the smaller sample.
 |---|---|---|
 | live set (`ExtensionalLiveTuples`) | only its size | every deeper removal swaps within `[0, size)`, so restoring the size re-admits exactly the tuples dropped since. Order within the live region changes, which changes only which witness is found first |
 | residual supports (`ExtensionalResidues`) | no | a stale residue is re-checked before use and re-sought if dead; a backtrack only makes more tuples live |
-| the root trim's marker (`ExtensionalResidues::initialised`) | no | because the first call is at the real root, which `AutoTable` ensures by propagating there before its own search (#1378) |
+| the root trim's marker (`ExtensionalDomainBitmaps::initialised`) | no | because the first call is at the real root, which `AutoTable` ensures by propagating there before its own search (#1378) |
 | rasterised domains (`ExtensionalDomainBitmaps`) | no | scratch, rebuilt at the top of every call that uses it |
 | compact table: live words, their index, previous domains | through a propagator-owned undo trail and one backtracked trail mark | unwound lazily at the top of the next call. Nothing reads the arrays in between, so this is exact. Two constraint-state slots cost Dubois 14% before the limit moved onto the trail (#804) |
 | support masks (`ExtensionalSupportMasks`) | no | read-only once built, and shared per tuple set |
@@ -579,8 +583,8 @@ not close the gap to Gecode, and it put the remaining time in the engine
   fact-check). A wide domain is handled by the root trim: once
   trimmed, every later walk on that column is bounded by the table. The trim
   never runs on a column where some tuple has a wildcard, so there the support
-  scan stays proportional to the domain on every call. That and the other two
-  exceptions are in [Interval efficiency](#interval-efficiency).
+  scan stays proportional to the domain on every call: see [Interval
+  efficiency](#interval-efficiency).
 - **Tuple values must lie in `S`** (#1215). `Table` and `NegativeTable` call
   `innards::require_bounded` on every tuple value in their constructors,
   wildcard tuples included (`table.cc:53`, `negative_table.cc:125`), and throw
@@ -594,8 +598,8 @@ not close the gap to Gecode, and it put the remaining time in the engine
   anything wider than an `int` first (#1217).
 
   With every input in range, `extensional_utils.cc`'s arithmetic, unchanged
-  since the audit, cannot overflow: a column's span (`:617`) is at most
-  `2 · (2^60 − 1)`, and the rasteriser's offset `value − base` (`:677`), a
+  since the audit, cannot overflow: a column's span (`:698`) is at most
+  `2 · (2^60 − 1)`, and the rasteriser's offset `value − base` (`:752`), a
   position's value less the column's least tuple value, is at most
   `3 · (2^60 − 1)` in magnitude. That is an argument from the bounds, not a
   sanitizer run. In-range edges verify: `integer_ranges_test` solves a `Table`
@@ -608,13 +612,13 @@ not close the gap to Gecode, and it put the remaining time in the engine
   values at the ends of `S`, all verify
   (`tmp/fd871-comments-1008/tables/probes/table_edges.cc`). So does the
   rasteriser's own shape: eight column values clustered at one end of `S`
-  (span 7, so the column is rasterisable and `:677` runs), against
+  (span 7, so the column is rasterisable and `:752` runs), against
   `x ∈ 0..1000` (no solution) and against `x` within 1,000 of that end (eight
   solutions), at both ends, under the default algorithm and a forced
   `table::CompactTable` (`raster_edge.cc`, from the fact-check; all eight
   proofs verify). `table_edges.cc`'s `far8top` and `far8bot` shapes, a column
   spanning `0..6` and one end of `S`, are wider than 64 words, so the
-  rasteriser skips that column (`extensional_utils.cc:617-620`).
+  rasteriser skips that column (`extensional_utils.cc:698-701`).
 
   **Before #1214 and #1215** (#1117, at `c9ceea25`): variables were capped at
   `±2^61`, tuple values and view offsets were not capped at all, and
@@ -649,7 +653,7 @@ not close the gap to Gecode, and it put the remaining time in the engine
    - **The root trim** is width-free: bounds for a rasterisable column, and
      `each_interval_minus` against the column's distinct values otherwise. The
      second costs `|T| log |T|` to build.
-   - **The support scan** (`for_each_value_mutable`, `extensional_utils.cc:864`)
+   - **The support scan** (`for_each_value_mutable`, `extensional_utils.cc:881`)
      is a genuine per-value scan. It is how generalised arc consistency finds an
      unsupported value. Once the root trim has run it is bounded by the column's
      range (at most 4,096) or by its distinct values, **but not on a column
@@ -679,30 +683,22 @@ not close the gap to Gecode, and it put the remaining time in the engine
      unpinned.
      A guard build trips on all three shapes at W = 2·10^5, in
      `for_each_value_mutable`, under all three algorithms. A one-row
-     `{(1, 1)}` control neither trips nor grows under the default algorithm or
-     a forced `LiveSet`. A forced `CompactTable` trips on it too, in the
-     first path's rasteriser walk (`extensional_utils.cc:670`), which on the
-     compact path runs on every call with no eight-tuple gate, before the
-     compact dispatch at `:683` and before any trim. That is how one tuple
-     reaches it. The per-value removals that follow are the second path. They
-     empty the out-of-range values at the root, before the first solution, so
-     only the root call walks the full domain
+     `{(1, 1)}` control neither trips nor grows, under any algorithm (under a
+     forced `CompactTable` it did both until the root trim came first)
      (`tmp/fd-table/codex-r1/wild.cc`).
-   - **The compact filter** (`:535`) walks the same values.
-   - **The rasteriser** (`:670-681`, `for_each_value_immutable`) visits every
+   - **The compact filter** (`:558`) walks the same values.
+   - **The rasteriser** (`:751`, `for_each_value_immutable`) visits every
      value of each usable column's domain **whenever it runs**: on every
      compact-path call, and on live-set calls with eight or more live tuples.
-     After the root trim that is bounded by the table. **At the root it runs
-     before the trim**, so a table of eight or more tuples walks the whole of
-     each domain once, on every column it accepts (no wildcard, table range
-     at most 4,096 values). Release, 3 variables, 8 tuples: 0.39 s at width
-     10^8 and 3.93 s at 10^9 (`probes/wide8.cc`). Over the widest legal
-     domain, all of `S` (about ±1.15·10^18 since #1214; ±2^61 at the audit),
-     that rate means it does not finish in any useful time, with or without
-     proofs, whatever the tuple values.
-     A guard build trips as soon as one call visits more than 100,000 values
-     (at width 10^5 and above). A forced `table::CompactTable` never runs the
-     trim at all.
+     The root trim comes first, so that is bounded by the table.
+   - **Until the trim came first**, both of those walked the whole declared
+     domain at the root (#1116). A table of eight tuples took 0.39 s at width
+     10^8 and 3.93 s at 10^9 (`probes/wide8.cc`, `c9ceea25`), and a forced
+     `table::CompactTable` never ran the trim at all. #1118 made the compact
+     table the usual choice under `table::Auto`, which would have put the second
+     on the default path, so the two were fixed together. With 100 tuples of
+     `x ∈ 0..99` against `x ∈ 0..W`, enumerating without proofs now takes about
+     0.35 ms at W = 10^6 and at 10^9, where it took 1.7 ms and 1.3 s.
    - **`NegativeTable`** never walks a domain: one `literal_is_entailed` per
      position per visited tuple.
 2. **Reasons.** Both classes build `generic_reason` over the whole scope once,
@@ -712,14 +708,16 @@ not close the gap to Gecode, and it put the remaining time in the engine
      its reason;
    - a `NegativeTable` unit verifies with the removed variable's own bounds
      removed.
-3. **Proofs.** One RUP per removed value, and the root trims one per run. With
-   a forced `table::CompactTable` over a domain wider than its column, the
-   filter removes every out-of-range value separately. Each removal costs about
-   34 proof lines, because its reason names a range literal and the
-   range-literal layer re-derives an interval partition each time (at width
+3. **Proofs.** One RUP per removed value, and the root trims one per run.
+
+   **The trim is what keeps this independent of the width.** Before it ran on
+   the compact path, a forced `table::CompactTable` over a domain wider than its
+   column removed every out-of-range value separately. Each removal cost about
+   34 proof lines, because its reason named a range literal and the
+   range-literal layer re-derived an interval partition each time (at width
    10^3: 23,890 `red`, 20,892 `rup`, 5,990 `pol` and 47,768 `core` lines for
-   about 3,000 removals). Bytes grow faster than lines, about quadratically
-   in the width, because the partition steps list every `=` literal in the
+   about 3,000 removals). Bytes grew faster than lines, about quadratically
+   in the width, because the partition steps listed every `=` literal in the
    range (about 245 bytes a line at 10^3, 2.2 KB at 10^4):
 
    | width | lines | bytes |
@@ -728,9 +726,11 @@ not close the gap to Gecode, and it put the remaining time in the engine
    | 10^3 | 101,558 | 24.9 MB |
    | 10^4 | 1,019,558 | 2.27 GB |
 
-   The live set writes 207 lines at every one of these widths. This is the only
-   difference between the algorithms' proofs that this audit found. There is no
-   width gate.
+   The live set wrote 207 lines at every one of these widths. This was the only
+   difference between the algorithms' proofs that this audit found, and it is
+   gone: on the 100-tuple table above, all three write the same 11,294-line file,
+   byte for byte, at W = 1,000, and the same again at W = 10,000, where the
+   compact table used to write 347,852 lines (743 MB). There is no width gate.
    The gap trim's per-run form was checked flat: 124 lines at widths 2·10^6 and
    10^9 (`probes/gap.cc`).
 
@@ -743,9 +743,7 @@ not close the gap to Gecode, and it put the remaining time in the engine
    `CompactTable` write byte-identical proofs. The two-row table with
    `y ∈ 1..1` writes 3,342
    lines (187 KB) at W = 100 and 33,942 lines (8.3 MB) at W = 1,000. The
-   one-row control writes 37 lines at both under the default algorithm. A
-   forced `CompactTable` writes 3,340 and 33,940 lines on it, by the second
-   path. The ten-table search writes 15,529
+   one-row control writes 37 lines at both. The ten-table search writes 15,529
    lines (734 KB) at W = 100 and 54,229 lines (9.5 MB) at W = 1,000, across its
    1,023 solutions. Every one of these proofs verifies, as a complete
    enumeration.
@@ -761,20 +759,19 @@ not close the gap to Gecode, and it put the remaining time in the engine
      with no `red`, so they introduce no new range-literal definitions.
 
    The whole proof has 8,004 `red` lines out of 54,229.
-4. **The audit lane.** Three rows, `Table`, `Table/sparse` and `NegativeTable`,
-   all pinned `Clean` and all still `Clean` on a guard build at `c9ceea25`. None
-   in the proof-size case. **The axes they do not vary:**
-   - the tuple count across `min_live` (all post two tuples, so the rasteriser
-     never runs);
-   - the algorithm (all default);
+4. **The audit lane.** Seven rows, all pinned `Clean`: `Table`, `Table/sparse`,
+   `NegativeTable`, `Table/many-tuples` under each of the three algorithms, with
+   64 tuples, and `Table/one-tuple-compact`. The last four trip on the code
+   before the trim came first. The proof-size case, which runs in the ordinary
+   suite, has the 64-tuple table under each algorithm: 803 lines, against 338,638
+   before for `table::Auto`. **The axes they do not vary:**
    - holes;
    - views;
    - wildcards (all post `SimpleTuples`);
    - the other callers of the helper.
 
-   Moving either of the first two trips the guard (#1116), and so does a
-   wildcard column over the wide domain, with two tuples and the default
-   algorithm.
+   A wildcard column over the wide domain trips the guard (#1116), with two
+   tuples and the default algorithm.
 
 ## Inference catalogue
 
@@ -859,9 +856,8 @@ where JP 3.3 states one value.
 
 - **Infers** — `x ≥ lo` and `x < hi + 1`, where `[lo, hi]` is the range of
   values `x`'s column holds.
-- **Fires when** — the first live-set call, for each column with no wildcard
-  whose range fits 64 words. That call is at the root. It
-  does not run under a forced `table::CompactTable`.
+- **Fires when** — the first call, under any algorithm, for each column with no
+  wildcard whose range fits 64 words. That call is at the root.
 - **Strength** — `partial`: a bound on each rasterisable column.
 - **Algorithm** — two comparisons per column.
 - **Why it is true** — a value outside the column's range is in no tuple.
@@ -909,7 +905,7 @@ where JP 3.3 states one value.
 
 - **Infers** — `x ∉ [a, b]` for each maximal run of `x`'s domain that its
   column does not hold.
-- **Fires when** — the first live-set call, for each column with no wildcard
+- **Fires when** — the first call, for each column with no wildcard
   whose range is **too wide** to rasterise. As for rule 2, that call is at the
   root.
 - **Strength** — `partial`: every column value outside the table removed, on
@@ -948,7 +944,7 @@ where JP 3.3 states one value.
   then each value's residue is checked and, if stale, the live tuples are
   scanned; `O(live × k)` per call plus a scan per value whose residue died.
   A column where some tuple has a wildcard has no residue row
-  (`extensional_utils.cc:831-834`), so every value of its domain is scanned
+  (`extensional_utils.cc:848-851`), so every value of its domain is scanned
   against the live tuples on every call.
   Compact: word-parallel filtering by the removed or kept values' masks, then
   one mask test per value against the live words.
@@ -1053,7 +1049,7 @@ where JP 3.3 states one value.
 
 | Lane | What it covers |
 |---|---|
-| `table_constraint`, `table_constraint_view_mixed`, `…_view_mixed_late` (`table_test`) | hand-written two- and three-variable tables, empty tables, fixed variables (#254), negative values and wildcards, under **all three algorithms**, with **GAC checked at every node** (`solve_for_tests_checking_gac`). Since #1202 also two tables with duplicate rows and two whose wildcard rows overlap, each with solutions two rows match (`table_test.cc:274-277`, `:290-294`). In the bare lane only: `run_constant_table_test` (`:191`), a real constant position that rules out some tuples, with a duplicate row, since #1202, solutions only; random four-variable tables of 120 and 400 tuples over `0..7`, which the test's comment names as the only place `Auto` switches mid-search, so that the compact table is handed the live set and later re-seeded from scratch; and two repeated-variable shapes, solutions only |
+| `table_constraint`, `table_constraint_view_mixed`, `…_view_mixed_late` (`table_test`) | hand-written two- and three-variable tables, empty tables, fixed variables (#254), negative values and wildcards, under **all three algorithms**, with **GAC checked at every node** (`solve_for_tests_checking_gac`). Since #1202 also two tables with duplicate rows and two whose wildcard rows overlap, each with solutions two rows match (`table_test.cc:284-287`, `:300-304`). In the bare lane only: `run_constant_table_test` (`:191`), a real constant position that rules out some tuples, with a duplicate row, since #1202, solutions only; random four-variable tables of 120 and 400 tuples over `0..7`, which the test's comment names as the only place `Auto` switches mid-search, so that the compact table is handed the live set and later re-seeded from scratch; and two repeated-variable shapes, solutions only |
 | `negative_table_constraint`, `…_view_mixed`, `…_view_mixed_late` | hand-written tables, duplicates, all-forbidden, fixed variables, wildcards and repeated variables, **solutions only**, which is right, since it is not GAC |
 | `table_shared_tuples_test` | tuple storage shared rather than copied, for both classes; one support-mask set for three compact tables over one tuple set; shared and unshared masks give the same 336 solutions |
 | `tables`, `tables_live`, `tables_compact` | the example under each algorithm, verified. Its tables are under 64 tuples, so `Auto` never switches there |
@@ -1065,7 +1061,7 @@ where JP 3.3 states one value.
 | `xcsp_extension_overlap` | since #1202, the first `<extension>` lane: overlapping wildcard supports and an exact duplicate in a `<group>` whose second member takes `extensionAs`, and a unary extension with a duplicate; solutions against ACE's, and the proof verified |
 | `xcsp_range_tuple_past_int32`, `xcsp_range_tuple_int_max` | since #1217: a support past `int`, and `2147483647`, refused rather than misread |
 | `integer_ranges` (`integer_ranges_test`) | since #1215: a `Table`, wildcard `Table` or `NegativeTable` tuple value one past either end of `S` is refused, and the ends are accepted (`integer_ranges_test.cc:162-164`); since #1214, a `Table` whose rows name both ends of `S`, over positions at one end of `S`, plain, negated or offset by an end of `S`, in six configurations, against brute force, with and without proofs (`:324-336`) |
-| `large_domain_audit_test` rows `Table`, `Table/sparse`, `NegativeTable` | see [Interval efficiency](#interval-efficiency) |
+| `large_domain_audit_test` rows `Table`, `Table/sparse`, `Table/many-tuples/…`, `Table/one-tuple-compact`, `NegativeTable`, and its proof-size rows `Table/…` | see [Interval efficiency](#interval-efficiency) |
 
 VeriPB runs in the data-driven lanes when it is on the path. The lanes are
 seeded (`--seed`), and the idempotence-claim checker is on in `table_test`'s.
@@ -1091,17 +1087,18 @@ still fire on those six runs only.
   under the default algorithm and a forced compact table, was probed by hand
   ([Robustness and limits](#robustness-and-limits)).
 - **Rule 3 with proofs.**
-- **A table of eight or more tuples, a forced compact table, or a column
-  holding a wildcard, over a wide domain** (see the audit lane). Nothing
+- **A column holding a wildcard, over a wide domain** (see the audit lane). Nothing
   either loses or restores the last live wildcard row during search over a
   wide domain.
 - **`NegativeTable`'s strength**, deliberately: no consistency level is checked
   for it.
 - **Mutation lanes:** none in the tree. The four refusals above were run by
   hand.
-- **Whether `Auto` actually switches** in those random-table rows, capped or
-  uncapped, was not checked here. There is no statistic for it: `Table` reports
-  none, where `AutoTable` does (`compact_table`).
+- **Whether `Auto` actually switches** in a given test. `table_test`'s big
+  random tables were checked by hand for #1118: without dead tuples `Auto`
+  switches on the first call, and with them below the root, after which the
+  search backtracks above the switch. There is no statistic for it: `Table`
+  reports none, where `AutoTable` does (`compact_table`).
 
 ### Benchmarks and examples
 
@@ -1327,11 +1324,6 @@ Propagation strength does not change with proofs on, for any rule.
 - A tuple value outside `S` is refused with `IntegerOverflow` when the
   `Table` or `NegativeTable` is constructed (#1215), even where a view could
   take it.
-- A `Table` of eight or more tuples, or any `Table` under a forced
-  `table::CompactTable`, over a very wide variable spends time proportional to
-  the width once, at the root, and over all of `S` it does not finish. With
-  `table::CompactTable` forced, whatever the tuple count, it also writes about
-  34 proof lines per value, whose size grows with the width.
 - A `Table` whose tuples have a wildcard in a column over a very wide variable
   spends time proportional to the width on every call, under any algorithm and
   with any number of tuples, until the node where the last live wildcard row
@@ -1347,9 +1339,6 @@ Propagation strength does not change with proofs on, for any rule.
   the engine (#503). On Renault its search is 6–47× slower, which posting
   more than makes up for on six instances but not on Renault-small and
   Renault-small-pos (1.8× end to end). Measured at `c9ceea25`.
-- `table::Auto` runs the live set on a table woken only a few times, however
-  large, so Renault-like instances run 2× slower than they could (at
-  `c9ceea25`).
 
 ### Next steps
 
@@ -1365,12 +1354,11 @@ Propagation strength does not change with proofs on, for any rule.
    `yumi-static`'s six large tables. It would cut OPB rows and propagation
    work, and would not reach XCSP3's duplicates, which arrive as
    `SharedWildcardTuples`. Not filed.
-2. **Fix the root-width walks (#1116).** Running the root trim before the
-   rasteriser and before the compact dispatch fixes the first two paths. It is
-   a small change that closes a guard trip on the default path, and it makes
-   the "same proof under every algorithm" contract true. **It does not touch
-   the wildcard path**, which moving the trim leaves as it is: the trim
-   skips a wildcard column, and so do the rasteriser and the residues.
+2. **Fix the root-width walks (#1116).** **Partly done**, with #1118: the root
+   trim runs before the rasteriser and before the compact dispatch, which fixes
+   the first two paths and makes the "same proof under every algorithm" contract
+   true. **The wildcard path is left**: the trim skips a wildcard column, and so
+   do the rasteriser and the residues.
    - While a wildcard row is live, that row supports every value, so the scan
      could skip the column without visiting any value.
    - Once the last live wildcard row in a column dies, the column needs a trim
@@ -1379,7 +1367,7 @@ Propagation strength does not change with proofs on, for any rule.
    - Anything cached for either case has to stay right across backtracking,
      which restores the wildcard rows.
 
-   Audit rows: eight tuples; each algorithm; a live wildcard over a wide
+   Audit rows still wanted: a live wildcard over a wide
    domain; a wildcard row already dead at the root; and one lost and
    restored during search. The last is a proposed regression case, not one
    the probes here time on its own.
@@ -1489,11 +1477,8 @@ Propagation strength does not change with proofs on, for any rule.
    `extensionAs`. **Mostly done by #1202**: `xcsp_extension_overlap` covers
    supports, `*`, `extensionAs` (through a `<group>`) and duplicates. What is
    left is a lane for `<conflicts>`.
-7. **Revisit `Auto`'s rule (#1118).** Forced compact
-   is 2.2× faster on Renault, where the wake-count gate never lets `Auto`
-   decide. A per-wake cost estimate (live tuples × arity against the mask
-   build) might separate Renault from Dubois. Costs a benchmarking session;
-   buys up to 2× on configuration instances.
+7. **Revisit `Auto`'s rule (#1118).** **Done**: it compares costs rather than
+   counting wakes, and is within noise of forced compact on Renault.
 8. **Fix the extreme tuple values (#1117).** **Done by #1215**, a different
    way from this item's proposal, which was to drop a row whose entry its
    posted position cannot take, in `prepare`. Instead every input, tuple
@@ -1518,12 +1503,12 @@ Propagation strength does not change with proofs on, for any rule.
   *Constraints* 16(4), 2011). Support is then not collected during that
   traversal, as STR1 does, but checked per value against a residue, with a
   fallback scan of the live list (residual supports: Lecoutre and Hemery,
-  IJCAI 2007; `extensional_utils.cc:864-900`). So: STR1's tuple pass plus
+  IJCAI 2007; `extensional_utils.cc:881-917`). So: STR1's tuple pass plus
   residue-based support checks. And Compact-Table (Demeulenaere,
   Hartert, Lecoutre, Perez, Perron, Régin and Schaus, CP 2016): the
   `table::CompactTable` path, including its choice between a delta update and
   a reset by whichever value set is smaller. The algorithms are theirs; the
-  lazy switch between them (`table::Auto`) and its thresholds are ours (#804).
+  lazy switch between them (`table::Auto`) and its rule are ours (#804, #1118).
 - **Negative tables:** two watched literals over one clause per forbidden tuple
   is the SAT solver's scheme applied tuple by tuple. It is weaker than
   generalised arc consistency for a conflict table, for which dedicated
@@ -1559,9 +1544,10 @@ Propagation strength does not change with proofs on, for any rule.
 
 ## Developer commentary
 
-**`Auto` against the forced arms, re-measured.** The header comment on
-`table::Auto` says it is within 2% of the better of the two forced arms
-everywhere except `srch_bin_d10_n20_s2`, where it is 4% behind (#804). The same
+**`Auto` against the forced arms, under the old rule.** This is what led to
+#1118; the paragraph after it says what replaced the rule. The header comment
+on `table::Auto` used to say it was within 2% of the better of the two forced arms
+everywhere except `srch_bin_d10_n20_s2`, where it was 4% behind (#804). The same
 harness, re-run at `c9ceea25` with the same pinning and tunables as [CPU
 performance](#cpu-performance) but in the earlier sitting (18:41–18:59), which
 may have overlapped other work, says otherwise
@@ -1580,14 +1566,45 @@ in every row.
 | srch_k5_d5_n12 | 0.3× | 1.0× |
 | enum_shared_k2_n12 | 1.0× | 0.7× |
 
-So `Auto` is right to leave the live set, by up to 3.9× on the matrix
+So `Auto` was right to leave the live set, by up to 3.9× on the matrix
 (`srch_k5_d5_n12`, 0.3509 s against 0.0889 s) and 4.7× on Crossword, and right
 to stay off compact on Dubois and the small enumeration instances. But it
-leaves 2.2–2.3× on the table on Renault. Renault wakes a table only a few times
-per search (about four for megane, per the code's comment), so `Auto` never
-reaches its 32-wake decision, and there a lazily built compact table pays even
+left 2.2–2.3× on the table on Renault. Renault wakes a table only a few times
+per search (about four for megane), so `Auto` never reached its 32-wake
+decision, and there a lazily built compact table pays even
 for so few wakes.
-It is also 5–15% behind forced compact on six of the thirteen `srch_*`
+It was also 5–15% behind forced compact on six of the thirteen `srch_*`
 instances. The doc comment was stale until #1396 corrected it, and the
-decision rule, which gates on wake count, cannot see Renault's case at all: few
-wakes, each over a very large live set. Filed as #1118.
+decision rule, which gated on wake count, could not see Renault's case at all:
+few wakes, each over a very large live set. Filed as #1118.
+
+**Why the rule compares costs (#1118).** Nearly all of what Renault spends in a
+table is the first call, where the live set looks for a support for every value
+among every tuple. Masks built on the second call gain nothing there, so no
+rule that watches first can work. Dubois never needed watching: its tables have
+four tuples, below the floor of 64. Building on the first call always would
+match forced compact on both, but on fifty tables of 20,000 tuples and 1,000-valued
+columns over four-valued domains it took 3.6× as long as the live set, and six
+times the memory of the whole process. Counting the support tests against the
+words in the masks keeps the live set there without a threshold to tune.
+Against the old rule on the same harness, 2026-12-31 on fataepyc-05, post and
+solve time together, best of three, one pinned core per instance:
+
+| instance | new / old (time) | new / old (instructions) |
+|---|---|---|
+| Renault-big-pos, Renault-master-pos | 0.53×, 0.53× | 0.53×, 0.54× |
+| Renault-megane-pos | 0.78× | 0.82× |
+| Crossword (three) | 0.92–0.98× | 0.85–0.98× |
+| Dubois-015 | 0.97× | 1.00× |
+| Kakuro (ten, all about a millisecond or less) | 0.96–1.06× | 0.96–1.01× |
+| the synthetic matrix | 0.84–1.02× | 0.87–1.02× |
+
+Node counts agree in every row. On seven MiniZinc Challenge models that post
+`Table`, the nodes reached in 20 s changed by −6% to +4%, both ways and with
+other work on the machine, so that is no evidence of a difference. The cost is
+memory: masks that used to wait for 32 wakes are now built at the root. They are
+still capped at 16M words, 128 MB, for each tuple set. An artificial 20 tables of
+50,000 tuples, whose five columns each hold values uniform over a range of 4,096,
+comes just under that cap in every table: 2.59 GB instead of 0.08 GB, stopping at
+the first solution, for no change in time. With 16 values a column spread over
+the same range it was 0.7 GB instead of 0.1 GB, for a solve seven times faster.
