@@ -182,6 +182,37 @@ auto run_malformed_tests() -> bool
     return ok;
 }
 
+// Variables declared far wider than anything the diagram reads, and a search
+// afterwards. The cost per node used to follow the declared width, too (#1339),
+// though nothing here measures that.
+auto run_wide_alphabet_test() -> bool
+{
+    // An even number of ones, over zeroes and ones.
+    constexpr int n = 8;
+    vector<vector<unordered_map<Integer, long>>> layers(n, {{{0_i, 0}, {1_i, 1}}, {{0_i, 1}, {1_i, 0}}});
+    layers[0].pop_back();
+    vector<long> nodes_per_layer(n + 1, 2);
+    nodes_per_layer[0] = 1;
+
+    Problem p;
+    auto vars = p.create_integer_variable_vector(n, -5000_i, 5000_i, "x");
+    p.post(MDD{vars, layers, nodes_per_layer, {0}});
+    bool all_even = true;
+    auto stats = solve(p, [&](const CurrentState & s) -> bool {
+        auto ones = 0_i;
+        for (const auto & v : vars) {
+            all_even = all_even && (s(v) == 0_i || s(v) == 1_i);
+            ones += s(v);
+        }
+        all_even = all_even && ones % 2_i == 0_i;
+        return true;
+    });
+    if (all_even && stats.solutions == (1 << (n - 1)))
+        return true;
+    println(cerr, "MDD wide alphabet: {} solutions, all even: {}", stats.solutions, all_even);
+    return false;
+}
+
 // The first decision leaves one of two paths through a very long, narrow graph,
 // so everything on the other dies in one cascade as deep as the sequence is
 // long. When the cascade was recursive this overflowed the native stack (#1351).
@@ -231,7 +262,7 @@ auto main(int argc, char * argv[]) -> int
 {
     establish_and_announce_seed(argc, argv);
 
-    if (! run_malformed_tests() || ! run_long_cascade_tests())
+    if (! run_malformed_tests() || ! run_wide_alphabet_test() || ! run_long_cascade_tests())
         return EXIT_FAILURE;
 
     for (bool proofs : {false, true}) {

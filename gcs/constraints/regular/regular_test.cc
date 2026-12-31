@@ -455,6 +455,43 @@ auto run_malformed_tests() -> bool
     return ok;
 }
 
+// Variables declared far wider than anything the automaton reads, and a search
+// afterwards. Every other wide case stops at the root. The cost per node used to
+// follow the declared width, too (#1339), though nothing here measures that.
+auto run_wide_alphabet_tests() -> bool
+{
+    // An even number of ones, over zeroes and ones.
+    vector<unordered_map<Integer, long>> transitions{{{0_i, 0}, {1_i, 1}}, {{0_i, 1}, {1_i, 0}}};
+    vector<long> final_states{0};
+    constexpr int n = 8;
+
+    auto run = [&](const string & name, const auto & post) -> bool {
+        Problem p;
+        auto vars = p.create_integer_variable_vector(n, -5000_i, 5000_i, "x");
+        post(p, vars);
+        bool all_even = true;
+        auto stats = solve(p, [&](const CurrentState & s) -> bool {
+            auto ones = 0_i;
+            for (const auto & v : vars) {
+                all_even = all_even && (s(v) == 0_i || s(v) == 1_i);
+                ones += s(v);
+            }
+            all_even = all_even && ones % 2_i == 0_i;
+            return true;
+        });
+        if (all_even && stats.solutions == (1 << (n - 1)))
+            return true;
+        println(cerr, "{} wide alphabet: {} solutions, all even: {}", name, stats.solutions, all_even);
+        return false;
+    };
+
+    bool ok = true;
+    ok = run("Regular", [&](Problem & p, const auto & vars) { p.post(Regular{vars, 2, transitions, final_states}); }) && ok;
+    ok = run("RegularLegacy", [&](Problem & p, const auto & vars) { p.post(RegularLegacy{vars, 2, transitions, final_states}); }) && ok;
+    ok = run("RegularBacchus", [&](Problem & p, const auto & vars) { p.post(RegularBacchus{vars, 2, transitions, final_states}); }) && ok;
+    return ok;
+}
+
 // The first decision leaves one of two paths through a very long, narrow graph,
 // so everything on the other dies in one cascade as deep as the sequence is
 // long. When the cascade was recursive this overflowed the native stack (#1351).
@@ -525,7 +562,7 @@ auto main(int argc, char * argv[]) -> int
 
     bool run_dup = view_wrap_config_is_effectively_bare(view_cfg, n_positions);
 
-    if (run_dup && ! run_long_cascade_tests())
+    if (run_dup && (! run_wide_alphabet_tests() || ! run_long_cascade_tests()))
         return EXIT_FAILURE;
 
     for (bool proofs : {false, true}) {

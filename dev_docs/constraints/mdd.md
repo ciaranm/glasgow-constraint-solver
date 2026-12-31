@@ -7,10 +7,11 @@
 > fixed by #1366) and #1333 (the constructor did not check node indices; with
 > `Regular`'s; fixed by #1476) ·
 > **Open issues** filed by this audit: #1336
-> (six kinds of MiniZinc shape the binding gets wrong), #1338 (the graph is
-> deep-copied at every search node; with `Regular`'s), #1339 (a wide declared
-> domain leaves one empty map entry per value for the rest of the search; with
-> `Regular`'s). Fixed since: #1351 (the degree cascade recursed once per
+> (six kinds of MiniZinc shape the binding gets wrong) and #1338 (the graph is
+> deep-copied at every search node; with `Regular`'s).
+> Fixed since: #1339 (a wide declared
+> domain left one empty map entry per value for the rest of the search; with
+> `Regular`'s); #1351 (the degree cascade recursed once per
 > layer and could exhaust the native stack on a long sequence; with `Regular`'s); #1353 (each removal copied the call's whole reason, proofs off
 > too), by #1445.
 > Commented on: #1070 (the always-true declared-bound literals in
@@ -59,10 +60,10 @@ Four things to know before touching it.
 - **Everything is per value of the declared domain.** `prepare()` puts every
   declared value into a `std::set`, proofs or not; the OPB has a row per node
   and value of each variable's declared domain (#842); the root removes
-  out-of-alphabet values one at a time; and two lookups leave one empty map
-  entry per declared value in the graph for the rest of the search (#1339):
-  twelve variables over `0..10⁵` with a 0/1 diagram take 66.5 s where `0..1`
-  takes 0.023 s, with the same numbers of nodes and solutions.
+  out-of-alphabet values one at a time; and, until #1339, two lookups left one
+  empty map entry per declared value in the graph for the rest of the search:
+  twelve variables over `0..10⁵` with a 0/1 diagram took 66.5 s where `0..1`
+  took 0.023 s, with the same numbers of nodes and solutions.
 
 ## What it is
 
@@ -77,7 +78,7 @@ An assignment is accepted when, starting at node 0 of layer 0, every
 after `vars[n − 1]` is in `accepting_terminals`. Node 0 of layer 0 is the root;
 there is no separate "true" node, and any subset of the last layer can accept.
 
-The constructor (`mdd.cc:443–479`) checks that `nodes_per_layer` has `n + 1`
+The constructor (`mdd.cc:450–486`) checks that `nodes_per_layer` has `n + 1`
 entries and starts with 1, that `layer_transitions` has `n` layers and each has
 exactly `nodes_per_layer[i]` node maps, and every transition value against
 `±(2⁶⁰ − 1)` (`require_bounded`, since #1215). Since #1333 it also checks that
@@ -89,7 +90,7 @@ used to be accepted and never read; they are now refused.
 - **No variables:** `nodes_per_layer = {1}`, and the empty sequence is accepted
   exactly when 0 is accepting. With node indices in range that means an empty
   accepting list is unsatisfiable, which since #1366 GCS reports as an
-  initial contradiction (`mdd.cc:549-560`); before, it reported solutions
+  initial contradiction (`mdd.cc:556-567`); before, it reported solutions
   (#1329).
   An out-of-range terminal used to give the same wrong answer with proofs off
   and undefined behaviour with proofs on; the constructor now refuses it
@@ -242,7 +243,7 @@ exactly-one rows half-reified on the condition, as `Regular`'s would.
 ### OPB encoding
 
 With `N_i = nodes_per_layer[i]`, and `A_i` the layer's **alphabet**, the
-values of `vars[i]`'s declared domain (`mdd.cc:464–472`). An edge on a value
+values of `vars[i]`'s declared domain (`mdd.cc:471–479`). An edge on a value
 outside the domain gets no row: the row would only mention a literal that is
 already false, nothing in the proof uses it, and naming it would define order
 atoms that `cake_pb_cp`'s encoding does not have.
@@ -271,7 +272,7 @@ rest. That is why `Regular`'s non-deterministic failure above `Off` (#1332) cann
 happen here: a deterministic diagram leaves no flag
 unassigned.
 
-**Size**, from the emission code (`mdd.cc:477–514`):
+**Size**, from the emission code (`mdd.cc:484–521`):
 
 - **rows:** `2(n + 1) + 2 + Σ_{i<n} N_i · |A_i|`;
 - **terms:** `2 Σ_{i≤n} N_i + 1 + |accepting|`, plus 3 per transition and 2
@@ -314,20 +315,20 @@ no `mdd` keyword; the CakePB developers have one in progress, which reads the
 `.scp` term below. Against their small cases the rows above are theirs, up to
 labels: the flag names and the alphabet (the declared domain, with no row for
 an edge outside it) were both changed to match after they reported the
-mismatches. The `.scp` writer's `mdd` term is GCS's own grammar (`mdd.cc:597–635`: the variables,
+mismatches. The `.scp` writer's `mdd` term is GCS's own grammar (`mdd.cc:604–642`: the variables,
 `nodes_per_layer`, per layer and node a sorted `(symbol target)` list, and the
 terminals), and `gcs/scp_reader.cc:972–1013` reads it back; `scp_reader_test` checks
 an enumeration and a write, read, write round trip.
 
 ### Proof-time state
 
-- **At the root, at `Off` only.** The initialiser (`mdd.cc:526–535`) writes,
+- **At the root, at `Off` only.** The initialiser (`mdd.cc:533–542`) writes,
   at `ProofLevel::Top`: one **backward chain** per layer `i < n`, node `q'` of
   layer `i + 1` and value `v` of `vars[i]`'s domain at that moment,
   `¬state[i+1][q'] ∨ vars[i] ≠ v ∨ ⋁ {state[i][q] : T_i(q, v) = q'}`, the
   disjunction empty when nothing reaches `q'` on `v`; then `¬state[i][q]` for
   every **statically dead** node, forward-unreachable ones in ascending layer
-  order and the rest descending (`mdd.cc:349–424`). It records the static dead
+  order and the rest descending (`mdd.cc:356–431`). It records the static dead
   set in the `DeadCache`.
 - **During search, at `Off` only.** Each time a node dies, `¬state[i][q]` under
   the call's reason, at `ProofLevel::Current`, unless the `DeadCache` already
@@ -359,10 +360,10 @@ an enumeration and a write, read, write round trip.
 
 ### Initialisation and global data
 
-`prepare()` (`mdd.cc:456–475`) allocates the two backtrackable slots, an empty
+`prepare()` (`mdd.cc:463–482`) allocates the two backtrackable slots, an empty
 `MDDGraph` and a `DeadCache` with one set per layer, and computes the OPB
 alphabets: one `std::set<Integer>` insert per declared domain value
-(`mdd.cc:464–472`). It does this **with proofs off as
+(`mdd.cc:471–479`). It does this **with proofs off as
 well**, where nothing reads the alphabet, and it is the largest per-value walk
 at the root then: two variables of `0..3·10⁶` take 3.45 s to the root at
 `86caad24` (`probes/widestale.cc 2 1 3000000 root`), and the fact-check's copy
@@ -374,10 +375,10 @@ from 0.655 to 0.406 s, and on two of `0..10⁸` from 128.6 to 57.5 s.
 
 The initialiser runs only at `AssertionLevel::Off`. It recomputes forward and
 backward reachability on the domains at that moment (`compute_static_dead`,
-`mdd.cc:284–330`: per layer, per domain value times per reachable node, twice),
+`mdd.cc:284–337`: per layer, per domain value times per reachable node, twice),
 then writes the scaffolding, recomputing forward reachability a third time
-(`mdd.cc:386–396`). The backward chains loop over every node of layer
-`i` for each node of layer `i + 1` and value (`mdd.cc:356–370`), so they cost
+(`mdd.cc:393–403`). The backward chains loop over every node of layer
+`i` for each node of layer `i + 1` and value (`mdd.cc:363–377`), so they cost
 `Σ_i N_i · N_{i+1} · |D_i|` lookups: **quadratic in the layer width with proofs
 on.** Ten layers of width `w` over four values, root only, at `86caad24`
 (`probes/widelayer.cc`):
@@ -393,7 +394,7 @@ Indexing the parents per target and value once would cut the chains' lookups
 to `O(E + Σ_i N_{i+1} · |D_i|)`, `E` the transitions ([Next steps](#next-steps)):
 linear in the edges plus the rows written, not in the edges alone, because a
 chain is written for every node of layer `i + 1` and value of `D_i`, empty
-parent list included (`mdd.cc:356–370`). The chains are `Σ_i N_{i+1} · |D_i|`
+parent list included (`mdd.cc:363–377`). The chains are `Σ_i N_{i+1} · |D_i|`
 rows of `2 Σ_i N_{i+1} · |D_i| + E_D` terms, `E_D` the transitions on a value
 in its variable's domain at the root, each of which names its source in
 exactly one chain, less one term per chain at a constant's layer, which has
@@ -411,9 +412,9 @@ has a term of the same shape, a row per node of layer `i` and value of `A_i`
 (#842).
 
 Indexing does nothing for the **reachability passes**. `compute_static_dead`'s
-forward pass and the scaffolding's second one (`mdd.cc:294–302`, `391–401`)
+forward pass and the scaffolding's second one (`mdd.cc:301–309`, `391–401`)
 each cost `Σ_i |D_i| · |R_i|` lookups, `R_i` the forward-reachable nodes of
-layer `i`; the backward pass (`mdd.cc:312–322`) is bounded the same way but
+layer `i`; the backward pass (`mdd.cc:319–329`) is bounded the same way but
 stops at a node's first value that reaches a live node. So writing the scaffold with indexed
 parents would still cost `O(Σ_i |D_i| · |R_i| + E + Σ_i N_{i+1} · |D_i|)`,
 and the first term can dominate: widths `{1, k, 1}`, `D_0 = 0..k−1`,
@@ -431,7 +432,7 @@ proof at the root (`proofs/initorder.cc`, with `Abs`'s bound before and after,
 both verify).
 
 The graph itself is built lazily by the propagator's first call
-(`initialise_graph`, `mdd.cc:115–194`), the forward pass per domain value per
+(`initialise_graph`, `mdd.cc:115–200`), the forward pass per domain value per
 reachable node, the backward pass per domain value per supporting node.
 
 ### Propagator inventory
@@ -479,13 +480,13 @@ The content is incremental; the restoration is a full copy of every node-based
 container, which is where the time goes on a search with many nodes (#1338,
 and [CPU performance](#cpu-performance)); on a long sequence with few nodes and
 long cascades the reason copy below dominated instead, until #1353 (#1445). Recomputed per call: the
-whole-scope reason (`mdd.cc:240`), only when something will read it since
+whole-scope reason (`mdd.cc:246`), only when something will read it since
 #1353, and until then copied once per removed value (see
 [Interval efficiency](#interval-efficiency)), and a walk over every value of
-every variable's domain (`mdd.cc:272–277`), touched or not. #1339 is a third:
-two lookups that insert
+every variable's domain (`mdd.cc:278–283`), touched or not. #1339 was a third:
+two lookups that inserted
 an empty entry per root domain value during the first call, which every later
-copy then carries.
+copy then carried.
 
 ### Interior values and optional pruning
 
@@ -560,23 +561,23 @@ offset is refused outside the same range (#1214).
 1. **The propagation side.** Every site walks values, and none uses an interval
    primitive.
    - `prepare()`'s alphabet, one `std::set` insert per declared value of every
-     variable (`mdd.cc:465–472`), with proofs off too, where nothing reads it
+     variable (`mdd.cc:472–479`), with proofs off too, where nothing reads it
      (see [Initialisation](#initialisation-and-global-data)). Once.
    - `initialise_graph`'s forward pass, per value of each domain times each
      reachable node (`mdd.cc:123–144`); its backward pass, per value
-     (`mdd.cc:167–182`). Once, on the first call.
+     (`mdd.cc:167–188`). Once, on the first call.
    - The final loop of **every call**, per value of **every** variable's
-     domain, changed or not (`mdd.cc:272–277`), removing unsupported values
+     domain, changed or not (`mdd.cc:278–283`), removing unsupported values
      one `infer_not_equal` at a time. At the root that is one inference per
      out-of-alphabet value.
    - The main loop of every call, per key of each layer's `nodes_supporting`
-     map (`mdd.cc:245–270`). Those keys should be the layer's alphabet, but the
-     two `operator[]` lookups at `mdd.cc:168` and `279` add a key for every
-     value of the root domains during the first call, and nothing erases them
-     (later calls find the keys present, and every epoch copies them), so after
-     a wide root the loop and the per-node copy stay
-     proportional to the declared width **for the rest of the search**
-     (#1339). Twelve variables of `0..W` with a 0/1 diagram, the same 989
+     map (`mdd.cc:251–276`). Those keys are the layer's alphabet. Until #1339, two
+     `operator[]` lookups added a key for every
+     value of the root domains during the first call, and nothing erased them
+     (later calls found the keys present, and every epoch copied them), so after
+     a wide root the loop and the per-node copy stayed
+     proportional to the declared width **for the rest of the search**.
+     Twelve variables of `0..W` with a 0/1 diagram, the same 989
      recursions every time (`probes/widestale.cc 12 4 W`, serial, median of
      three): 0.023 s at `W = 1`, 0.030 s at 10, 0.78 s at 1,000, 6.6 s at
      10,000 and 66.5 s at 10⁵ (one run), of which the root is 0.0057 s at 1,000
@@ -594,10 +595,10 @@ offset is refused outside the same range (#1214).
    or the tracker will read it, and converted to a `Reason` once per call,
    moved in rather than copied. What follows is the audit's account. It was
    **materialised on every call, unguarded by `want_reasons()`**
-   (`mdd.cc:240`), with proofs off as well, where nothing reads it. And it was
+   (`mdd.cc:246`), with proofs off as well, where nothing reads it. And it was
    **copied once per removal**: it is a
    `ReasonLiterals`, `infer_not_equal` takes a `const Reason &`, so each call
-   at `mdd.cc:275` builds a temporary `Reason` through the by-value
+   at `mdd.cc:281` builds a temporary `Reason` through the by-value
    `ReasonLiterals` constructor (`reason.hh:185`), copying every literal. With
    proofs off the tracker only keeps a pointer to that temporary
    (`inference_tracker.hh:103–112`), so the copy is waste: a call removing `k`
@@ -617,7 +618,7 @@ offset is refused outside the same range (#1214).
    passed a materialised `ReasonLiterals` and had the same copy, which cost
    only with proofs off, since with proofs on its default short reason is one
    flag; #1445 ended that copy too, converting the reason to one `Reason` at
-   the call's first pruning (`regular_legacy.cc:412-413`; see
+   the call's first pruning (`regular_legacy.cc:419-420`; see
    [`regular.md`](regular.md), the reason side).
 3. **The proof side.** Per value throughout, with no width gate: one RUP per
    removed value; one backward chain per node and value; and in the OPB one row
@@ -628,7 +629,7 @@ offset is refused outside the same range (#1214).
    (`large_domain_audit_test.cc:755–758`): two variables of `0..10⁹` with a
    one-symbol diagram, root only, proofs off. It varies the width only. It does
    not vary holes, views, the number of layers or nodes, or reach anything past
-   the root, so #1339's per-node cost is invisible to it. It very probably
+   the root, so #1339's per-node cost, since fixed, was invisible to it. It very probably
    trips first in `prepare()`'s alphabet, which walks the declared domain
    through the guarded `each_value` generator (`state.cc:778`) before anything
    propagates; that is from reading the code, since the audit build has the
@@ -646,22 +647,22 @@ and the same reconstruction, so they are one rule, whose **Algorithm** and
 `Regular`'s copy of the same code the same way, except that `Regular`'s
 `Upfront` and `PerCall` cascades rescan a parent's targets before dropping its
 support (#1352); `MDD`'s finds the one target by `find_transition`
-(`mdd.cc:251`) and drops the parent's support with no check (`mdd.cc:218`).
+(`mdd.cc:257`) and drops the parent's support with no check (`mdd.cc:224`).
 
 ### Rule: unsupported-value
 
 - **Infers** — `vars[i] ≠ v`, one `infer_not_equal` per value.
 - **Fires when** — any call of `propagate_mdd`. On the **first call**, normally
-  at the root, `initialise_graph` (`mdd.cc:115–194`) builds the graph: a forward
+  at the root, `initialise_graph` (`mdd.cc:115–200`) builds the graph: a forward
   pass marks the nodes reachable from the root along values in the domains, the
   last layer is restricted to reachable accepting nodes, and a backward pass
-  keeps the edges into live nodes. On **every later call** (`mdd.cc:245–270`),
+  keeps the edges into live nodes. On **every later call** (`mdd.cc:251–276`),
   each value that has left a domain but still has supporting nodes has its edges
   removed and the degrees decremented; a node whose out-degree reaches 0 removes
   its in-edges and moves on to its parents (`decrement_outdeg`), a node whose
   in-degree reaches 0 removes its out-edges and moves on to its children
   (`decrement_indeg`), each edge removal erasing the parent from the value's
-  supporting set. Either way, the final loop (`mdd.cc:272–277`) then removes
+  supporting set. Either way, the final loop (`mdd.cc:278–283`) then removes
   every value whose supporting set is empty.
 - **Strength** — `GAC` on the sequence variables, when they are distinct, views
   included; `partial` with a repeated variable: GAC on the decomposition in
@@ -740,8 +741,8 @@ support (#1352); `MDD`'s finds the one target by `find_transition`
   Theorem 3.3 (complete propagation of implied atomic literals), as in JP 5.1's
   own proof. The order matters, and the code keeps it: each lemma is written
   before the lemmas that consume it. In the cascade a backward-dead node's lemma
-  is written before its parents are visited (`mdd.cc:207–214`, be55c037), and a
-  forward-dead node's before its children are (`mdd.cc:229`), so a parent's
+  is written before its parents are visited (`mdd.cc:213–220`, be55c037), and a
+  forward-dead node's before its children are (`mdd.cc:235`), so a parent's
   lemma finds its children's in the database and a child's its parents';
   the initialiser and the first call write forward-dead nodes in ascending layer
   order and backward-dead ones in descending order, for the same reason; and a
@@ -855,7 +856,8 @@ solutions.
 - **A long sequence with proofs on.** With proofs off, `mdd_test` runs the
   width-two `0ⁿ`/`1ⁿ` diagram under [Robustness](#robustness-and-limits) at
   100,000 variables, in both directions (#1351).
-- **A wide declared domain past the root**, #1339's shape.
+- **The cost of a wide declared domain past the root**, #1339's shape.
+  `mdd_test` checks the solutions there, not the time.
 - **The MiniZinc shapes of #1336**, and non-1-based `x`.
 - **Real instances:** none ported; no MiniZinc Challenge model (every year in
   the `mzn-challenge-a8448864` checkout, 2008 to 2026) or local XCSP3 series
@@ -1044,8 +1046,7 @@ not justify, and VeriPB rejected it (#1329).
   same node and solution counts, mostly in copying its graph at every node
   (#1338).
 - **A variable declared much wider than the diagram's alphabet costs time at
-  every search node**, not only at the root (#1339), and its proof model is
-  linear in the declared width (#842).
+  the root**, and its proof model is linear in the declared width (#842).
 - **A repeated variable propagates less than it could.**
 - **Non-deterministic diagrams are unsupported:** `mdd_nondet` decomposes in
   MiniZinc, and XCSP3 reports them unsupported.
@@ -1078,8 +1079,8 @@ not justify, and VeriPB rejected it (#1329).
    at level 1 with their out-edges, since no root path uses any of them. Small,
    with new `minizinc/tests` lanes (#1006 is
    the issue for such lanes).
-3. **Stop the per-value map entries** (#1339): `find()` at `mdd.cc:168` and
-   `279`. Two lines; 66.5 s to 0.55 s on the probe. Build `prepare()`'s
+3. *First part done (#1339).* **Stop the per-value map entries**: `find()` at
+   both lookups. Still to do: build `prepare()`'s
    alphabet only when there is a proof model, which cuts the root with proofs
    off by 38 to 55% on the probes. Then remove the root's
    out-of-alphabet values as ranges, one `infer_not_in_range` per gap in a

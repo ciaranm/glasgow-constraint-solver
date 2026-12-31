@@ -117,7 +117,13 @@ namespace
         for (long i = static_cast<long>(num_vars) - 1; i >= 0; --i) {
             vector<char> state_is_support(num_states, 0);
             for (auto val : state.each_value_mutable(vars[i])) {
-                set<long> states = graph.states_supporting[i][val];
+                // Found rather than indexed, here and when pruning below: indexing
+                // would leave an empty entry behind for every value nothing reads,
+                // for every later call and copy of the graph to go through.
+                auto supporting = graph.states_supporting[i].find(val);
+                if (supporting == graph.states_supporting[i].end())
+                    continue;
+                set<long> states = supporting->second;
                 for (const auto & q : states) {
                     auto next_q = find_transition(transitions[q], val);
                     if (next_q != -1 && graph.nodes[i + 1].contains(next_q)) {
@@ -192,7 +198,8 @@ namespace
 
         for (size_t i = 0; i < graph.states_supporting.size(); ++i) {
             for (auto val : state.each_value_mutable(vars[i])) {
-                if (graph.states_supporting[i][val].empty())
+                auto supporting = graph.states_supporting[i].find(val);
+                if (supporting == graph.states_supporting[i].end() || supporting->second.empty())
                     inference.infer_not_equal(logger, vars[i], val, NoJustificationNeeded{}, NoReason{});
             }
         }

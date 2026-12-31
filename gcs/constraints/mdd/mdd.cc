@@ -168,7 +168,13 @@ namespace
             vector<char> node_is_support(nodes_per_layer[i], 0);
 
             for (auto val : state.each_value_mutable(vars[i])) {
-                set<long> nodes_for_val = graph.nodes_supporting[i][val];
+                // Found rather than indexed, here and when pruning below: indexing
+                // would leave an empty entry behind for every value nothing reads,
+                // for every later call and copy of the graph to go through.
+                auto supporting = graph.nodes_supporting[i].find(val);
+                if (supporting == graph.nodes_supporting[i].end())
+                    continue;
+                set<long> nodes_for_val = supporting->second;
                 for (const auto & q : nodes_for_val) {
                     auto next_q = find_transition(layer_transitions[i][q], val);
                     if (next_q != -1 && graph.nodes[i + 1].contains(next_q)) {
@@ -281,7 +287,8 @@ namespace
         const Reason inference_reason{std::move(reason)};
         for (size_t i = 0; i < graph.nodes_supporting.size(); ++i) {
             for (auto val : state.each_value_mutable(vars[i])) {
-                if (graph.nodes_supporting[i][val].empty())
+                auto supporting = graph.nodes_supporting[i].find(val);
+                if (supporting == graph.nodes_supporting[i].end() || supporting->second.empty())
                     inference.infer_not_equal(logger, vars[i], val, JustifyUsingRUP{hints::MDD{owner}}, inference_reason);
             }
         }

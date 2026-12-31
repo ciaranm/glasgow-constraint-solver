@@ -65,7 +65,7 @@ written.
 | [`parity.md`](parity.md) | `parity/` | `ParityOdd`, and the GF(2) system propagator in `gf2_system.{hh,cc}` that the `parity_system_gathering` presolver installs; note `parity-system.md` |
 | [`path.md`](path.md) | `path/` | `Path` and `DPath`, posted as a `Reachable` / `DReachable` child plus a `LinearEquality` child plus their own degree and endpoint rows. The rows and their propagator are `innards/graph_rules`, shared with `DTree` and catalogued here; `tree.md` owns `DTree`'s use of it. The child's rules and the unfolding are in `reachable.md`. Nothing is shared with `circuit`. `connectivity-proofs.md` stays as the long note |
 | [`reachable.md`](reachable.md) | `reachable/` | `Reachable` and `DReachable`, which `connected` / `dconnected` reach through the stdlib and `Tree` / `Path` post as a child; owns the unfolding encoding, the propagator and its forcing. `connectivity-proofs.md` stays, shared with `dag`; `Reachable`, `Subgraph` and `Dag` each carry their own copy of the subgraph rows and rules, and each document records its own; filed #1305, #1312, #1316 |
-| [`regular.md`](regular.md) | `regular/` | `Regular`, with its three proof strategies (`Upfront`, the default; `PerCall`, `RegularLegacy`; `Bacchus`, `RegularBacchus`), `canonical_run` (#1266) and the regex front end (`regex.{cc,hh}`), one document: one public class, one propagator in three copies, one encoding. `regular.md` and `decision-diagram-proof-strategies.md` stay as long notes; the latter is shared with `mdd`, `knapsack` and `bin_packing`, and each document describes its own strategies. Shares the degree cascade, `innards/layered_graph_cascade.hh`, with `mdd` (since #1351), which otherwise carries its own copy of the graph maintenance (with the same per-node copy and stale-key defects, #1338 and #1339, each filed for both); `recover_am1_from_pairs`, which the canonical run calls, is documented in its header, and no family document owns it |
+| [`regular.md`](regular.md) | `regular/` | `Regular`, with its three proof strategies (`Upfront`, the default; `PerCall`, `RegularLegacy`; `Bacchus`, `RegularBacchus`), `canonical_run` (#1266) and the regex front end (`regex.{cc,hh}`), one document: one public class, one propagator in three copies, one encoding. `regular.md` and `decision-diagram-proof-strategies.md` stay as long notes; the latter is shared with `mdd`, `knapsack` and `bin_packing`, and each document describes its own strategies. Shares the degree cascade, `innards/layered_graph_cascade.hh`, with `mdd` (since #1351), which otherwise carries its own copy of the graph maintenance (with the same per-node copy, #1338, and the same stale keys until #1339, each filed for both); `recover_am1_from_pairs`, which the canonical run calls, is documented in its header, and no family document owns it |
 | [`seq_precede_chain.md`](seq_precede_chain.md) | `seq_precede_chain/` | Delegates to `value_precede` after a clamp; this document covers the clamp and the delegation |
 | [`smart_table.md`](smart_table.md) | `smart_table/` | `SmartTable`, and the engine under `LexSmartTable` and `AtMostOneSmartTable`. The candidate merge with `table`, settled: separate. No shared code; since #1202 both give each row a proof flag reified both ways under an at-least-one, but `SmartTable`'s entries are constraints with flags of their own, where `Table`'s are equality literals |
 | [`sort.md`](sort.md) | `sort/` | `Sort`, `ArgSort`; `sortedness.md` stays as the long note |
@@ -716,8 +716,8 @@ variant](TEMPLATE.md#the-presolver-variant).
   (#1330). Also: an out-of-range state number crashed (#1333, fixed), the `.scp`
   reader refused NFAs (#1335, fixed), the graph is deep-copied at every search node
   (#1338; 49 to 264 times Gecode's instructions on nonograms with the same
-  node counts), and a stale entry per declared value makes every node cost
-  time linear in the declared width (#1339); a long, narrow sequence
+  node counts), and a stale entry per declared value made every node cost
+  time linear in the declared width (#1339, fixed); a long, narrow sequence
   exhausted the native stack in the recursive degree cascade (#1351, shared
   with `mdd`, fixed), and `Upfront`'s and `PerCall`'s cascades rescan a state's
   targets, so one decision that deletes many edges costs quadratic time even
@@ -747,9 +747,9 @@ variant](TEMPLATE.md#the-presolver-variant).
   It is 75 to 94 times Gecode's instructions on nonograms at equal node and
   solution counts, because its graph of hash containers is deep-copied at
   every search node, as `Regular`'s is (#1338); and two `operator[]` lookups
-  leave an empty map entry per declared domain value for the rest of the
-  search, so twelve variables over `0..10⁵` take 66.5 s where `0..1` takes
-  0.023 s at the same node counts (#1339). No code is shared with `regular`:
+  left an empty map entry per declared domain value for the rest of the
+  search, so twelve variables over `0..10⁵` took 66.5 s where `0..1` takes
+  0.023 s at the same node counts (#1339, fixed). No code is shared with `regular`:
   `mdd.cc` has its own copy of the graph.
 - [`knapsack.md`](knapsack.md) — `Knapsack`, `k` non-negative weighted sums of
   one item list each equal to a total, which MiniZinc's `knapsack` and XCSP3's
