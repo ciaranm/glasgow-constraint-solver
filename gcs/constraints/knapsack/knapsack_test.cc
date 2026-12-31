@@ -325,6 +325,10 @@ auto main(int argc, char * argv[]) -> int
         {{0, 1}, {{7, 4, 4, 7}, {1, 2, 1, 0}}, {{18, 19}, {3, 8}}},                                                                           //
         {{2, 4}, {{4, 1, 2, 3}, {4, 6, 3, 8}, {5, 3, 1, 6}}, {{0, 64}, {0, 48}, {0, 41}}},                                                    //
         {{1, 4}, {{1, 8, 3, 1}}, {{3, 42}}},                                                                                                  //
+        // Sums far enough apart to leave runs of unreached values in the totals.
+        {{0, 1}, {{1, 10, 30}}, {{0, 45}}},                      //
+        {{0, 1}, {{1, 10, 30}, {20, 0, 7}}, {{0, 60}, {0, 30}}}, //
+        {{0, 2}, {{3, 12}}, {{4, 40}}},                          //
         // Degenerate cases (issue #254).
         // Empty item list (zero columns): every weighted sum is 0, so the
         // totals must admit 0.

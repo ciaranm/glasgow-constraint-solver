@@ -64,10 +64,10 @@ namespace
     // small, so the solutions are listed directly, summing a bin's load with an
     // early exit so that the listing cannot overflow either.
     auto run_edge_of_range_test(bool proofs, const string & name, const vector<pair<int, int>> & item_ranges, const vector<Integer> & sizes,
-        const vector<Integer> & capacities, bool load_form, bool gac, bool shaw) -> void
+        const vector<Integer> & capacities, bool load_form, bool gac, bool shaw, bool upfront = false) -> void
     {
-        print(cerr, "bin_packing edge of range {} {}{}{}{}", name, load_form ? "loads" : "capacities", gac ? " GAC" : " BC", shaw ? " shaw" : "",
-            proofs ? " with proofs:" : ":");
+        print(cerr, "bin_packing edge of range {} {}{}{}{}{}", name, load_form ? "loads" : "capacities", gac ? " GAC" : " BC", shaw ? " shaw" : "",
+            upfront ? " upfront" : "", proofs ? " with proofs:" : ":");
         cerr << flush;
 
         auto n = item_ranges.size();
@@ -118,6 +118,8 @@ namespace
             bin_packing.with_consistency(consistency::BC{});
         if (shaw)
             bin_packing.with_cardinality_reasoning(bin_packing::Shaw{});
+        if (upfront)
+            bin_packing.with_proof_strategy(proof_strategy::Upfront{});
         p.post(bin_packing);
 
         // extract_from_state narrows to int, which cannot hold these loads.
@@ -173,6 +175,10 @@ namespace
                         run_edge_of_range_test(proofs, "pinned", pinned, vector<Integer>(9, big), vector<Integer>(9, big), load_form, gac, shaw);
                     run_edge_of_range_test(proofs, "two items", two_items, {big, 1_i}, vector<Integer>(10, big), load_form, gac, shaw);
                 }
+            // Upfront used to walk every value of a load, which Stage 2 leaves at
+            // its full width here (issue #1340).
+            if (! proofs)
+                run_edge_of_range_test(proofs, "pinned", pinned, vector<Integer>(9, big), vector<Integer>(9, big), true, true, shaw, true);
             if (! proofs)
                 run_edge_of_range_test(proofs, "star", star, vector<Integer>(9, big), vector<Integer>(10, big), false, false, shaw);
         }

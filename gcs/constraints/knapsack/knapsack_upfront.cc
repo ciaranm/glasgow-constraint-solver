@@ -1,3 +1,4 @@
+#include <gcs/constraints/innards/reached_values.hh>
 #include <gcs/constraints/knapsack/hints.hh>
 #include <gcs/constraints/knapsack/knapsack_upfront.hh>
 #include <gcs/exception.hh>
@@ -55,8 +56,6 @@ using std::stringstream;
 using std::unique_ptr;
 using std::unordered_map;
 using std::vector;
-using std::ranges::minmax_element;
-using std::ranges::none_of;
 
 #if defined(__cpp_lib_print) && defined(__cpp_lib_format)
 using std::format;
@@ -761,39 +760,49 @@ namespace
 
         vector<Literal> inferences;
         for (size_t x = 0; x < k; ++x) {
-            auto x_capture = x;
-            auto [lo_iter, hi_iter] =
-                minmax_element(completed_layers.back(), [&](const pair<vector<Integer>, LiveNode> & a, const pair<vector<Integer>, LiveNode> & b) {
-                    return a.first[x_capture] < b.first[x_capture];
-                });
+            vector<Integer> reached;
+            for (const auto & [w, _] : completed_layers.back())
+                reached.push_back(w[x]);
+            auto left = values_left_by_reaching(state.copy_of_values(totals[x]), move(reached));
 
-            auto lo = lo_iter->first[x];
-            auto hi = hi_iter->first[x];
-            inferences.emplace_back(totals[x] >= lo);
-            inferences.emplace_back(totals[x] < hi + 1_i);
-
-            for (auto v : state.each_value_immutable(totals[x])) {
-                if (v > lo && v < hi + 1_i &&
-                    none_of(completed_layers.back(), [&](const pair<vector<Integer>, LiveNode> & a) { return a.first[x] == v; }))
-                    inferences.emplace_back(totals[x] != v);
-            }
+            inferences.emplace_back(totals[x] >= left.lowest);
+            inferences.emplace_back(totals[x] < left.highest + 1_i);
+            for (const auto & [lo, hi] : left.unreached)
+                inferences.emplace_back(not_in_range(totals[x], lo, hi));
 
             if (emitting) {
                 // By cases on the terminal coordinate reached, each bounding
                 // the total from its side. Terminal states sharing a coordinate
-                // share its flags, and the cases line lists each once.
+                // share its flags, and the cases line lists each once. A run of
+                // unreached values needs those bounds as order atoms too.
                 vector<ProofFlag> up_flags, down_flags;
+                set<Integer> bounded;
                 for (const auto & [w, _] : completed_layers.back()) {
                     const auto & cf = flags.per_coord_flags[n][x].at(w[x].raw_value);
                     PolBuilder{}.add(opb_lines[x].first).add(cf.g_up_fwd).emit(*logger, ProofLevel::Temporary);
                     PolBuilder{}.add(opb_lines[x].second).add(cf.g_dn_fwd).emit(*logger, ProofLevel::Temporary);
+                    if (left.has_run_longer_than_one() && bounded.insert(w[x]).second) {
+                        auto & names = logger->names_and_ids_tracker();
+                        PolBuilder{}
+                            .add(opb_lines[x].first)
+                            .add(cf.g_up_fwd)
+                            .add_for_literal(names, totals[x] < w[x])
+                            .saturate()
+                            .emit(*logger, ProofLevel::Temporary);
+                        PolBuilder{}
+                            .add(opb_lines[x].second)
+                            .add(cf.g_dn_fwd)
+                            .add_for_literal(names, totals[x] >= w[x] + 1_i)
+                            .saturate()
+                            .emit(*logger, ProofLevel::Temporary);
+                    }
                     up_flags.push_back(cf.g_up);
                     down_flags.push_back(cf.g_dn);
                 }
                 logger->emit_cases_proof_line_under_reason(
-                    eager_reason(reason, state), WPBSum{} + 1_i * (totals[x] >= lo) >= 1_i, up_flags, ProofLevel::Temporary);
+                    eager_reason(reason, state), WPBSum{} + 1_i * (totals[x] >= left.lowest) >= 1_i, up_flags, ProofLevel::Temporary);
                 logger->emit_cases_proof_line_under_reason(
-                    eager_reason(reason, state), WPBSum{} + 1_i * (totals[x] <= hi) >= 1_i, down_flags, ProofLevel::Temporary);
+                    eager_reason(reason, state), WPBSum{} + 1_i * (totals[x] <= left.highest) >= 1_i, down_flags, ProofLevel::Temporary);
             }
         }
 
