@@ -131,9 +131,8 @@ This is the entry-point table, with one row because there is one class:
 1. `python/gcspy.cc` has no presolver plumbing at all, so CPMpy, which drives
    gcs through it, cannot reach this.
 2. A `.scp` is a model and a presolver is a solve option, so this is a gap in
-   `glasgow_scp_solver`, which takes no presolver flag. #1374 asks for a
-   `DifferenceLogic` switch there, and its fix (two options, their stats blocks,
-   one `add_presolver`) would not cover this presolver: that needs its own
+   `glasgow_scp_solver`, whose only presolver flag is `--difference-logic`.
+   #1374 asked for that one; this presolver needs its own
    option. #983 is where the vocabulary for presolver switches is being decided,
    but its table has no `.scp` column and it does not mention
    `glasgow_scp_solver`, so a comment on #1374 asks for that issue to be
@@ -334,8 +333,8 @@ RUP.
 ### Cake conformity
 
 There are no rows to conform. No SCP chain case runs the presolver, and none
-can, because the chain solves with `glasgow_scp_solver`, which has no presolver
-switch (#1374, which a comment asks to broaden to every presolver). The
+can, because the chain solves with `glasgow_scp_solver`, which has no switch
+for it (#1374, which a comment asks to broaden to every presolver). The
 chain's steps 2 to
 4 (`verified_encodings/run_scp_chain.bash`) were run by hand on presolved proofs
 here (`c1-cake`):

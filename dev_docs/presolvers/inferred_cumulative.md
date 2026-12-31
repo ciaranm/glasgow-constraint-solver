@@ -198,7 +198,7 @@ points rather than classes: the places a user can switch it on.
    rewriting some resources into `disjunctive` before this presolver could see
    them.
 2. `gcspy` binds no presolver at all.
-3. The `.scp` solver, `glasgow_scp_solver`, adds no presolver (#1374, which a
+3. The `.scp` solver, `glasgow_scp_solver`, adds only `DifferenceLogic` (#1374, which a
    comment now asks to broaden from `DifferenceLogic` to every presolver;
    #983's table has no `.scp` column). The `.scp` file format has nothing to
    say either way, since it describes the model only. A presolver adds nothing
@@ -372,7 +372,7 @@ against cake's OPB rather than ours, and it does. By hand, on
 3. `cake_pb_cp` checks that core: `s VERIFIED UNSATISFIABLE`.
 
 No ctest lane runs this: the SCP chain cases go through
-`glasgow_scp_solver`, which cannot add a presolver.
+`glasgow_scp_solver`, which cannot add this presolver (#1374).
 
 ### Proof-time state
 

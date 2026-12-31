@@ -9,11 +9,11 @@
 
 set(_scp_chain_runner ${CMAKE_CURRENT_SOURCE_DIR}/../run_scp_chain.bash)
 
-# add_scp_chain_test(<case> <opbdiff-mode>)  -- mode: strict | aux | none
+# add_scp_chain_test(<case> <opbdiff-mode> [<solver-option>...])  -- mode: strict | aux | none
 function(add_scp_chain_test case mode)
     add_test(NAME scp_chain_${case}
         COMMAND ${GCS_BASH} ${_scp_chain_runner} $<TARGET_FILE:glasgow_scp_solver>
-            ${CMAKE_CURRENT_SOURCE_DIR}/${case}.scp ${mode})
+            ${CMAKE_CURRENT_SOURCE_DIR}/${case}.scp ${mode} ${ARGN})
     set_tests_properties(scp_chain_${case} PROPERTIES SKIP_RETURN_CODE 77)
 endfunction()
 
@@ -933,6 +933,14 @@ add_scp_chain_test(min_distance_maximize_opt     strict)
 # solutions); unsat holds it true, which closes a cycle of weight -1.
 add_scp_chain_test(difference_sat    strict)
 add_scp_chain_test(difference_unsat  strict)
+
+# strict: the difference-logic presolver, which adds a propagator and proof steps,
+# but no row and nothing in the .scp, so cake_pb_cp checks its proof against the
+# constraints as posted (#1374). Both comparison and linear donors, since their rows
+# are labelled by different code. unsat is a cycle of weight -1 over 0..500, which the
+# propagator it installs refutes at the root.
+add_scp_chain_test(difference_presolved_sat    strict --difference-logic)
+add_scp_chain_test(difference_presolved_unsat  strict --difference-logic)
 
 # none (chain-only): subgraph, two clauses @c[id][sgf<e>] / [sgt<e>] per edge, which
 # cake_pb_cp has encoded since CakeML 4dea5ec8f (#1417). Node and edge variables are
