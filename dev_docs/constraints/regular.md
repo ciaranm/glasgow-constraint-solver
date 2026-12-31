@@ -21,7 +21,7 @@
 > to 264 times Gecode's instructions; shared with `MDD`), #1339 (the support
 > map kept an entry per declared value, so every search node cost time
 > linear in the declared width; shared with `MDD`; fixed). Commented on by this
-> audit: #1227 (the regex form also builds its alphabet one value at a time),
+> audit: #1227 (the regex form also built its alphabet one value at a time; fixed),
 > #364 (`regular` is not the incrementality gold standard; #1338, #1339) and
 > #1120 (`PerCall`'s per-call short-reason flag, the same pattern; fixed for
 > `PerCall` too by #1446).
@@ -35,8 +35,8 @@
 > leaves out the published variable-support unit `x_i ≠ v` for a symbol no
 > state reads; no proof is known to need it).
 > Already open and touching this family: #841 (the OPB alphabet includes every
-> domain value), #1227 (the regex parser expands class ranges and quantifiers
-> value by value), #833 and #846 (large domains), #364 (the incrementality survey,
+> domain value), #1227 (the regex parser expanded class ranges and quantifiers
+> value by value; fixed), #833 and #846 (large domains), #364 (the incrementality survey,
 > which lists `regular` as already incremental), #200 (a unified layered-DAG
 > framework), #1210 (`Links`-level solution lines, generic), #868
 > (cross-solver comparisons; this document gives one, by hand). Tracked under
@@ -316,10 +316,10 @@ state](#proof-time-state)). By default two view lanes run,
 per-position lanes `add_view_tests(regular_constraint regular_test 4)` defines
 exist only with `GCS_ENABLE_VIEW_WRAP_SWEEP=ON`, off by default. Either way the
 view lanes run only the deterministic data: the regex, NFA and duplicate
-shapes are skipped under a wrap (`regular_test.cc:355-359`), and every lane is
+shapes are skipped under a wrap (`regular_test.cc:361-365`), and every lane is
 at `Off`. The regex form's `s_expr()` recomputes the alphabet from
 each position's tracked bounds, views and constants included
-(`regular.cc:730-749`).
+(`regular.cc:724-748`).
 
 ### Reification
 
@@ -369,7 +369,7 @@ worth it: no Challenge model posts one.
 The same block for every strategy, McIlree's Encoding Procedure 5.1, extended
 to a non-deterministic automaton. With `n = |vars|`, states `Q = 0..S−1`, and
 the OPB alphabet of position `i`, `A_i`, = **every value of `x_i`'s initial
-domain** (`regular.cc:598-608`):
+domain** (`regular.cc:602-616`):
 
 ```
 s[i][q]                proof flag, i ∈ 0..n, q ∈ Q            x[id][<i>_<q>][st]
@@ -460,7 +460,7 @@ Divergences:
 
 Everything here is in the proof, not the OPB, apart from the state flags.
 
-**`Upfront`, at the root** (one initialiser, `regular.cc:672-689`):
+**`Upfront`, at the root** (one initialiser, `regular.cc:666-683`):
 
 1. *If the automaton is ambiguous* (`regular_is_ambiguous`), the canonical
    run, written as real steps at every assertion level, before any other line
@@ -493,7 +493,7 @@ need the static dead lines (#1203's analysis, `canonical_run.hh`), and
 **`PerCall`, at the root:** the canonical run if ambiguous, else, if the
 automaton is non-deterministic, `emit_regular_static_dead_states` (static dead
 flags at `Top`, its per-value chains at `Temporary`), written as real steps at
-every level (`regular_legacy.cc:590-598`). It verifies at every level when
+every level (`regular_legacy.cc:584-592`). It verifies at every level when
 unit propagation can recover the sequence variables' bounds, and is rejected
 at `Inferences` and `Backtracking` otherwise (#1330).
 
@@ -576,10 +576,11 @@ propagator reads it only when a logger exists.
 
 ### Initialisation and global data
 
-`prepare()` compiles a regex (building the `min..max` alphabet value by value,
-commented on #1227), builds one OPB alphabet per position by walking that
-variable's initial domain value by value (#841), and allocates the backtrackable
-`RegularGraph` and, for `Upfront`, the `DeadCache` (`regular.cc:572-608`).
+`prepare()` compiles a regex (over the `min..max` alphabet, kept as an
+interval; see **Regular expressions** below), builds one OPB alphabet per
+position by walking that variable's initial domain value by value (#841; only
+with a proof model, except under `Bacchus`), and allocates the backtrackable
+`RegularGraph` and, for `Upfront`, the `DeadCache` (`regular.cc:585-617`).
 
 The graph itself is built on the first propagator call, not in an initialiser
 (`initialise_graph`, `regular.cc:148-234`): a forward pass over every value of
@@ -818,13 +819,24 @@ visits the node's parents in `decrement_outdeg`, and before it visits the node's
 children in `decrement_indeg`, so that each lemma finds its neighbours' lemmas
 in the database (rule 2).
 
+**Regular expressions.** `regex.cc` keeps every symbol set as an
+`IntervalSet`: `.` is the alphabet, and a class is cut to it, or taken out of it
+for `[^…]`. A set is only written out value by value when the automaton is
+built, one transition per value, so `.` over a wide variable still costs its
+width (#841). A counted quantifier builds no more copies of its atom than could
+each match at least one symbol of a word as long as the scope: beyond that,
+`x{n}` matches nothing if `x` needs a symbol, and its further copies are empty
+if it does not. The automaton is therefore right only for words of up to that
+length, which are the only ones the constraint reads (#1227). The size of a
+regex's integers does not matter, but `x{n}` is still `n` copies for a long
+scope, and nested counts multiply.
+
 **Overflow.** There is no arithmetic on values: symbols are hashed and
 compared. Transition values and regex integers are range-checked (#1215,
 and #1268 for the non-deterministic constructor), and a declared domain or view
 outside `±(2⁶⁰ − 1)` is refused by
-#1214. The regex compiler's `lo..hi` loop and class-range loop step a bounded
-`Integer` and cannot overflow; they can only be very long (#1227, and this audit's comment
-on it). State numbers are `long`, and are checked against `num_states` in the
+#1214. The regex compiler steps a class's end by one, which a bounded `Integer`
+allows. State numbers are `long`, and are checked against `num_states` in the
 constructors (#1333).
 
 ### Interval efficiency
@@ -854,11 +866,11 @@ the OPB, in the root's proof and in the regex front end.
    - Until #1352, under `Upfront` and `PerCall`, two scans of a state's live
      targets per removed edge, so a call that removed most values of a width-`W`
      variable with a distinct target each cost `Θ(W²)`; see rule 2's **Algorithm**.
-   - `prepare()`: the OPB alphabet walks every initial domain (#841), with
-     proofs off too, since it is not gated on a proof model; a regex
-     builds `min..max` of the union of the domains as a vector before parsing
-     (commented on #1227), and its class ranges and counted quantifiers expand
-     value by value (#1227).
+   - `prepare()`: the OPB alphabet walks every initial domain (#841), under
+     `Bacchus` with proofs off too, since its initialiser reads it; a regex
+     has a transition per value of the alphabet for each `.` or `[^…]` it
+     contains, and per value of a class that is in the alphabet (until #1227 was
+     fixed, it walked the alphabet and every class whatever it contained).
    - The initialisers: `compute_static_dead`, the backward chains, and
      `regular_is_ambiguous` and the canonical run's `compute_layers`, each per
      value of the root domain.
@@ -1477,8 +1489,8 @@ here.
 - **A repeated variable propagates less than it could** (each position is
   independent); no solution is lost.
 - **Wide declared domains do not install**: the OPB is per value (#841), and so
-  are the root passes and the root's pruning lines. The regex form fails on any
-  wide variable (#1227, and this audit's comment on it).
+  are the root passes and the root's pruning lines. The regex form has a
+  transition per value too, but only where it uses `.` or a wide class.
 - **It is far slower per node than Gecode** (49 to 264 times the instructions
   on nonograms), because its graph is copied at every node (#1338).
 - **The canonical run grows as a layer's live width times the edge choices
@@ -1532,12 +1544,10 @@ here.
    the `.scp` reader goes through them.
 7. **Done** (#1335): the reader builds the set-valued `Regular`, and two NFA
    chain cases are in.
-8. **Width** (#841, #1227 and this audit's comment on it): out-of-alphabet values as a range row per
+8. **Width** (#841): out-of-alphabet values as a range row per
    gap rather than a row per `(state, value)`, the root pruning of those values
-   as range inferences, and the regex alphabet built as an interval and only
-   when `.` or `[^…]` needs it. Moderate; #841 lists what VeriPB has to accept
-   first. The regex alphabet was not filed separately: it is this audit's
-   comment on #1227.
+   as range inferences. Moderate; #841 lists what VeriPB has to accept
+   first. The regex alphabet is now an interval (#1227, fixed).
 9. **`PerCall`'s short-reason flag on every call: done** by #1446 (#1120), which
    defines it on first use. Deleting it on backtrack: done by #1465.
    Separately, its in-degree

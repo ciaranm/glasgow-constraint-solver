@@ -128,7 +128,8 @@ auto run_dup_regular_test(bool proofs, const string & label, const vector<pair<i
 // Regex-string form of the constraint. The oracle is the independent reference
 // matcher from regular/regex.hh, given the same contiguous min..max alphabet
 // that RegularLegacy::prepare derives from the variable domains.
-auto run_regular_regex_test(bool proofs, const string & label, const string & regex, const vector<pair<int, int>> & var_ranges) -> void
+auto run_regular_regex_test(bool proofs, const string & label, const string & regex, const vector<pair<int, int>> & var_ranges,
+    const string & same_regex_but_small = "") -> void
 {
     print(cerr, "regular regex {} \"{}\" {} vars{}", label, regex, var_ranges.size(), proofs ? " with proofs:" : ":");
     cerr << flush;
@@ -138,15 +139,13 @@ auto run_regular_regex_test(bool proofs, const string & label, const string & re
         lo = a < lo ? a : lo;
         hi = b > hi ? b : hi;
     }
-    vector<Integer> alphabet;
-    for (int v = lo; v <= hi; ++v)
-        alphabet.push_back(Integer(v));
+    IntervalSet<Integer> alphabet{Integer(lo), Integer(hi)};
 
     auto accepts = [&](const vector<int> & seq) -> bool {
         vector<Integer> as_integers;
         for (int v : seq)
             as_integers.push_back(Integer(v));
-        return gcs::innards::regex_reference_accepts(regex, alphabet, as_integers);
+        return gcs::innards::regex_reference_accepts(same_regex_but_small.empty() ? regex : same_regex_but_small, alphabet, as_integers);
     };
 
     set<tuple<vector<int>>> expected, actual;
@@ -183,6 +182,13 @@ auto run_all_regex_tests(bool proofs) -> void
     // pins the state flags to a canonical run (issue #1203).
     run_regular_regex_test(proofs, "ambiguous_prefix", "0 1*|0 1", {{0, 1}, {0, 1}});
     run_regular_regex_test(proofs, "contains_a_1", "(0|1)* 1 (0|1)*", {{0, 1}, {0, 1}, {0, 1}, {0, 1}});
+    // Integers far beyond the domains and the length (issue #1227): a class is
+    // cut to the alphabet, and a count to how many copies fit. The third has no
+    // word short enough, so its automaton has no final state. The reference
+    // matcher does not shorten counts, so give it a small equivalent.
+    run_regular_regex_test(proofs, "wide_class", "[1-1152921504606846975] [^1-1152921504606846975]", {{0, 2}, {0, 2}}, "[1-2] 0");
+    run_regular_regex_test(proofs, "large_count", "(0?){1152921504606846975} 1{1,1152921504606846975}", {{0, 1}, {0, 1}, {0, 1}}, "0* 1 1*");
+    run_regular_regex_test(proofs, "count_too_large", "1{1152921504606846975}", {{0, 1}, {0, 1}}, "1 1 1");
 }
 
 auto run_all_tests(bool proofs, const ViewWrapConfig & view_cfg, bool run_dup) -> void
