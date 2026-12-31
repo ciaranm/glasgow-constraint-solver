@@ -74,15 +74,15 @@ struct Triggers {
 
 `Triggers::refined` entries are armed at install and are the persistent baseline
 (not undone on backtrack); watches armed later via `ctx.watch` are restored on
-backtrack. (The `Nogoods` 2WL client arms everything at runtime via `ctx.watch`
-and leaves `Triggers` empty — see below.)
+backtrack. (The `Nogoods` 2WL client arms everything at runtime via `ctx.watch`,
+and gives `Triggers` only its scope — see below.)
 
 `Triggers::scope_only` declares variables as part of the propagator's *scope* —
 they raise variable degree (for dom_then_deg / dom-wdeg), appear in the
 variable→constraint adjacency, and count for the idempotence-aliasing check —
 without arming any wake. A propagator woken only by refined watches it arms
 dynamically would otherwise have an empty scope and be invisible to degree-based
-heuristics; list its variables here (as `NegativeTable` does).
+heuristics; list its variables here (as `NegativeTable` and `Nogoods` do).
 
 ## The engine mechanism
 
@@ -436,7 +436,8 @@ For anyone changing this code:
 - The conversion is meant to be **semantics-preserving**: scan and refined must
   explore the identical search tree and learn the identical nogoods. That holds
   for satisfaction, enumeration and optimisation under every brancher tested so
-  far but dom/wdeg (#1392), though the
+  far but dom/wdeg, which can weight a different constraint when two could
+  fail (#1392), though the
   proofs' inference lines can differ with the propagation order in any case.
 
 ## Testing

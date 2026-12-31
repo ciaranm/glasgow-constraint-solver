@@ -216,7 +216,8 @@ store now defaults to a **two-watched-literal** scheme over refined watches: the
 propagator wakes only when a clause loses a non-entailed literal and visits only
 the clauses that fired. It explores the same
 tree and learns the same nogoods as the scan path under every brancher tested
-so far but dom/wdeg (#1392), though its proof's inference lines can differ with
+so far but dom/wdeg, which can weight a different constraint when two could
+fail (#1392), though its proof's inference lines can differ with
 the propagation order. Three
 scan-vs-refined differentials in `gcs/solve_test.cc`, two on unsatisfiable
 models and one optimising, check the search counts. On the worst case
