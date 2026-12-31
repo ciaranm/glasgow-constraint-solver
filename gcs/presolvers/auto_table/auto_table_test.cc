@@ -16,9 +16,9 @@
  * Two things are pinned here, and they are different depths. That the table is
  * *offered* the compact algorithm is what AutoTableStats::compact_table says,
  * and it is what the null above breaks. That the propagator then *takes* it is
- * decided during search --- table::Auto watches 32 wakes first --- and no
- * figure reports it, so it was established by measurement instead: this fixture
- * decides at wake 32 on a mean live set of 28 and adopts. Sabotaging
+ * decided by table::Auto's comparison of costs, and no figure reports it, so it
+ * was established by measurement instead: this fixture adopts it on the first
+ * call. Sabotaging
  * seed_compact_table_from_live_set() to keep one tuple makes the enumeration
  * below disagree with the plain model, which is the standing consequence: the
  * compact filtering runs here, so breaking it fails this test.

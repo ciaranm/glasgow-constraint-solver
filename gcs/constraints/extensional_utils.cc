@@ -307,6 +307,29 @@ namespace
         return true;
     }
 
+    /**
+     * Whether table::Auto should build the masks on this call: whether the
+     * support tests the live set may have had to make, this call's included,
+     * have reached the number of words the masks take. Masks another constraint
+     * has already built cost nothing, so they are always worth having.
+     */
+    auto compact_table_pays(ExtensionalCompactTable & ct, const ExtensionalDomainBitmaps & bitmaps, const ExtensionalData & table,
+        const State & state, const std::size_t live_count) -> bool
+    {
+        if (ExtensionalSupportMasks::Status::Unbuilt != ct.supports->status)
+            return true;
+
+        unsigned long long table_values = 0, domain_values = 0;
+        for (unsigned idx = 0; idx < table.vars.size(); ++idx) {
+            auto n_values = static_cast<unsigned long long>(bitmaps.positions[idx].n_values);
+            table_values += n_values;
+            domain_values += std::min(n_values, static_cast<unsigned long long>(state.domain_size(table.vars[idx]).raw_value));
+        }
+
+        ct.support_tests += live_count * domain_values;
+        return ct.support_tests >= table_values * extensional_words_for(table.live->dense.size());
+    }
+
     /// Set every position's previous domain to everything the table uses there,
     /// so that the next update filters against the current domains from scratch
     /// rather than against a delta it has no record of.
@@ -632,23 +655,16 @@ auto gcs::innards::propagate_extensional(
     // the same reason the residues are: everything it indexes is fixed for the
     // life of the propagator, and the domains it starts from are the widest they
     // will ever be. A table it cannot rasterise falls back to the live set.
-    // Decide, once, whether this instance runs the compact table. Auto watches
-    // for a while first: the masks are cheap to build but not free, and a table
-    // that is woken 429 times in a whole search -- which is what Renault does --
-    // never gets that back. The three thresholds are read off the measured
-    // suite; see ExtensionalCompactTable.
+    // Decide, once, whether this instance runs the compact table. table::Auto adds
+    // up the support tests the live set may have had to make so far, and builds
+    // the masks as soon as they would have cost no more than that; see
+    // ExtensionalCompactTable::support_tests.
     bool just_built = false;
     if (table.compact && ! table.compact->decided) {
         auto & ct = *table.compact;
-        ++ct.wakes;
-        ct.total_live += live_count;
-        const bool forced = ct.forced;
-        if (forced || ct.wakes >= ExtensionalCompactTable::decide_after) {
+        if (ct.forced || compact_table_pays(ct, bitmaps, table, state, live_count)) {
             ct.decided = true;
-            auto n_tuples = live.dense.size();
-            auto mean_live = static_cast<std::size_t>(ct.total_live / ct.wakes);
-            bool worth_it = forced || (mean_live >= ExtensionalCompactTable::min_mean_live && extensional_word_bits * mean_live >= n_tuples);
-            if (worth_it && adopt_compact_table(ct, bitmaps, table, n_tuples)) {
+            if (adopt_compact_table(ct, bitmaps, table, live.dense.size())) {
                 ct.built = true;
                 just_built = true;
             }

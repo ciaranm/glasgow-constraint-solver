@@ -94,19 +94,13 @@ namespace gcs
     namespace table
     {
         /**
-         * \brief Watch the table for a while, then switch to table::CompactTable
-         * if and only if this instance looks like one that will pay for it:
-         * enough wakes to amortise building the masks, a live set big enough that
-         * a call does real work, and a live set dense enough in its words that a
-         * bitset is the right shape for it.
+         * \brief Run table::CompactTable from the call where building its masks
+         * costs no more than the work table::LiveSet may have had to do so far,
+         * and table::LiveSet until then. For most tables that is the first call.
+         * A table too small to gain from masks stays with table::LiveSet
+         * throughout.
          *
-         * The default. When it was chosen (#804) it was the only setting without
-         * a significant regression on this project's suite, within 2% of the
-         * better of the other two everywhere except `srch_bin_d10_n20_s2`, where
-         * it was 4% behind. Re-measured since, a forced table::CompactTable is
-         * 2.2-2.3x faster on two of the three Renault instances, which wake a
-         * table too few times for this to switch, and 5-15% faster on six of the
-         * thirteen `srch_*` ones (#1118).
+         * The default.
          *
          * \ingroup Extensional
          */
@@ -132,8 +126,9 @@ namespace gcs
          * the masks, so a table that is woken only a handful of times pays for
          * something it never uses.
          *
-         * Forced from the first call, where table::Auto waits and then decides:
-         * this is the setting to benchmark Auto against, not the one to ship.
+         * Forced from the first call whatever the table looks like, where
+         * table::Auto weighs the cost first: this is the setting to benchmark
+         * Auto against, not the one to ship.
          *
          * \ingroup Extensional
          */
