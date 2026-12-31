@@ -183,8 +183,9 @@ half-reified forms, which CPMpy reaches through `gcspy`[^cpmpyif].
     footnote said no such recovery existed and none was wanted. That was wrong
     when written: `8c6cb43d` is an ancestor of all three of this document's
     audit commits. On the propagation-bound `difference_chain` the comparison
-    spelling is the slower one, at the same recursion count: 2.0x the two-term
-    linear spelling's time at `86caad24`, for a reason next step 1 gives. See
+    spelling was the slower one, at the same recursion count: 2.0x the two-term
+    linear spelling's time at `86caad24`, for a reason next step 1 gives. Since
+    #1375 it is the faster one. See
     [CPU performance](#cpu-performance).
 
 [^intaff]: XCSP3's `post_intension_top_level` tries an affine peephole first for
@@ -808,6 +809,7 @@ here is reconstructed the same way: one RUP against the row, with no witness.
 Uses the non-throwing `infer_less_than_or_stop` /
 `infer_greater_than_or_equal_or_stop`, returning `Enable` on contradiction so
 the propagate loop sees `tracker.contradicted()` instead of paying for a throw.
+Each is called only if it would move the bound (#1375).
 
 ### Rule: bounds-from-must-not-hold
 
@@ -1211,8 +1213,21 @@ which is consistent with the offset view's indirection on every bounds read —
 that the reason accounted for 43% of the cycles and the rest is unattributed.
 It stayed unattributed until the difference audits, and it is not the view:
 `y + 0` is the plain variable, so at `n = 500` only 499 of the 126,250 edges
-carry one. It is the two inference calls every call makes, which change nothing
-on 99.4% of calls; see next step 1.
+carry one. It was the two inference calls every call made, which changed nothing
+on 99.4% of calls. Since #1375 both passes compare against the current bounds
+first and make only the calls that move one. On `785760ed` (fataepyc-05,
+2026-12-30, Release, pinned, malloc thresholds fixed, three runs each,
+`--variant=decomposed -n 500`), at identical recursions and propagations:
+
+| `--donor` | before | after | `instructions:u` before | after |
+|---|---|---|---|---|
+| `comparison` | 8.5–8.8 s | 1.90–1.93 s | 33.7 G | 14.6 G |
+| `linear` | 5.2 s | 5.2 s | 38.9 G | 38.9 G |
+
+Proofs are byte-identical (`-n 30`, both modes). A push that is skipped is one
+the state would have answered `NoChange`, and an earlier push in the same call
+can only make that more true, aliased operands included, since bounds only
+tighten.
 
 **Cross-solver comparison: `Not measured.`** #868's harness exists and the
 method is written up in `dev_docs/cross-solver-benchmarking.md`, but it has
@@ -1370,19 +1385,15 @@ instead (rule 8). The asymmetry is gone.
 ### Next steps
 
 Ranked. **Both of this audit's own findings are done**: #907 landed as #916 and
-#908 as #915, so what is left is a propagator fix and a decision about the
-recovery (item 1), and the audit-wide prerequisite.
+#908 as #915, and item 1 is done too, so what is left is the audit-wide
+prerequisite.
 
-1. **Make the must-hold pass skip a push that changes nothing, then settle
-   the recovery** (#1375, which has the measurements).
-   The rest of the comparison-versus-linear gap is the pass's per-call cost,
-   not the view: it calls both `infer_*_or_stop` on every call, and on
-   `difference_chain` 99.4% of calls change nothing. Guarding the two calls on
-   the current bounds, as the linear propagator does, makes the comparison arm
-   4.5x faster at identical counts and byte-identical proofs (`86caad24`), and
-   on real challenge instances it is neutral, while the recovery itself is
-   neutral to slightly favourable. #1375 asks whether to keep the recovery
-   and make the propagator cheaper, or drop it.
+1. **Done** (#1375): both passes skip a push that changes nothing, as the
+   linear propagator does. That makes the comparison arm of `difference_chain`
+   4.5x faster, and faster than the linear one, at identical counts and
+   byte-identical proofs ([CPU performance](#cpu-performance)). #1375 found the
+   guard neutral on real challenge instances. The MiniZinc front end's recovery
+   of two-term `int_lin_le` as a comparison stays.
 2. **#868 — point the cross-solver harness at this family.** The harness and
    method exist and have been used for `equals` only. This family is an easier
    target than that one was: a system of difference constraints is a model any
