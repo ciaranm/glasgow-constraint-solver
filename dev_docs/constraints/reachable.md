@@ -539,7 +539,7 @@ is cut to the node numbers before any of this runs.
    [Proof performance](#proof-performance).
 4. **The audit lane.** At `86caad24`, two rows, `Reachable` and `DReachable`,
    pinned `NoWidePosition`: a path of three nodes, `ns` and `es` `0..1`, and a
-   root over `0..2` (`large_domain_audit_test.cc:822–831` there). They varied
+   root over `0..2` (`large_domain_audit_test.cc:831–840` there). They varied
    nothing: the root was
    never declared wide, never a view, never holey. The wide root is this audit's
    probe: `views.cc`, modes `wide` (a root over `±10⁹`) and `widev` (an offset
