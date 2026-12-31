@@ -1,3 +1,4 @@
+#include <gcs/constraints/innards/layered_graph_cascade.hh>
 #include <gcs/constraints/innards/require_bounded.hh>
 #include <gcs/constraints/regular/automaton_shape.hh>
 #include <gcs/constraints/regular/hints.hh>
@@ -142,34 +143,18 @@ namespace
 
     auto decrement_outdeg(RegularGraph & graph, const long i, const long k) -> void
     {
-        graph.out_deg[i][k]--;
-        if (graph.out_deg[i][k] == 0 && i > 0) {
-            for (const auto & edge : graph.in_edges[i][k]) {
-                auto l = edge.first;
-                graph.out_edges[i - 1][l].erase(k);
-                for (const auto & val : edge.second) {
-                    graph.states_supporting[i - 1][val].erase(l);
-                    decrement_outdeg(graph, i - 1, l);
-                }
-            }
-            graph.in_edges[i][k] = {};
-        }
+        cascade_from(
+            graph.in_edges, i, k, -1, [&](long at, long q) { return 0 == --graph.out_deg[at][q] && at > 0; },
+            [&](long at, long q, long l) { graph.out_edges[at - 1][l].erase(q); },
+            [&](long at, long, long l, Integer val) { graph.states_supporting[at - 1][val].erase(l); }, [](long, long) {});
     }
 
     auto decrement_indeg(RegularGraph & graph, const long i, const long k) -> void
     {
-        graph.in_deg[i][k]--;
-        if (graph.in_deg[i][k] == 0 && std::cmp_less(i, graph.in_deg.size() - 1)) {
-            for (const auto & edge : graph.out_edges[i][k]) {
-                auto l = edge.first;
-                graph.in_edges[i + 1][l].erase(k);
-                for (const auto & val : edge.second) {
-                    graph.states_supporting[i][val].erase(k);
-                    decrement_indeg(graph, i + 1, l);
-                }
-            }
-            graph.out_edges[i][k] = {};
-        }
+        cascade_from(
+            graph.out_edges, i, k, 1, [&](long at, long q) { return 0 == --graph.in_deg[at][q] && std::cmp_less(at, graph.in_deg.size() - 1); },
+            [&](long at, long q, long l) { graph.in_edges[at + 1][l].erase(q); },
+            [&](long at, long q, long, Integer val) { graph.states_supporting[at][val].erase(q); }, [](long, long) {});
     }
 
     auto propagate_regular(const vector<IntegerVariableID> & vars, const long num_states, const vector<unordered_map<Integer, long>> & transitions,

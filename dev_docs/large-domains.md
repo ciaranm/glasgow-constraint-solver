@@ -1416,7 +1416,7 @@ propagation work in #833.
 
 **`Regular` and `MDD` are the easy ones, and the fix needs no checker feature.**
 Both take each position's OPB alphabet to be that position's variable's
-initial domain (`regular.cc:598-608`, `mdd.cc:469-477`) — purely so that a value
+initial domain (`regular.cc:596-606`, `mdd.cc:464-472`) — purely so that a value
 with no transition gets an explicit `(x_i ≠ val) ∨ ¬(state_i = q)` row — the
 comment says
 it is "what veripb needs to verify the propagator's RUP-justified pruning of
