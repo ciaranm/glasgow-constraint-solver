@@ -57,7 +57,8 @@ Three things to know before touching it.
   position as a variable of its own. What any two positions over one variable say
   between themselves is settled once at the root (#1144), so an impossible pair
   such as `StrictlyIncreasing{x, x}` fails there, and `Increasing{x, c − x}`
-  bounds `x`.
+  bounds `x`. It is weaker still if one variable is repeated with both signs and
+  another is repeated too (see [Robustness](#robustness-and-limits)).
 - **No front end can reach a reified form, and no presolver reads it.** The
   chain's rows are difference constraints, but the difference-logic presolver
   recognises only `Comparison` and two-term linear donors, so a model that
@@ -271,8 +272,8 @@ applies to a chain of them.
 ### Robustness and limits
 
 **Unbounded domains.** Every call is `O(n)` bounds reads whatever the width. The
-number of calls can depend upon the width only for two or more variables repeated
-with opposite signs, interleaved; see below.
+number of calls can depend upon the width only where one variable is repeated
+with both signs and another is repeated too; see below.
 
 **Negative values and zero.** Tested: `increasing_test` runs `[−2, 1]`,
 `[−1, 2]` and `[0, 3]`, and its random shapes reach from −3 to 7.
@@ -297,7 +298,15 @@ with opposite signs, interleaved; see below.
   call only pushed the variable's two bounds in, by how far the pair falls short,
   so over `0..10⁵` `StrictlyIncreasing{x, x}` and `Increasing{x + 1, x}` took
   50,001 propagations and `StrictlyIncreasing{x, y, x}` took 25,001.
-- ***Interleaved repeats can still cost the width.*** `Increasing{x, y, 10 − x,
+- ***Two repeated variables, one of them with both signs, can miss a bound.***
+  In `StrictlyDecreasing{−x₁ − 2, −x₀ + 1, x₁ − 3, −x₀ − 3}` with `x₀ ∈ 0..5` and
+  `x₁ ∈ −2..2`, the root leaves `x₀ = 2`, which has no support. The first two
+  terms and the last two each bound `x₀` by `x₁`, in opposite directions, and only
+  their sum says `x₀ ≥ 3`. In a model of the sweeps and rule 3 checked against
+  brute force on 500,000 random chains (up to six positions over up to three
+  variables, 2026-12-31), the bounds were wrong, or an unsatisfiable chain was not
+  failed, on 375 of the 98,368 with such repeats, and on none of the others. The
+  same kind of repeat can cost the width: `Increasing{x, y, 10 − x,
   9 − y}` is unsatisfiable, but no two positions over one variable say so on their
   own. Over `±10⁵` it took 100,001 propagations, and 50,003 with rule 3's
   bounds.
@@ -373,7 +382,7 @@ for `Increasing` over five variables in `0..4`, 73 for the strict class over
   `ub(v[k+1]) ≥ ub(v[k]) + step ≥ a + step`, and each of those is a domain
   value. Holes cannot remove this support, since it uses only bounds. On a
   **repeated** variable it is `bounds(D)`, not `GAC`, for plain and same-sign
-  repeats, and with rule 3 `bounds(Z)` through an opposite-sign view (see
+  repeats, and with rule 3 usually `bounds(Z)` through an opposite-sign view (see
   [Robustness](#robustness-and-limits)). Checked by brute force at the root
   over random domains with holes (`tmp/fd-ordering/ordcheck.cc`, 3,000
   instances per class): no GAC failure on distinct variables in any of the four
@@ -475,8 +484,8 @@ for `Increasing` over five variables in `0..4`, 73 for the strict class over
   `{x, y, x}` over `1..5` and `1..4`, under plain `solve_for_tests`, so full
   enumeration and the proof but no consistency check.
 - **Repeats through views**, bare lanes only, since #1144: 16 fixed shapes and 40
-  random ones over one to three variables, checked for `bounds(Z)` at every node
-  (`run_repeats_test`); and five impossible chains over `±10⁵`, which must take no
+  random ones over one to three variables, checked at every node for `bounds(Z)`
+  where it holds (`run_repeats_test`), and one fixed shape where it does not; and five impossible chains over `±10⁵`, which must take no
   more than 10 propagations.
 - **`scp_chain_{increasing,strictly_increasing}_{sat,unsat}`,
   `scp_chain_decreasing_sat`, `scp_chain_strictly_decreasing_unsat`:** see
@@ -640,8 +649,8 @@ with proofs on or off.
 - **A non-strict chain that repeats a variable is only bounds consistent** on
   it: `Increasing{x, y, x}` forces `x = y` but does not remove the values of
   one that the other lacks.
-- **Two variables repeated with opposite signs, interleaved,** can still take
-  time proportional to their domains to fail (see
+- **Two repeated variables, one of them with both signs,** can miss a bound, and
+  can still take time proportional to their domains to fail (see
   [Robustness](#robustness-and-limits)).
 - **A reified `increasing` or `decreasing` from MiniZinc over an empty
   array was wrong** until #1006, which replaced the three reified

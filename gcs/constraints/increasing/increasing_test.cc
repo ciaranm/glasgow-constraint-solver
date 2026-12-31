@@ -4,8 +4,11 @@
 #include <gcs/problem.hh>
 #include <gcs/solve.hh>
 
+#include <algorithm>
 #include <cstdlib>
+#include <functional>
 #include <iostream>
+#include <map>
 #include <random>
 #include <set>
 #include <string>
@@ -27,7 +30,9 @@ using std::cerr;
 using std::flush;
 using std::make_optional;
 using std::make_tuple;
+using std::map;
 using std::mt19937;
+using std::not_equal_to;
 using std::nullopt;
 using std::pair;
 using std::set;
@@ -36,6 +41,7 @@ using std::tuple;
 using std::uniform_int_distribution;
 using std::variant;
 using std::vector;
+using std::ranges::adjacent_find;
 
 #if defined(__cpp_lib_print) && defined(__cpp_lib_format)
 using std::print;
@@ -222,6 +228,26 @@ auto post_position(const Position & pos, const vector<IntegerVariableID> & vars)
     return (pos.sign == 1 ? vars.at(pos.var) : -vars.at(pos.var)) + Integer(pos.offset);
 }
 
+// Repeats are bounds(Z) consistent, except that a variable repeated with both
+// signs can hide something from another repeated variable. In the chain
+// -x1 - 2 > -x0 + 1 > x1 - 3 > -x0 - 3, the first two terms and the last two
+// each bound x0 by x1, in opposite directions, and only their sum rules out
+// x0 = 2.
+auto repeats_are_bounds_consistent(const vector<Position> & positions) -> bool
+{
+    map<int, vector<int>> signs;
+    for (const auto & pos : positions)
+        signs[pos.var].push_back(pos.sign);
+    int repeated = 0;
+    bool both_signs = false;
+    for (const auto & [_, s] : signs) {
+        if (s.size() > 1)
+            ++repeated;
+        both_signs = both_signs || adjacent_find(s, not_equal_to{}) != s.end();
+    }
+    return ! both_signs || repeated == 1;
+}
+
 template <IncVariant V>
 auto run_repeats_test(bool proofs, const vector<pair<int, int>> & domains, const vector<Position> & positions) -> void
 {
@@ -252,7 +278,10 @@ auto run_repeats_test(bool proofs, const vector<pair<int, int>> & domains, const
     post_inc<V>(p, array);
 
     auto proof_name = proofs ? make_optional<string>("increasing_test_repeats") : nullopt;
-    solve_for_tests_checking_consistency(p, proof_name, expected, actual, make_tuple(pair{vars, CheckConsistency::BC}));
+    if (repeats_are_bounds_consistent(positions))
+        solve_for_tests_checking_consistency(p, proof_name, expected, actual, make_tuple(pair{vars, CheckConsistency::BC}));
+    else
+        solve_for_tests(p, proof_name, actual, tuple{vars});
     check_results(proof_name, expected, actual);
 }
 
@@ -369,6 +398,8 @@ auto main(int argc, char * argv[]) -> int
             // A repeat with another sign in between.
             run_repeats_test<IncVariant::Increasing>(proofs, {{-5, 5}}, {{0, 1, 0}, {0, -1, 2}, {0, 1, 0}});
             run_repeats_test<IncVariant::Increasing>(proofs, {{-5, 5}}, {{0, 1, 1}, {0, -1, 2}, {0, 1, 0}});
+            // The one kind of repeat that is not bounds(Z) consistent.
+            run_repeats_test<IncVariant::StrictlyDecreasing>(proofs, {{0, 5}, {-2, 2}}, {{1, -1, -2}, {0, -1, 1}, {1, 1, -3}, {0, -1, -3}});
             for (int i = 0; i < 10; ++i) {
                 run_random_repeats_test<IncVariant::Increasing>(proofs, rand);
                 run_random_repeats_test<IncVariant::StrictlyIncreasing>(proofs, rand);

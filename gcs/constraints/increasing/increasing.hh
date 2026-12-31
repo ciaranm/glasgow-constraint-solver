@@ -19,7 +19,9 @@ namespace gcs
      * via the propagation queue, one step at a time).
      *
      * A variable may be repeated, plainly or through views. What two positions
-     * over one variable say on their own is settled once, at the root.
+     * over one variable say on their own is settled once, at the root. That is
+     * bounds(Z) consistent, unless one variable is repeated with both signs and
+     * another is repeated too.
      *
      * \ingroup Constraints
      * \ingroup Innards
