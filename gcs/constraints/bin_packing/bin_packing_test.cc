@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <fstream>
 #include <functional>
 #include <iostream>
 #include <optional>
@@ -27,6 +28,8 @@
 using std::cerr;
 using std::flush;
 using std::function;
+using std::getline;
+using std::ifstream;
 using std::make_optional;
 using std::nullopt;
 using std::pair;
@@ -175,11 +178,11 @@ namespace
         }
     }
 
-    auto run_bin_packing_capa_test(bool proofs, bool upfront, bool cardinality, const ViewWrapConfig & view_cfg,
+    auto run_bin_packing_capa_test(bool proofs, bool bounds_only, bool upfront, bool cardinality, const ViewWrapConfig & view_cfg,
         const vector<pair<int, int>> & item_ranges, const vector<int> & sizes, const vector<int> & capacities) -> unsigned long long
     {
-        print(cerr, "bin_packing capa [{}] {} sizes={} caps={}{}{}{}", view_wrap_config_label(view_cfg), item_ranges, sizes, capacities,
-            upfront ? " upfront" : "", cardinality ? " cardinality" : "", proofs ? " with proofs:" : ":");
+        print(cerr, "bin_packing capa [{}] {} sizes={} caps={}{}{}{}{}", view_wrap_config_label(view_cfg), item_ranges, sizes, capacities,
+            bounds_only ? " BC" : "", upfront ? " upfront" : "", cardinality ? " cardinality" : "", proofs ? " with proofs:" : ":");
         cerr << flush;
 
         auto n = item_ranges.size();
@@ -220,6 +223,7 @@ namespace
             caps_i.push_back(Integer{c});
 
         p.post(BinPacking{items, sizes_i, caps_i} //
+                .with_consistency(bounds_only ? BinPackingConsistency{consistency::BC{}} : BinPackingConsistency{consistency::GAC{}})
                 .with_proof_strategy(
                     upfront ? BinPackingProofStrategy{proof_strategy::Upfront{}} : BinPackingProofStrategy{proof_strategy::PerCall{}})
                 .with_cardinality_reasoning(
@@ -228,12 +232,23 @@ namespace
         auto proof_name = proofs ? make_optional("bin_packing_test_" + view_wrap_config_label(view_cfg)) : nullopt;
         // Enumeration only — Stage 3 is per-bin GAC short of committing items
         // (#1346), not joint GAC (joint GAC for BinPacking is NP-hard, classic
-        // subset-sum). For the constant-cap form per-bin GAC is structurally
-        // identical to Stage 2's floor check, so Stage 3 strengthens only the
-        // variable-load form (its load pruning and items' bin values). A
-        // per-bin-GAC reference checker can be added later if regressions appear.
+        // subset-sum). For the constant-cap form per-bin GAC is Stage 2's floor
+        // check, so there is no Stage 3 there, and the caller checks that GAC
+        // and BC search the same tree. A per-bin-GAC reference checker can be
+        // added later if regressions appear.
         solve_for_tests(p, proof_name, actual, tuple{items});
         auto recursions = last_run_recursions();
+
+        // No Stage 3 means none of its diagrams' flags in the proof either
+        // (issue #1349).
+        if (proof_name) {
+            ifstream pbp{*proof_name + ".pbp"};
+            for (string line; getline(pbp, line);)
+                if (line.contains("bpup_")) {
+                    println(cerr, "FAILED: the constant-capacity form wrote a Stage 3 flag: {}", line);
+                    exit(EXIT_FAILURE);
+                }
+        }
 
         check_results(proof_name, expected, actual);
         return recursions;
@@ -315,6 +330,16 @@ namespace
     {
         if (per_call != upfront) {
             println(cerr, "FAILED: the proof strategies searched different trees ({} recursions per-call, {} upfront)", per_call, upfront);
+            exit(EXIT_FAILURE);
+        }
+    }
+
+    // With constant capacities Stage 2 is already per-bin GAC, so asking for GAC
+    // has to search the tree that BC does (issue #1349).
+    auto check_consistencies_agree(unsigned long long gac, unsigned long long bc) -> void
+    {
+        if (gac != bc) {
+            println(cerr, "FAILED: the consistency levels searched different trees ({} recursions under GAC, {} under BC)", gac, bc);
             exit(EXIT_FAILURE);
         }
     }
@@ -726,9 +751,11 @@ auto main(int argc, char * argv[]) -> int
         // nothing but running them together checks that they agree about what
         // the per-bin OPB rows say.
         for (bool cardinality : {false, true}) {
-            for (auto & [items, sizes, caps] : capa_data)
-                check_strategies_agree(run_bin_packing_capa_test(proofs, false, cardinality, view_cfg, items, sizes, caps),
-                    run_bin_packing_capa_test(proofs, true, cardinality, view_cfg, items, sizes, caps));
+            for (auto & [items, sizes, caps] : capa_data) {
+                auto per_call = run_bin_packing_capa_test(proofs, false, false, cardinality, view_cfg, items, sizes, caps);
+                check_strategies_agree(per_call, run_bin_packing_capa_test(proofs, false, true, cardinality, view_cfg, items, sizes, caps));
+                check_consistencies_agree(per_call, run_bin_packing_capa_test(proofs, true, false, cardinality, view_cfg, items, sizes, caps));
+            }
             for (auto & [items, sizes, loads] : load_data)
                 check_strategies_agree(run_bin_packing_load_test(proofs, false, cardinality, view_cfg, items, sizes, loads),
                     run_bin_packing_load_test(proofs, true, cardinality, view_cfg, items, sizes, loads));

@@ -22,7 +22,8 @@ namespace gcs
      * by the Stage 3 partial-load DAG sweep), or bounds consistency (the
      * cheaper Stage 2 pass alone). Joint GAC is NP-hard, so consistency::GAC
      * here means per-bin GAC, and it stops short of committing an item to a
-     * bin (#1346). The choice selects propagation strength only and
+     * bin (#1346). With constant capacities Stage 2 already is per-bin GAC, so
+     * there the two levels are the same (#1349). The choice selects propagation strength only and
      * never changes the OPB encoding.
      *
      * \ingroup Consistency
@@ -37,7 +38,7 @@ namespace gcs
      * (derive the full forward/backward chain scaffolding at Top at the
      * start). Both reach the same fixpoint; PerCall's proofs are smaller and
      * verify faster on the in-tree benchmarks. No effect under consistency::BC
-     * (no Stage 3 sweep); with proof logging off it still picks the Stage 3
+     * or with constant capacities (no Stage 3 sweep); otherwise, with proof logging off it still picks the Stage 3
      * code path, which can differ greatly in cost.
      *
      * \ingroup ProofStrategy
@@ -103,7 +104,8 @@ namespace gcs
      *   `0..capacities.size() - 1`.
      *
      * Item sizes must be non-negative. By default the propagator runs the
-     * per-bin Stage 2 bounds pass followed by a Stage 3 partial-load DAG
+     * per-bin Stage 2 bounds pass, which is all that per-bin GAC needs with
+     * constant capacities, followed with variable loads by a Stage 3 partial-load DAG
      * sweep that achieves *per-bin* GAC on the items' bin values and the
      * loads, short of committing an item to a bin (#1346); joint GAC is
      * NP-hard for BinPacking, so we settle for per-bin. Pass
@@ -156,6 +158,9 @@ namespace gcs
         std::shared_ptr<DagBridge> _bridge;
         std::optional<innards::ConstraintStateHandle> _dead_cache_idx;
 
+        /// Whether the per-bin DAG sweep has anything to add to the bounds pass.
+        [[nodiscard]] auto runs_stage3() const -> bool;
+
         virtual auto prepare(innards::Propagators &, innards::State &, innards::ProofModel * const) -> bool override;
         virtual auto define_proof_model(innards::ProofModel &, const innards::State &) -> void override;
         virtual auto install_propagators(innards::Propagators &) -> void override;
@@ -184,7 +189,8 @@ namespace gcs
         /// Select the Stage 3 proof-logging strategy: proof_strategy::PerCall
         /// (the default) or proof_strategy::Upfront. It never changes the
         /// fixpoint or the solutions found, though it picks the Stage 3 code path
-        /// even with proof logging off; it has no effect under consistency::BC.
+        /// even with proof logging off; it has no effect under consistency::BC or
+        /// with constant capacities.
         auto with_proof_strategy(BinPackingProofStrategy strategy) -> BinPacking &;
 
         /// Select the cross-bin reasoning: bin_packing::NoCardinality (the

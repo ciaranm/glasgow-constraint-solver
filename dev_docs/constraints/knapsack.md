@@ -340,10 +340,10 @@ not wanted until a model needs one.
   a `k = 1` copy of `Upfront`'s, adapted rather than called (its comments say
   "mirrors Knapsack"); see [`bin_packing.md`](bin_packing.md), which owns the
   copy, and the design note [`bin-packing.md`](../bin-packing.md). That copy
-  has this family's interior-value pass shape (`bin_packing.cc:778–781` walks
+  has this family's interior-value pass shape (`bin_packing.cc:769–772` walks
   every value of a load and scans the terminal states for those inside its
   bounds, as in #1340; `bin_packing.md` measures it) and its stranded
-  temporary level on failure (`bin_packing.cc:762–764` calls
+  temporary level on failure (`bin_packing.cc:754–756` calls
   `contradiction()` before `forget_proof_level`). The
   `proof_strategy` tags are shared with `Regular` and `BinPacking`.
   `subset_sum_strengthening` is **not** this family's: nothing here calls it.
@@ -1468,7 +1468,7 @@ solver's upfront strategy, landed for `Regular`, `MDD`, `Knapsack` and
 §3.3's. What is this family's own is the synthesised diagram over the initial
 domains, `k`-dimensional and not intersected with the totals, with its phantom
 states and their closing rules. `BinPacking`'s `k = 1` copy keeps the phantom
-states and the per-coordinate closing rule (`bin_packing.cc:71–86`, `:552–557`)
+states and the per-coordinate closing rule (`bin_packing.cc:71–86`, `:551–556`)
 but cannot need the joint-only closing case (`knapsack_upfront.cc:470–477`). As
 far as this audit knows they are unpublished; they are described in
 `dev_docs/knapsack.md`.
