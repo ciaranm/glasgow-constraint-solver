@@ -316,7 +316,7 @@ state](#proof-time-state)). By default two view lanes run,
 per-position lanes `add_view_tests(regular_constraint regular_test 4)` defines
 exist only with `GCS_ENABLE_VIEW_WRAP_SWEEP=ON`, off by default. Either way the
 view lanes run only the deterministic data: the regex, NFA and duplicate
-shapes are skipped under a wrap (`regular_test.cc:387-391`), and every lane is
+shapes are skipped under a wrap (`regular_test.cc:393-397`), and every lane is
 at `Off`. The regex form's `s_expr()` recomputes the alphabet from
 each position's tracked bounds, views and constants included
 (`regular.cc:736-755`).

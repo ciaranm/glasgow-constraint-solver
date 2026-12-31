@@ -173,7 +173,9 @@ auto run_regular_regex_test(bool proofs, const string & label, const string & re
 
 // run_regular_nfa_test's proofs at the assertion levels, where a strategy's
 // scaffolding is mostly not written, but the solution lines still need what is
-// left to fix every state flag (issue #1332).
+// left to fix every state flag (issue #1332). The variables are declared by
+// their values, because above Links unit propagation cannot recover the bounds
+// of every range, such as 1..6 (#1330).
 auto run_regular_nfa_assertion_levels_test(const string & label, const vector<pair<int, int>> & var_ranges,
     const vector<unordered_map<Integer, set<long>>> & transitions, const vector<long> & final_states) -> void
 {
@@ -185,8 +187,12 @@ auto run_regular_nfa_assertion_levels_test(const string & label, const vector<pa
 
             Problem p;
             vector<IntegerVariableID> vars;
-            for (const auto & [a, b] : var_ranges)
-                vars.push_back(p.create_integer_variable(Integer(a), Integer(b)));
+            for (const auto & [a, b] : var_ranges) {
+                vector<Integer> values;
+                for (int v = a; v <= b; ++v)
+                    values.push_back(Integer(v));
+                vars.push_back(p.create_integer_variable(values));
+            }
             p.post(Regular{vars, static_cast<long>(transitions.size()), transitions, final_states}.with_proof_strategy(strategy));
 
             auto proof_name = "regular_nfa_levels_test_" + label + "_" + strategy_name + "_" + level_name;
