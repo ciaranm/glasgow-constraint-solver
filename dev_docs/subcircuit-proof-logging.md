@@ -127,7 +127,10 @@ what has to be written down and read in, not in what the checker has to do.
 itself, so any node whose own index is already out of its successor's *declared*
 domain is one, and that is all an anchor has to be. The lowest-numbered such node
 is used. `with_required_node()` overrides the choice and turns "no node is
-declared on the tour" into an error rather than something quietly accepted;
+declared on the tour" into an error rather than something quietly accepted. That
+error waits for the root to propagate, because a hole in the middle of a declared
+domain is made by an `In` and is not there yet in `prepare()` (#1228), which is also
+why the search does not find such a node;
 neither is a way to *declare* a node on the tour, and nothing about the anchor
 reaches the `.scp`, because it is read off domains the `.scp` already records.
 
@@ -592,8 +595,8 @@ the conclusion is different too: `x` sitting at position `t` would put the pinne
 row emitted is the stronger `pos[x] != t` rather than `E(t, x)`.
 
 **What the tests could and could not pin.** The anchored enumeration sweep now runs with a constant in the array, at every size,
-anchored at the first and the last node only --- 48 runs, 24 of them with proofs (which
-is how #1228, an interior anchor, escaped). (72 is
+anchored at every node --- 96 runs, 48 of them with proofs (only the first and the last
+node until #1228, an interior anchor, escaped that way). (144 is
 the figure a careless `grep -c` gives, the proofs-on runs each printing a `$ veripb …` echo
 line as well.) That covers the branch structure, but **not the arithmetic**: at `n <= 6` unit propagation reaches
 `E(t, x)` from the candidate rows and the reason alone, so the pigeonhole line is not
