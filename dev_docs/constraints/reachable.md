@@ -1463,8 +1463,9 @@ counterpart here: every `reachable` assertion carries its reason.
    `O(c² · (|E| + 1) + c · n)` literal occurrences, quartic on a dense digraph
    (see [rule 9](#rule-directed-node-forcing)). Narrowing each lemma to its own
    candidate's border removes one factor of `c`. Filed as #1312, which covers
-   the narrowing only. Deduplicating the reason would also shorten the
-   closing line; that is not part of #1312, and is not filed (item 7).
+   the narrowing only, and is closed as overtaken: a forcing now writes its
+   reason once. Deduplicating that reason would shorten the line; that was not
+   part of #1312, and is not filed (item 7).
 3. **One dominator tree per candidate root for the directed forcing.** Exact,
    and near-linear per candidate: `O(|candidates| · (n + |E|))` per call (up to
    a factor `α`) instead of `O((n + |E|)² · |candidates|)`. With the root fixed

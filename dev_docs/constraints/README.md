@@ -583,9 +583,9 @@ variant](TEMPLATE.md#the-presolver-variant).
   0-values lose support. The costs are on the proof side and in one algorithm:
   the encoding is `Θ(nodes × (nodes + edges))` rows, 136,395 for an 11-by-11 grid, and it
   taxes every proof line, this family's or not; a forcing made while the root
-  is open pins a lemma per candidate root, 96.5% of `hitori` `h11-1`'s 673 MB
-  proof, mostly each lemma's own piece's border (narrowing each lemma to its
-  piece saves 23.5% and leaves them 95%; #1312); and the directed forcing searches once per candidate per
+  is open is a `cases` line over the candidate roots, each a propagation for the
+  checker (it was a pinned lemma per candidate, 96.5% of `hitori` `h11-1`'s 673 MB
+  proof at the audit; #1312, overtaken); and the directed forcing searches once per candidate per
   node and per edge on every call, 3.3 ms a call at 400 nodes against 0.16 ms
   undirected (#1316). An empty node set is a solver error rather than unsatisfiable
   through the C++ API and `.scp`, and was through MiniZinc's int spelling until #1006
