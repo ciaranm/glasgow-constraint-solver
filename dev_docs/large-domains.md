@@ -823,14 +823,14 @@ is the part worth reading carefully:
 
 ### Where we stand
 
-127 constraint probes, plus 20 heuristic ones in the second table. The lane
+130 constraint probes, plus 20 heuristic ones in the second table. The lane
 itself is the authority — run it rather than trusting this table, which is a
 snapshot for orientation.
 
 | | constraints |
 |---|---|
-| **KnownTrip** (19) | `Plus/many-intervals-gac` (the exact interval arm over two operands of 400 intervals, which `Dynamic` exists to cap), `Power`, `PowerTable`, `AllDifferent`, `AllDifferentExcept`, `Count`, `NValue`, `AtMostOneSmartTable`, `GlobalCardinality/hall`, `ArrayMinMax`, `LexSmartTable`, `SmartTable`, `Regular`, `RegularLegacy`, `RegularBacchus`, `MDD`, `Cumulative`, `Disjunctive`, `Knapsack` |
-| **Clean** (104) | `AtMostOne` (since #1155); the arithmetic family (with five rows of its own for `Abs`, four for its interior holes, two of them view-wrapped, and one for a constant `v2` (#1080); one each for `Plus`' and `Minus`' `consistency::GAC` arm over holey operands; `Plus/many-intervals` under `Auto`; and four `wide-product` rows, for `Multiply`, `Divide`, `Modulus` and `Power`, whose bound products would overflow without #1079's saturation), comparison, equality, linear, `AllDifferent` under `VC` and under `BC`, `AllDifferentExcept` with a variable posted twice (#1004), `Element` in both arms, on the index side, with a holey entry and with a *view* on the result, `AllEqual` with holes and without, `Among` contiguous and holey, `In` in three rows (a constant candidate list, and a variable one in each of its two rules), `GlobalCardinality` open and closed, `Table` (both shapes), `ValuePrecede`, `SeqPrecedeChain`, `IncreasingChain`, `Lex`, `Sort`, `ArgSort` with a tie and without, `NegativeTable`, `Disjunctive2D`, `BinPacking`, `MinDistance`, `DifferenceConstraints`, `Nogoods`; and every index-valued position, declared wide (below) |
+| **KnownTrip** (18) | `Plus/many-intervals-gac` (the exact interval arm over two operands of 400 intervals, which `Dynamic` exists to cap), `Power`, `PowerTable`, `AllDifferent`, `AllDifferentExcept`, `Count`, `NValue`, `AtMostOneSmartTable`, `GlobalCardinality/hall`, `ArrayMinMax`, `LexSmartTable`, `SmartTable`, `Regular`, `RegularLegacy`, `RegularBacchus`, `MDD`, `Cumulative`, `Disjunctive` |
+| **Clean** (107) | `Knapsack` and `BinPacking` under both proof strategies (since #1340); `AtMostOne` (since #1155); the arithmetic family (with five rows of its own for `Abs`, four for its interior holes, two of them view-wrapped, and one for a constant `v2` (#1080); one each for `Plus`' and `Minus`' `consistency::GAC` arm over holey operands; `Plus/many-intervals` under `Auto`; and four `wide-product` rows, for `Multiply`, `Divide`, `Modulus` and `Power`, whose bound products would overflow without #1079's saturation), comparison, equality, linear, `AllDifferent` under `VC` and under `BC`, `AllDifferentExcept` with a variable posted twice (#1004), `Element` in both arms, on the index side, with a holey entry and with a *view* on the result, `AllEqual` with holes and without, `Among` contiguous and holey, `In` in three rows (a constant candidate list, and a variable one in each of its two rules), `GlobalCardinality` open and closed, `Table` (both shapes), `ValuePrecede`, `SeqPrecedeChain`, `IncreasingChain`, `Lex`, `Sort`, `ArgSort` with a tie and without, `NegativeTable`, `Disjunctive2D`, `BinPacking`, `MinDistance`, `DifferenceConstraints`, `Nogoods`; and every index-valued position, declared wide (below) |
 | **NoWidePosition** (5) | `Subgraph` and `Dag`, whose node and edge selectors must be declared `0..1`; `And`, `Or` and `ParityOdd`, probed at `0..10^9` but reading each variable as the one literal `v != 0` |
 
 `Among`, `In`, `AllEqual/holes`, `GlobalCardinality` (open and closed), `Table`
@@ -979,7 +979,7 @@ now a `KnownTrip`:
   probe made the hazard disappear by being too wide. (And a narrow entry reaches
   only half of that sweep; see below.)
 * `AllEqual` needed holes *and* a large difference. Bounds propagation runs first
-  (`all_equal.cc:97-104`) and collapses a merely narrow partner, so the hole has
+  (`all_equal.cc:207-214`) and collapses a merely narrow partner, so the hole has
   to be spread across the full width: a two-value domain at the extremes leaves
   the whole middle of the other variable to be removed, which was one value at a
   time and is now one range removal.
@@ -1416,7 +1416,7 @@ propagation work in #833.
 
 **`Regular` and `MDD` are the easy ones, and the fix needs no checker feature.**
 Both take each position's OPB alphabet to be that position's variable's
-initial domain (`regular.cc:598-608`, `mdd.cc:469-477`) — purely so that a value
+initial domain (`regular.cc:602-616`, `mdd.cc:471-479`) — purely so that a value
 with no transition gets an explicit `(x_i ≠ val) ∨ ¬(state_i = q)` row — the
 comment says
 it is "what veripb needs to verify the propagator's RUP-justified pruning of

@@ -2,6 +2,7 @@
 #include <gcs/constraints/mdd/mdd.hh>
 #include <gcs/exception.hh>
 #include <gcs/problem.hh>
+#include <gcs/search_heuristics.hh>
 #include <gcs/solve.hh>
 
 #include <cstdlib>
@@ -181,11 +182,87 @@ auto run_malformed_tests() -> bool
     return ok;
 }
 
+// Variables declared far wider than anything the diagram reads, and a search
+// afterwards. The cost per node used to follow the declared width, too (#1339),
+// though nothing here measures that.
+auto run_wide_alphabet_test() -> bool
+{
+    // An even number of ones, over zeroes and ones.
+    constexpr int n = 8;
+    vector<vector<unordered_map<Integer, long>>> layers(n, {{{0_i, 0}, {1_i, 1}}, {{0_i, 1}, {1_i, 0}}});
+    layers[0].pop_back();
+    vector<long> nodes_per_layer(n + 1, 2);
+    nodes_per_layer[0] = 1;
+
+    Problem p;
+    auto vars = p.create_integer_variable_vector(n, -5000_i, 5000_i, "x");
+    p.post(MDD{vars, layers, nodes_per_layer, {0}});
+    bool all_even = true;
+    auto stats = solve(p, [&](const CurrentState & s) -> bool {
+        auto ones = 0_i;
+        for (const auto & v : vars) {
+            all_even = all_even && (s(v) == 0_i || s(v) == 1_i);
+            ones += s(v);
+        }
+        all_even = all_even && ones % 2_i == 0_i;
+        return true;
+    });
+    if (all_even && stats.solutions == (1 << (n - 1)))
+        return true;
+    println(cerr, "MDD wide alphabet: {} solutions, all even: {}", stats.solutions, all_even);
+    return false;
+}
+
+// The first decision leaves one of two paths through a very long, narrow graph,
+// so everything on the other dies in one cascade as deep as the sequence is
+// long. When the cascade was recursive this overflowed the native stack (#1351).
+// Deciding the first position sends it forwards, and the last, backwards.
+auto run_long_cascade_test(const string & name, bool decide_first, const auto & post) -> bool
+{
+    constexpr int n = 100000;
+    Problem p;
+    auto vars = p.create_integer_variable_vector(n, 0_i, 1_i, "x");
+    post(p, vars);
+
+    set<pair<Integer, Integer>> ends;
+    auto stats = solve_with(p,
+        SolveCallbacks{.solution = [&](const CurrentState & s) -> bool {
+                           ends.emplace(s(vars.front()), s(vars.back()));
+                           return true;
+                       },
+            .branch = branch_with(
+                variable_order::in_order(vector<IntegerVariableID>{decide_first ? vars.front() : vars.back()}), value_order::smallest_first())});
+
+    if (stats.solutions != 2 || stats.recursions != 3 || ends != set<pair<Integer, Integer>>{{0_i, 0_i}, {1_i, 1_i}}) {
+        println(cerr, "{} long cascade, deciding the {} position: {} solutions in {} recursions", name, decide_first ? "first" : "last",
+            stats.solutions, stats.recursions);
+        return false;
+    }
+    return true;
+}
+
+auto run_long_cascade_tests() -> bool
+{
+    auto post = [](Problem & p, const auto & vars) {
+        // Accepts all zeroes and all ones, with a node for each after the root.
+        vector<vector<unordered_map<Integer, long>>> layers(vars.size(), {{{0_i, 0}}, {{1_i, 1}}});
+        layers[0] = {{{0_i, 0}, {1_i, 1}}};
+        vector<long> nodes_per_layer(vars.size() + 1, 2);
+        nodes_per_layer[0] = 1;
+        p.post(MDD{vars, layers, nodes_per_layer, {0, 1}});
+    };
+
+    bool ok = true;
+    for (bool decide_first : {true, false})
+        ok = run_long_cascade_test("MDD", decide_first, post) && ok;
+    return ok;
+}
+
 auto main(int argc, char * argv[]) -> int
 {
     establish_and_announce_seed(argc, argv);
 
-    if (! run_malformed_tests())
+    if (! run_malformed_tests() || ! run_wide_alphabet_test() || ! run_long_cascade_tests())
         return EXIT_FAILURE;
 
     for (bool proofs : {false, true}) {

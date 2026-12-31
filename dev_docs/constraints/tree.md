@@ -889,14 +889,16 @@ backtracking and the objective's improvement lines.
 **The undirected proof's size is the open root.** The `steiner` wrapper makes
 the root an existential `var 1..N`, so every cut-vertex and bridge forcing the
 reachability child makes before search fixes the root is in its open-root
-regime, one temporary line per candidate root ([`reachable.md`](reachable.md);
-each of those lines carries the whole forcing reason, #1312).
+regime, a `cases` line over the candidate roots, which the checker expands into
+a propagation per candidate ([`reachable.md`](reachable.md)).
 The same `4 × 4` model written as `tree(…)` plus the weighted sum, once with a
 free root and once with the root fixed to a terminal corner (which every
-solution contains, so the optimum is the same 16), gives 77,252 lines, 14.3 MB
-and 8.78 s to check against 34,847 lines, 3.2 MB and 0.75 s (1,472 and 1,369
+solution contains, so the optimum is the same 16), gives 42,123 lines, 5.6 MB
+and 5.1 s to check against 34,847 lines, 3.3 MB and 0.56 s (1,472 and 1,369
 search nodes, so the search differs too; `proof/treefree_k4.mzn`,
-`treefixed_k4.mzn`). `dsteiner` fixes its root and pays none of this.
+`treefixed_k4.mzn`; measured 2026-12-31). At the audit, with a line per candidate
+root instead, each carrying the whole forcing reason (#1312), the free root took
+77,252 lines, 14.3 MB and 8.78 s, for the same search. `dsteiner` fixes its root and pays none of this.
 
 **Own against shared**, in the OPB: see the size table under [OPB
 encoding](#opb-encoding). This family's own rows are 2 for `Tree` and `2 +

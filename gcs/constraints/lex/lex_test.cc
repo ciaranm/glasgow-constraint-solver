@@ -5,9 +5,12 @@
 #include <gcs/reification.hh>
 #include <gcs/solve.hh>
 
+#include <algorithm>
 #include <cstdlib>
 #include <iostream>
+#include <optional>
 #include <set>
+#include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -23,7 +26,10 @@
 using std::cerr;
 using std::flush;
 using std::make_optional;
+using std::max;
+using std::multiset;
 using std::nullopt;
+using std::optional;
 using std::pair;
 using std::set;
 using std::string;
@@ -515,8 +521,10 @@ auto run_variant_tests(bool proofs, const ViewWrapConfig & view_cfg) -> void
 
 // Dup-variable test: Lex with the same handle appearing across the two
 // arrays. LexLess(xs, xs) is UNSAT; LexLessEqual(xs, xs) is tautology;
-// {x, y} <=lex {x, z} reduces to y <= z. Consistency isn't checked on
-// dup runs; see dev_docs/constraints.md (the new-constraint checklist, item 7).
+// {x, y} <=lex {x, z} reduces to y <= z. A variable repeated only at one
+// position of both arrays costs no strength, so generalised arc consistency is
+// checked there (#1143). Elsewhere consistency isn't checked on dup runs; see
+// dev_docs/constraints.md (the new-constraint checklist, item 7).
 template <LexVariant V>
 auto run_dup_lex_test(bool proofs, const string & label, const vector<pair<int, int>> & unique_domains, const vector<int> & left_positions,
     const vector<int> & right_positions) -> void
@@ -550,9 +558,131 @@ auto run_dup_lex_test(bool proofs, const string & label, const vector<pair<int, 
         right.push_back(unique_vars.at(pos));
     post_lex<V>(p, left, right);
 
+    // Drop each position that holds one variable twice: is every other position a
+    // variable of its own?
+    multiset<int> others;
+    for (size_t i = 0; i < max(left_positions.size(), right_positions.size()); ++i) {
+        bool in_left = i < left_positions.size(), in_right = i < right_positions.size();
+        if (in_left)
+            others.insert(left_positions[i]);
+        if (in_right && ! (in_left && left_positions[i] == right_positions[i]))
+            others.insert(right_positions[i]);
+    }
+    bool only_same_position = others.size() == set<int>(others.begin(), others.end()).size();
+
     auto proof_name = proofs ? make_optional("lex_test_dup_" + label) : nullopt;
-    solve_for_tests(p, proof_name, actual, tuple{unique_vars});
+    if (only_same_position)
+        solve_for_tests_checking_gac(p, proof_name, expected, actual, tuple{unique_vars});
+    else
+        solve_for_tests(p, proof_name, actual, tuple{unique_vars});
     check_results(proof_name, expected, actual);
+}
+
+// A variable at one position of both arrays, under each reification.
+template <LexVariant V, ReifKind R>
+auto run_dup_reified_lex_test(bool proofs, const string & label, const vector<pair<int, int>> & unique_domains, const vector<int> & left_positions,
+    const vector<int> & right_positions) -> void
+{
+    print(cerr, "lex dup {} {} {} domains={} left={} right={}{}", variant_name<V>(), reif_kind_name<R>(), label, unique_domains, left_positions,
+        right_positions, proofs ? " with proofs:" : ":");
+    cerr << flush;
+
+    set<tuple<vector<int>, int>> expected, actual;
+    build_expected(
+        expected,
+        [&](const vector<int> & vals, int c) -> bool {
+            vector<int> l, r;
+            for (auto pos : left_positions)
+                l.push_back(vals.at(pos));
+            for (auto pos : right_positions)
+                r.push_back(vals.at(pos));
+            return reified_lex_holds<R>(c, cmp_lex<V>(l, r));
+        },
+        unique_domains, pair{0, 1});
+    println(cerr, " expecting {} solutions", expected.size());
+
+    Problem p;
+    vector<IntegerVariableID> unique_vars, left, right;
+    for (const auto & d : unique_domains)
+        unique_vars.push_back(p.create_integer_variable(Integer(d.first), Integer(d.second)));
+    for (auto pos : left_positions)
+        left.push_back(unique_vars.at(pos));
+    for (auto pos : right_positions)
+        right.push_back(unique_vars.at(pos));
+    auto c = p.create_integer_variable(0_i, 1_i);
+    post_reified_lex<V, R>(p, left, right, c == 1_i);
+
+    auto proof_name = proofs ? make_optional("lex_test_dup_reified_" + label) : nullopt;
+    solve_for_tests(p, proof_name, actual, tuple{unique_vars, c});
+    check_results(proof_name, expected, actual);
+}
+
+// What a repeated variable is worth must not depend on how wide it is: each of
+// these is decided by one look at the arrays, where it used to take a call for
+// every other value of z (#1143).
+auto run_wide_shared_tests() -> bool
+{
+    auto run = [&](const string & name, unsigned long long solutions, const auto & post) -> bool {
+        Problem p;
+        auto z = p.create_integer_variable(0_i, 1000000_i, "z");
+        auto a = p.create_integer_variable(0_i, 1_i, "a");
+        auto b = p.create_integer_variable(5_i, 6_i, "b");
+        auto c = p.create_integer_variable(0_i, 1_i, "c");
+        post(p, z, a, b, c);
+
+        optional<bool> root_c;
+        unsigned long long found = 0;
+        auto stats = solve_with(p,
+            SolveCallbacks{.solution = [&](const CurrentState &) -> bool { return ++found, false; },
+                .trace = [&](const CurrentState & s) -> bool {
+                    if (! root_c)
+                        root_c = s.has_single_value(c);
+                    return true;
+                }});
+
+        if (found != solutions || stats.propagations > 20 || (solutions != 0 && root_c != optional{true})) {
+            println(cerr, "wide shared {}: {} solutions, {} propagations, condition decided at the root: {}", name, found, stats.propagations,
+                root_c.value_or(false));
+            return false;
+        }
+        return true;
+    };
+
+    bool ok = true;
+    ok = run("ge", 0, [](Problem & p, auto z, auto a, auto b, auto) { p.post(LexGreaterEqual{{z, a}, {z, b}}); }) && ok;
+    ok = run("gt same", 0, [](Problem & p, auto z, auto a, auto, auto) { p.post(LexGreaterThan{{z, a}, {z, a}}); }) && ok;
+    ok = run("gt witness", 0, [](Problem & p, auto z, auto a, auto b, auto) { p.post(LexGreaterThan{{a, z}, {b - 5_i + 1_i, z}}); }) && ok;
+    ok = run("ge iff", 1, [](Problem & p, auto z, auto a, auto b, auto c) { p.post(LexGreaterEqualIff{{z, a}, {z, b}, c == 1_i}); }) && ok;
+    ok = run("gt same iff", 1, [](Problem & p, auto z, auto a, auto, auto c) { p.post(LexGreaterThanIff{{z, a}, {z, a}, c == 1_i}); }) && ok;
+    ok = run("ge same iff", 1, [](Problem & p, auto z, auto a, auto, auto c) { p.post(LexGreaterEqualIff{{z, a}, {z, a}, c == 1_i}); }) && ok;
+    return ok;
+}
+
+template <LexVariant V>
+auto run_same_position_tests(bool proofs) -> void
+{
+    // Leading, in the middle, last, and twice; and with a longer array on either
+    // side. In the middle and last, the repeated variable is where a scan for a
+    // way to be strict would stop if it counted the variable as able to differ.
+    vector<tuple<string, vector<pair<int, int>>, vector<int>, vector<int>>> shapes{{"first", {{0, 2}, {0, 2}, {1, 3}}, {0, 1}, {0, 2}}, //
+        {"middle", {{0, 2}, {0, 2}, {0, 2}, {0, 1}, {1, 2}}, {0, 2, 3}, {1, 2, 4}},                                                     //
+        {"last", {{0, 2}, {0, 2}, {0, 2}}, {0, 2}, {1, 2}},                                                                             //
+        {"twice", {{0, 1}, {0, 2}, {0, 2}, {0, 1}}, {0, 1, 3}, {0, 2, 3}},                                                              //
+        {"middle_blocked", {{0, 2}, {0, 2}, {0, 2}, {0, 1}, {2, 3}}, {0, 2, 3}, {1, 2, 4}},                                             //
+        {"middle_blocked_rev", {{0, 2}, {0, 2}, {0, 2}, {2, 3}, {0, 1}}, {0, 2, 3}, {1, 2, 4}},                                         //
+        {"left_longer", {{0, 2}, {0, 2}, {0, 2}, {0, 1}}, {0, 2, 3}, {1, 2}},                                                           //
+        {"right_longer", {{0, 2}, {0, 2}, {0, 2}, {0, 1}}, {0, 2}, {1, 2, 3}}};
+    for (const auto & [name, domains, left, right] : shapes) {
+        run_dup_lex_test<V>(proofs, "same_" + name, domains, left, right);
+        run_dup_reified_lex_test<V, ReifKind::Iff>(proofs, "same_" + name, domains, left, right);
+        run_dup_reified_lex_test<V, ReifKind::NotIf>(proofs, "same_" + name, domains, left, right);
+        // These two reach no inference that the plain form, Iff and NotIf do not,
+        // so checking their proofs as well would only cost time.
+        if (! proofs) {
+            run_dup_reified_lex_test<V, ReifKind::If>(proofs, "same_" + name, domains, left, right);
+            run_dup_reified_lex_test<V, ReifKind::MustNotHold>(proofs, "same_" + name, domains, left, right);
+        }
+    }
 }
 
 auto run_all_dup_tests(bool proofs) -> void
@@ -575,6 +705,11 @@ auto run_all_dup_tests(bool proofs) -> void
 
     // Within-right dup: {a, b} <lex {x, x}.
     run_dup_lex_test<LexVariant::LessThan>(proofs, "lt_dupright", {{1, 3}, {1, 3}, {1, 3}}, {0, 1}, {2, 2});
+
+    run_same_position_tests<LexVariant::GreaterThan>(proofs);
+    run_same_position_tests<LexVariant::GreaterEqual>(proofs);
+    run_same_position_tests<LexVariant::LessThan>(proofs);
+    run_same_position_tests<LexVariant::LessThanEqual>(proofs);
 }
 
 auto run_all_tests(bool proofs, const ViewWrapConfig & view_cfg) -> void
@@ -626,6 +761,9 @@ auto main(int argc, char * argv[]) -> int
     }
 
     bool run_dup = view_wrap_config_is_effectively_bare(view_cfg, n_positions);
+
+    if (run_dup && ! run_wide_shared_tests())
+        return EXIT_FAILURE;
 
     for (bool proofs : {false, true}) {
         if (proofs && ! can_run_veripb())

@@ -2,7 +2,6 @@
 #include <gcs/constraints/nogoods/nogoods.hh>
 #include <gcs/current_state.hh>
 #include <gcs/exception.hh>
-#include <gcs/presolvers/auto_table.hh>
 #include <gcs/problem.hh>
 #include <gcs/search_heuristics.hh>
 #include <gcs/solve.hh>
@@ -139,16 +138,12 @@ namespace
         return Holds::Undecided;
     }
 
-    // An AutoTable presolver propagates every constraint at the root of a
-    // search of its own, then backtracks out of it, before the real root
-    // propagation. One over a variable of its own, which nothing else
-    // mentions, changes nothing about the problem, but a propagator that took
-    // that propagation for the real root and did not arm its watches again
-    // is dead for the whole search (issue #1106).
+    // A propagator that takes this presolver's propagation for the real root,
+    // and does not arm its watches again, is dead for the whole search (issue
+    // #1106).
     auto add_pseudo_root_presolver(Problem & p) -> void
     {
-        auto z = p.create_integer_variable(0_i, 0_i);
-        p.add_presolver(AutoTable{{z}});
+        p.add_presolver(PseudoRootPresolver{});
     }
 
     auto run_nogoods_test(bool refined, bool proofs, bool presolve, const vector<pair<int, int>> & domains, const vector<TestNogood> & nogoods)
@@ -257,6 +252,12 @@ namespace
             // Several order nogoods that interact over three variables.
             {{{0, 4}, {0, 4}, {0, 4}},
                 {{{0, GreaterEqual, 3}, {1, GreaterEqual, 3}}, {{1, Less, 2}, {2, Less, 2}}, {{0, Equal, 0}, {2, GreaterEqual, 4}}}},
+            // Unsatisfiable, but not at the root, over the last two of four
+            // same-sized variables. A brancher that breaks ties by degree finds
+            // that out at once, if the constraint declares its scope, and only
+            // after branching on the other two if not (issue #1392).
+            {{{0, 1}, {0, 1}, {0, 1}, {0, 1}},
+                {{{2, Equal, 0}, {3, Equal, 0}}, {{2, Equal, 0}, {3, Equal, 1}}, {{2, Equal, 1}, {3, Equal, 0}}, {{2, Equal, 1}, {3, Equal, 1}}}},
         };
     }
 
@@ -267,16 +268,16 @@ namespace
                 run_nogoods_test(refined, proofs, presolve, domains, nogoods);
     }
 
-    // Solve one instance in the chosen trigger mode with a deterministic,
-    // degree-independent brancher (in_order), returning the search statistics.
-    // Because in_order ignores degree, the scan path (which adds an on_change
-    // trigger per variable) and the refined path (which adds none) branch
-    // identically, so any difference in recursions or solutions is a difference
-    // in *propagation* -- a missed inference under-propagates and explores more
-    // nodes; an unsound inference prunes a real solution.
+    // Solve one instance in the chosen trigger mode with a deterministic
+    // brancher, returning the search statistics. in_order ignores degree, so
+    // under it any difference in recursions or solutions is a difference in
+    // *propagation* -- a missed inference under-propagates and explores more
+    // nodes; an unsound inference prunes a real solution. dom_then_deg reads
+    // degree, so it also needs the refined path, which arms no coarse trigger,
+    // to declare the scope that the scan path's triggers do (issue #1392).
     template <typename ValueGen_>
-    auto solve_for_differential(
-        bool refined, bool presolve, const vector<pair<int, int>> & domains, const vector<TestNogood> & nogoods, ValueGen_ value_gen) -> Stats
+    auto solve_for_differential(bool refined, bool presolve, bool by_degree, const vector<pair<int, int>> & domains,
+        const vector<TestNogood> & nogoods, ValueGen_ value_gen) -> Stats
     {
         Problem p;
         vector<IntegerVariableID> vars;
@@ -295,14 +296,15 @@ namespace
             add_pseudo_root_presolver(p);
 
         return solve_with(p,
-            SolveCallbacks{.solution = [](const CurrentState &) { return true; }, .branch = branch_with(variable_order::in_order(vars), value_gen)});
+            SolveCallbacks{.solution = [](const CurrentState &) { return true; },
+                .branch = branch_with(by_degree ? variable_order::dom_then_deg(vars) : variable_order::in_order(vars), value_gen)});
     }
 
     auto run_differential(const vector<pair<int, int>> & domains, const vector<TestNogood> & nogoods, bool presolve) -> void
     {
-        auto check = [&](auto make_value_gen, const char * label) {
-            auto scan = solve_for_differential(false, presolve, domains, nogoods, make_value_gen());
-            auto refined = solve_for_differential(true, presolve, domains, nogoods, make_value_gen());
+        auto check = [&](auto make_value_gen, bool by_degree, const char * label) {
+            auto scan = solve_for_differential(false, presolve, by_degree, domains, nogoods, make_value_gen());
+            auto refined = solve_for_differential(true, presolve, by_degree, domains, nogoods, make_value_gen());
             println(cerr, "nogoods differential [{}{}] {} vars {} nogoods: scan rec={} sol={} | refined rec={} sol={}", label,
                 presolve ? ", presolved" : "", domains.size(), nogoods.size(), scan.recursions, scan.solutions, refined.recursions,
                 refined.solutions);
@@ -322,8 +324,9 @@ namespace
         // Instantiation branching (each upper-/single-value decision) and bounds-
         // splitting (gradual order-literal entailment, more backtracking): both
         // must give scan and refined the identical tree.
-        check([] { return value_order::smallest_in(); }, "smallest");
-        check([] { return value_order::split_smallest_first(); }, "split");
+        check([] { return value_order::smallest_in(); }, false, "smallest");
+        check([] { return value_order::split_smallest_first(); }, false, "split");
+        check([] { return value_order::smallest_in(); }, true, "smallest by degree");
     }
 
     // Random, often backtrack-heavy instances for the differential: small domains,

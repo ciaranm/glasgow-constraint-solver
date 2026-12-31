@@ -120,6 +120,23 @@ namespace
                 cyclic.push_back(move(part));
         return cyclic;
     }
+
+    /// What the propagator's cycle search works in. All of it is rebuilt by every
+    /// call that reads it, so it needs no backtracking: it is kept only so that a
+    /// call does not pay to allocate it.
+    struct CycleSearchScratch
+    {
+        /// Per node, the selected edges leaving it, as (head, edge).
+        vector<vector<pair<size_t, size_t>>> leaving;
+        /// Per node, the edges entering it that are not ruled out.
+        vector<vector<size_t>> candidates;
+        /// A node has been reached by the current search if its stamp is that
+        /// search's, and only then does came_from say by which edge.
+        vector<unsigned long long> reached_by;
+        vector<size_t> came_from;
+        vector<size_t> stack;
+        unsigned long long search = 0;
+    };
 }
 
 Dag::Dag(vector<pair<size_t, size_t>> edges, vector<IntegerVariableID> ns, vector<IntegerVariableID> es) :
@@ -213,20 +230,25 @@ auto Dag::define_proof_model(ProofModel & model, const State &) -> void
     // edge between two of them cannot lie on a cycle. That makes the whole thing
     // free on an input that is already acyclic, and it is why the levels inside a
     // component count that component's nodes rather than the whole graph's.
+    //
+    // Nodes and edges are held as positions within their component, so that what
+    // is allocated per component is as long as the component and not as the graph.
+    vector<size_t> position_of_node(_ns.size(), 0);
     for (const auto & part : cyclic_parts_of(_ns.size(), _edges)) {
         auto levels = part.nodes.size() - 1;
 
-        // Edges entering each node, held as positions within the component rather
-        // than as edge numbers, so that the per-level arc flag vector below is as
-        // long as the component's edge list and not as the whole graph's.
-        vector<vector<size_t>> entering(_ns.size());
+        for (size_t position = 0; position != part.nodes.size(); ++position)
+            position_of_node[part.nodes[position]] = position;
+
+        // Edges entering each node.
+        vector<vector<size_t>> entering(part.nodes.size());
         for (size_t position = 0; position != part.edges.size(); ++position)
-            entering[_edges[part.edges[position]].second].push_back(position);
+            entering[position_of_node[_edges[part.edges[position]].second]].push_back(position);
 
         // Level zero is "the node is selected": a walk of no edges at all.
-        vector<vector<ProofFlag>> lev(_ns.size());
+        vector<vector<ProofFlag>> lev(part.nodes.size());
         for (const auto & v : part.nodes)
-            lev[v].push_back(model.create_proof_flag_fully_reifying(
+            lev[position_of_node[v]].push_back(model.create_proof_flag_fully_reifying(
                 _constraint_id, {static_cast<long long>(v), 0}, "lev", WPBSum{} + 1_i * (_ns[v] == 1_i) >= 1_i));
 
         // Level k + 1: some selected edge inside the component leaves a node that
@@ -236,13 +258,13 @@ auto Dag::define_proof_model(ProofModel & model, const State &) -> void
             arc_flags.reserve(part.edges.size());
             for (const auto & e : part.edges)
                 arc_flags.push_back(model.create_proof_flag_fully_reifying(_constraint_id, {static_cast<long long>(e), static_cast<long long>(k)},
-                    "arc", WPBSum{} + 1_i * (_es[e] == 1_i) + 1_i * lev[_edges[e].first][k] >= 2_i));
+                    "arc", WPBSum{} + 1_i * (_es[e] == 1_i) + 1_i * lev[position_of_node[_edges[e].first]][k] >= 2_i));
 
             for (const auto & v : part.nodes) {
                 WPBSum support;
-                for (const auto & position : entering[v])
+                for (const auto & position : entering[position_of_node[v]])
                     support += 1_i * arc_flags[position];
-                lev[v].push_back(model.create_proof_flag_fully_reifying(
+                lev[position_of_node[v]].push_back(model.create_proof_flag_fully_reifying(
                     _constraint_id, {static_cast<long long>(v), static_cast<long long>(k + 1)}, "lev", move(support) >= 1_i));
             }
         }
@@ -251,7 +273,7 @@ auto Dag::define_proof_model(ProofModel & model, const State &) -> void
         // "no cycle": the longest simple path inside the component is one shorter.
         for (const auto & e : part.edges)
             model.add_labelled_constraint(_constraint_id, "nowalk" + to_string(e), WPBSum{} + 1_i * (_es[e] == 0_i) >= 1_i,
-                HalfReifyOnConjunctionOf{{lev[_edges[e].first][levels]}});
+                HalfReifyOnConjunctionOf{{lev[position_of_node[_edges[e].first]][levels]}});
     }
 }
 
@@ -265,10 +287,30 @@ auto Dag::install_propagators(Propagators & propagators) -> void
     for (const auto & v : _es)
         triggers.on_change.push_back(v);
 
+    // An edge between two strongly connected components of the input graph can
+    // never close a cycle, nor lie on the path that another edge would close, so
+    // the cycle rule looks only at the rest. Both lists are in increasing order.
+    vector<size_t> cyclic_nodes, cyclic_edges;
+    for (const auto & part : cyclic_parts_of(n, _edges)) {
+        cyclic_nodes.insert(cyclic_nodes.end(), part.nodes.begin(), part.nodes.end());
+        cyclic_edges.insert(cyclic_edges.end(), part.edges.begin(), part.edges.end());
+    }
+    std::ranges::sort(cyclic_nodes);
+    std::ranges::sort(cyclic_edges);
+
+    CycleSearchScratch cycle_search_scratch;
+    if (! cyclic_edges.empty()) {
+        cycle_search_scratch.leaving.resize(n);
+        cycle_search_scratch.candidates.resize(n);
+        cycle_search_scratch.reached_by.resize(n, 0);
+        cycle_search_scratch.came_from.resize(n, 0);
+    }
+
     propagators.install(
         constraint_id(),
-        [n, edges = _edges, ns = _ns, es = _es, owner = constraint_id(), mutation = _proof_mutation](
-            const State & state, auto & inference, ProofLogger * const logger) -> PropagatorState {
+        [edges = _edges, ns = _ns, es = _es, cyclic_nodes = move(cyclic_nodes), cyclic_edges = move(cyclic_edges),
+            scratch = move(cycle_search_scratch), owner = constraint_id(),
+            mutation = _proof_mutation](const State & state, auto & inference, ProofLogger * const logger) mutable -> PropagatorState {
             auto justify = JustifyUsingRUP{hints::Dag{owner}};
             auto fixed_to = [&](IntegerVariableID v, Integer x) {
                 auto value = state.optional_single_value(v);
@@ -316,8 +358,12 @@ auto Dag::install_propagators(Propagators & propagators) -> void
             //
             // The edges already selected, refreshed each call because the rows above
             // narrow domains as they go.
-            vector<vector<pair<size_t, size_t>>> leaving(n);
-            for (size_t e = 0; e != edges.size(); ++e)
+            auto & [leaving, candidates, reached_by, came_from, stack, search] = scratch;
+            for (const auto & v : cyclic_nodes) {
+                leaving[v].clear();
+                candidates[v].clear();
+            }
+            for (const auto & e : cyclic_edges)
                 if (fixed_to(es[e], 1_i))
                     leaving[edges[e].first].emplace_back(edges[e].second, e);
 
@@ -325,8 +371,7 @@ auto Dag::install_propagators(Propagators & propagators) -> void
             // answers for every edge that shares it. That is at most one search per
             // node rather than one per edge, and the searches can share their
             // buffers rather than each leaving a cached tree behind.
-            vector<vector<size_t>> candidates(n);
-            for (size_t e = 0; e != edges.size(); ++e) {
+            for (const auto & e : cyclic_edges) {
                 if (fixed_to(es[e], 0_i))
                     continue;
                 auto [u, v] = edges[e];
@@ -342,24 +387,21 @@ auto Dag::install_propagators(Propagators & propagators) -> void
                     candidates[v].push_back(e);
             }
 
-            vector<size_t> came_from(n), stack;
-            vector<bool> seen(n);
-            for (size_t v = 0; v != n; ++v) {
+            for (const auto & v : cyclic_nodes) {
                 if (candidates[v].empty())
                     continue;
 
                 // Which nodes a selected path leaves v able to reach, and by which
                 // edge each was first reached.
-                seen.assign(n, false);
-                came_from.assign(n, edges.size());
+                ++search;
                 stack.assign(1, v);
-                seen[v] = true;
+                reached_by[v] = search;
                 while (! stack.empty()) {
                     auto at = stack.back();
                     stack.pop_back();
                     for (const auto & [w, f] : leaving[at])
-                        if (! seen[w]) {
-                            seen[w] = true;
+                        if (reached_by[w] != search) {
+                            reached_by[w] = search;
                             came_from[w] = f;
                             stack.push_back(w);
                         }
@@ -367,7 +409,7 @@ auto Dag::install_propagators(Propagators & propagators) -> void
 
                 for (const auto & e : candidates[v]) {
                     auto u = edges[e].first;
-                    if (! seen[u])
+                    if (reached_by[u] != search)
                         continue;
 
                     // Walk the path back from u to v and blame each of its edges. If

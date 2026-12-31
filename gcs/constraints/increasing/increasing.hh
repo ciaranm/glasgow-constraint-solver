@@ -2,6 +2,7 @@
 #define GLASGOW_CONSTRAINT_SOLVER_GUARD_GCS_CONSTRAINTS_INCREASING_INCREASING_HH
 
 #include <gcs/constraint.hh>
+#include <gcs/innards/proofs/proof_line.hh>
 #include <gcs/variable_id.hh>
 
 #include <vector>
@@ -17,6 +18,11 @@ namespace gcs
      * constraints (where bound updates would have to ripple along the chain
      * via the propagation queue, one step at a time).
      *
+     * A variable may be repeated, plainly or through views. What two positions
+     * over one variable say on their own is settled once, at the root. That is
+     * bounds(Z) consistent, unless one variable is repeated with both signs and
+     * another is repeated too.
+     *
      * \ingroup Constraints
      * \ingroup Innards
      * \sa Increasing
@@ -31,6 +37,9 @@ namespace gcs
         bool _strict;
         bool _descending;
         std::vector<IntegerVariableID> _ordered_vars;
+
+        // The row between each consecutive pair of _ordered_vars, if there is a proof.
+        std::vector<innards::ProofLine> _pair_lines;
 
         virtual auto prepare(innards::Propagators &, innards::State &, innards::ProofModel * const) -> bool override;
         virtual auto define_proof_model(innards::ProofModel &, const innards::State &) -> void override;

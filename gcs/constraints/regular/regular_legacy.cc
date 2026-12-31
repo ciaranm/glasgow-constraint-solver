@@ -1,4 +1,5 @@
 #include <cmath>
+#include <gcs/constraints/innards/layered_graph_cascade.hh>
 #include <gcs/constraints/innards/require_bounded.hh>
 #include <gcs/constraints/regular/automaton_shape.hh>
 #include <gcs/constraints/regular/canonical_run.hh>
@@ -27,6 +28,7 @@
 #include <any>
 #include <cstdio>
 #include <functional>
+#include <map>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -42,6 +44,7 @@ using namespace gcs::innards;
 using std::any_cast;
 using std::cmp_less;
 using std::ios;
+using std::map;
 using std::max;
 using std::min;
 using std::move;
@@ -81,7 +84,9 @@ namespace
 
     struct RegularGraph
     {
-        vector<unordered_map<Integer, set<long>>> states_supporting;
+        // states_supporting[i][val] = states in layer i with a live transition on
+        // val, each with how many it has, as in Regular's own graph.
+        vector<unordered_map<Integer, map<long, long>>> states_supporting;
         vector<vector<unordered_map<long, unordered_set<Integer>>>> out_edges;
         vector<vector<long>> out_deg;
         vector<vector<unordered_map<long, unordered_set<Integer>>>> in_edges;
@@ -90,7 +95,7 @@ namespace
         bool initialised = false;
 
         explicit RegularGraph(long num_vars, long num_states) :
-            states_supporting(vector<unordered_map<Integer, set<long>>>(num_vars)),
+            states_supporting(vector<unordered_map<Integer, map<long, long>>>(num_vars)),
             out_edges(vector<vector<unordered_map<long, unordered_set<Integer>>>>(
                 num_vars, vector<unordered_map<long, unordered_set<Integer>>>(num_states))),
             out_deg(vector<vector<long>>(num_vars, vector<long>(num_states, 0))),
@@ -215,7 +220,7 @@ namespace
                 for (const auto & q : graph.nodes[i]) {
                     const auto & next_states = find_transitions(transitions[q], val);
                     if (! next_states.empty()) {
-                        graph.states_supporting[i][val].insert(q);
+                        graph.states_supporting[i][val].emplace(q, 0);
                         for (const auto & next_q : next_states)
                             graph.nodes[i + 1].insert(next_q);
                     }
@@ -244,24 +249,31 @@ namespace
             vector<char> state_is_support(num_states, 0);
 
             for (auto val : state.each_value_mutable(vars[i])) {
-                set<long> states = graph.states_supporting[i][val];
-                for (const auto & q : states) {
-                    bool any_live_target = false;
+                // Found rather than indexed, here and when pruning below: indexing
+                // would leave an empty entry behind for every value nothing reads,
+                // for every later call and copy of the graph to go through.
+                auto supporting = graph.states_supporting[i].find(val);
+                if (supporting == graph.states_supporting[i].end())
+                    continue;
+                for (auto state_and_count = supporting->second.begin(); state_and_count != supporting->second.end();) {
+                    auto & [q, live_targets] = *state_and_count;
                     for (const auto & next_q : find_transitions(transitions[q], val)) {
                         if (graph.nodes[i + 1].contains(next_q)) {
                             graph.out_edges[i][q][next_q].emplace(val);
                             graph.out_deg[i][q]++;
                             graph.in_edges[i + 1][next_q][q].emplace(val);
                             graph.in_deg[i + 1][next_q]++;
-                            any_live_target = true;
+                            ++live_targets;
                         }
                     }
-                    if (any_live_target)
+                    if (live_targets > 0) {
                         state_is_support[q] = 1;
+                        ++state_and_count;
+                    }
                     else {
-                        graph.states_supporting[i][val].erase(q);
                         if (logger && logger->get_assertion_level() == AssertionLevel::Off)
                             log_additional_inference(logger, {vars[i] != val}, {! state_at_pos_flags[i][q]}, state, reason);
+                        state_and_count = supporting->second.erase(state_and_count);
                     }
                 }
             }
@@ -279,64 +291,45 @@ namespace
         graph.initialised = true;
     }
 
-    // True if state l at position pos still has a live out-edge labelled val. For
-    // a DFA this is never the case once the single (l, val) edge is gone, but an
-    // NFA may have several edges on the same value.
-    auto still_supports(const RegularGraph & graph, const long pos, const long l, Integer val) -> bool
-    {
-        for (const auto & [next_q, vals] : graph.out_edges[pos][l])
-            if (vals.contains(val))
-                return true;
-        return false;
-    }
-
     auto decrement_outdeg(RegularGraph & graph, const long i, const long k, const vector<IntegerVariableID> & vars,
         const vector<vector<ProofFlag>> & state_at_pos_flags, const State & state, CallReason & reason, ProofLogger * const logger) -> void
     {
-        graph.out_deg[i][k]--;
-        if (graph.out_deg[i][k] == 0 && i > 0) {
-            for (const auto & edge : graph.in_edges[i][k]) {
-                auto l = edge.first;
-                graph.out_edges[i - 1][l].erase(k);
-                for (const auto & val : edge.second) {
-                    // For an NFA, l may still reach a live state on val via
-                    // another edge; only drop support (and justify doing so)
-                    // once no such edge remains.
-                    if (! still_supports(graph, i - 1, l, val)) {
-                        graph.states_supporting[i - 1][val].erase(l);
-                        if (logger && logger->get_assertion_level() == AssertionLevel::Off)
-                            log_additional_inference(
-                                logger, {vars[i - 1] != val}, {! state_at_pos_flags[i - 1][l]}, state, reason, "dec outdeg inner");
-                    }
-                    decrement_outdeg(graph, i - 1, l, vars, state_at_pos_flags, state, reason, logger);
+        auto logging = logger && logger->get_assertion_level() == AssertionLevel::Off;
+        cascade_from(
+            graph.in_edges, i, k, -1, [&](long at, long q) { return 0 == --graph.out_deg[at][q] && at > 0; },
+            [&](long at, long q, long l) { graph.out_edges[at - 1][l].erase(q); },
+            [&](long at, long, long l, Integer val) {
+                // For an NFA, l may still reach a live state on val via
+                // another edge; only drop support (and justify doing so)
+                // once no such edge remains.
+                auto & supporting = graph.states_supporting[at - 1][val];
+                auto state_and_count = supporting.find(l);
+                if (0 == --state_and_count->second) {
+                    supporting.erase(state_and_count);
+                    if (logging)
+                        log_additional_inference(logger, {vars[at - 1] != val}, {! state_at_pos_flags[at - 1][l]}, state, reason, "dec outdeg inner");
                 }
-            }
-            graph.in_edges[i][k] = {};
-            if (logger && logger->get_assertion_level() == AssertionLevel::Off)
-                log_additional_inference(logger, {}, {! state_at_pos_flags[i][k]}, state, reason, "dec outdeg");
-        }
+            },
+            [&](long at, long q) {
+                if (logging)
+                    log_additional_inference(logger, {}, {! state_at_pos_flags[at][q]}, state, reason, "dec outdeg");
+            });
     }
 
-    auto decrement_indeg(RegularGraph & graph, const long i, const long k, const vector<IntegerVariableID> & vars,
-        const vector<vector<ProofFlag>> & state_at_pos_flags, const State & state, CallReason & reason, ProofLogger * const logger) -> void
+    auto decrement_indeg(RegularGraph & graph, const long i, const long k, const vector<vector<ProofFlag>> & state_at_pos_flags, CallReason & reason,
+        ProofLogger * const logger) -> void
     {
-        graph.in_deg[i][k]--;
-        if (graph.in_deg[i][k] == 0 && cmp_less(i, graph.in_deg.size() - 1)) {
-            if (logger && logger->get_assertion_level() == AssertionLevel::Off) {
-                log_dead_state(logger, graph.nodes[i - 1], state_at_pos_flags[i - 1], state_at_pos_flags[i][k], reason);
-            }
-            for (const auto & edge : graph.out_edges[i][k]) {
-                auto l = edge.first;
-                graph.in_edges[i + 1][l].erase(k);
-
-                for (const auto & val : edge.second) {
-                    graph.states_supporting[i][val].erase(k);
-                    decrement_indeg(graph, i + 1, l, vars, state_at_pos_flags, state, reason, logger);
-                }
-            }
-
-            graph.out_edges[i][k] = {};
-        }
+        cascade_from(
+            graph.out_edges, i, k, 1,
+            [&](long at, long q) {
+                if (0 != --graph.in_deg[at][q] || ! cmp_less(at, graph.in_deg.size() - 1))
+                    return false;
+                if (logger && logger->get_assertion_level() == AssertionLevel::Off)
+                    log_dead_state(logger, graph.nodes[at - 1], state_at_pos_flags[at - 1], state_at_pos_flags[at][q], reason);
+                return true;
+            },
+            [&](long at, long q, long l) { graph.in_edges[at + 1][l].erase(q); },
+            [&](long at, long q, long, Integer val) { graph.states_supporting[at][val].erase(q); }, [](long, long) {});
     }
 
     auto propagate_regular(const vector<IntegerVariableID> & vars, const long num_states,
@@ -379,19 +372,17 @@ namespace
 
                 if (! graph.states_supporting[i][val].empty() && ! state.in_domain(vars[i], val)) {
 
-                    for (const auto & q : graph.states_supporting[i][val]) {
+                    for (const auto & [q, _] : graph.states_supporting[i][val]) {
                         // Remove every edge out of q that carries this value; an
-                        // NFA may have several. Collect them first to avoid
-                        // mutating out_edges[i][q] while iterating it.
-                        vector<long> next_qs;
-                        for (const auto & [next_q, vals] : graph.out_edges[i][q])
-                            if (vals.contains(val))
-                                next_qs.push_back(next_q);
-
-                        for (const auto & next_q : next_qs) {
-                            graph.out_edges[i][q][next_q].erase(val);
-                            if (graph.out_edges[i][q][next_q].empty())
-                                graph.out_edges[i][q].erase(next_q);
+                        // NFA may have several. They are looked up by the
+                        // transitions on this value, some of whose targets may be
+                        // dead by now, because q may have many other edges.
+                        for (const auto & next_q : find_transitions(transitions[q], val)) {
+                            auto edge = graph.out_edges[i][q].find(next_q);
+                            if (edge == graph.out_edges[i][q].end() || 0 == edge->second.erase(val))
+                                continue;
+                            if (edge->second.empty())
+                                graph.out_edges[i][q].erase(edge);
 
                             if (graph.in_edges[i + 1][next_q].contains(q)) {
                                 graph.in_edges[i + 1][next_q][q].erase(val);
@@ -400,7 +391,7 @@ namespace
                             }
 
                             decrement_outdeg(graph, i, q, vars, state_at_pos_flags, state, reason, logger);
-                            decrement_indeg(graph, i + 1, next_q, vars, state_at_pos_flags, state, reason, logger);
+                            decrement_indeg(graph, i + 1, next_q, state_at_pos_flags, reason, logger);
                         }
                     }
                     graph.states_supporting[i][val] = {};
@@ -417,7 +408,8 @@ namespace
         for (size_t i = 0; i < graph.states_supporting.size(); i++) {
             for (auto val : state.each_value_mutable(vars[i])) {
                 // Clean up domains
-                if (graph.states_supporting[i][val].empty()) {
+                auto supporting = graph.states_supporting[i].find(val);
+                if (supporting == graph.states_supporting[i].end() || supporting->second.empty()) {
                     if (! inference_reason)
                         inference_reason.emplace(reason.take_as_reason());
                     inference.infer_not_equal(logger, vars[i], val, JustifyUsingRUP{hints::RegularLegacy{owner}}, *inference_reason);
@@ -496,24 +488,15 @@ auto RegularLegacy::clone() const -> unique_ptr<Constraint>
     return unique_ptr<Constraint>(new RegularLegacy(_vars, _num_states, _transitions, _final_states, _symbols, _short_reasons, _regex));
 }
 
-auto RegularLegacy::prepare(Propagators &, State & initial_state, ProofModel * const) -> bool
+auto RegularLegacy::prepare(Propagators &, State & initial_state, ProofModel * const optional_model) -> bool
 {
     if (_regex) {
         // Alphabet for "." and "[^...]": the contiguous min..max range over the
         // union of the variables' domains, mirroring MiniZinc's semantics.
-        auto lo = Integer::max_value(), hi = Integer::min_value();
+        vector<pair<Integer, Integer>> bounds;
         for (const auto & var : _vars)
-            for (const auto & val : initial_state.each_value_immutable(var)) {
-                if (val < lo)
-                    lo = val;
-                if (val > hi)
-                    hi = val;
-            }
-        vector<Integer> alphabet;
-        for (auto val = lo; val <= hi; ++val)
-            alphabet.push_back(val);
-
-        auto nfa = regex_to_nfa(*_regex, alphabet);
+            bounds.push_back(initial_state.bounds(var));
+        auto nfa = regex_to_nfa(*_regex, regex_alphabet(bounds), _vars.size());
         _num_states = nfa.num_states;
         _transitions = move(nfa.transitions);
         _final_states = move(nfa.final_states);
@@ -529,10 +512,13 @@ auto RegularLegacy::prepare(Propagators &, State & initial_state, ProofModel * c
     // variable's domain gets no row at that position: the row would only mention
     // a literal that is already false, nothing in the proof uses it, and naming
     // it defines order atoms beyond the domain that cake_pb_cp's OPB lacks (#489).
-    _opb_alphabet.assign(_vars.size(), {});
-    for (size_t i = 0; i < _vars.size(); ++i)
-        for (const auto & val : initial_state.each_value_immutable(_vars[i]))
-            _opb_alphabet[i].insert(val);
+    // Only the rows read it, so do not walk the domains when there are none.
+    if (optional_model) {
+        _opb_alphabet.assign(_vars.size(), {});
+        for (size_t i = 0; i < _vars.size(); ++i)
+            for (const auto & val : initial_state.each_value_immutable(_vars[i]))
+                _opb_alphabet[i].insert(val);
+    }
 
     return true;
 }
@@ -644,16 +630,10 @@ auto RegularLegacy::s_expr(const ProofModel * const model) const -> SExpr
     const auto * final_states = &_final_states;
     RegexNfa compiled{};
     if (_regex && 0 == num_states) {
-        auto lo = Integer::max_value(), hi = Integer::min_value();
-        for (const auto & var : _vars) {
-            auto [l, u] = tracker.declared_bounds(var);
-            lo = min(lo, l);
-            hi = max(hi, u);
-        }
-        vector<Integer> alphabet;
-        for (auto val = lo; val <= hi; ++val)
-            alphabet.push_back(val);
-        compiled = regex_to_nfa(*_regex, alphabet);
+        vector<pair<Integer, Integer>> bounds;
+        for (const auto & var : _vars)
+            bounds.push_back(tracker.declared_bounds(var));
+        compiled = regex_to_nfa(*_regex, regex_alphabet(bounds), _vars.size());
         num_states = compiled.num_states;
         transitions = &compiled.transitions;
         final_states = &compiled.final_states;

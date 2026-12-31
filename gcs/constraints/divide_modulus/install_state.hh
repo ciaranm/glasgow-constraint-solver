@@ -54,6 +54,10 @@ namespace gcs::innards::divide_modulus
         /// magnitude |q| for Modulus.
         IntegerVariableID q = 0_c;
 
+        /// Whether 0 is strictly inside the domain of Divide's quotient, so that
+        /// losing it would change no bound: the one hole the propagator can use.
+        bool quotient_could_lose_interior_zero = false;
+
         /// Modulus's quotient magnitude, or Divide's inert remainder slot, with the
         /// bit-implied upper bound the proof registers its bits against.
         SimpleIntegerVariableID aux{0};

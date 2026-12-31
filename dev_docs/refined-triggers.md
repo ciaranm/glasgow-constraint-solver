@@ -74,15 +74,15 @@ struct Triggers {
 
 `Triggers::refined` entries are armed at install and are the persistent baseline
 (not undone on backtrack); watches armed later via `ctx.watch` are restored on
-backtrack. (The `Nogoods` 2WL client arms everything at runtime via `ctx.watch`
-and leaves `Triggers` empty — see below.)
+backtrack. (The `Nogoods` 2WL client arms everything at runtime via `ctx.watch`,
+and gives `Triggers` only its scope — see below.)
 
 `Triggers::scope_only` declares variables as part of the propagator's *scope* —
 they raise variable degree (for dom_then_deg / dom-wdeg), appear in the
 variable→constraint adjacency, and count for the idempotence-aliasing check —
 without arming any wake. A propagator woken only by refined watches it arms
 dynamically would otherwise have an empty scope and be invisible to degree-based
-heuristics; list its variables here (as `NegativeTable` does).
+heuristics; list its variables here (as `NegativeTable` and `Nogoods` do).
 
 ## The engine mechanism
 
@@ -246,9 +246,10 @@ payload = the clause index. The two watched positions are stored in
 
 - **Catch-up.** Watches are set up at a *root re-propagation* — the only time the
   propagator runs with an empty fired set (`propagate(nullopt)`, depth 0), which
-  the restart loop re-enters once per pass, except under optimisation: a pass
-  after the incumbent has improved seeds its root from the objective bound
-  instead, so its catch-up waits for a later pass (#1390). For the fixed store
+  the restart loop re-enters once per pass. That includes a pass whose root
+  tightens the objective bound: `solve.cc` deliberately does not seed the queue
+  from the bound there, because a seeded root would leave the new nogoods
+  unarmed (#1390). For the fixed store
   this happens once; for the growable store it picks up the nogoods learned since
   the last pass. A
   high-water mark in `watch_state(0)` says how far it has got; it is kept there
@@ -421,9 +422,11 @@ For anyone changing this code:
 - **Catch-up runs at root re-propagation only**, keyed off an empty fired set.
   That is where new clauses appear (after a restart unwind) and where the edits
   land in the persistent root epoch.
-- **But the first run is not always at the real root.** The `AutoTable`
-  presolver opens an epoch, runs `propagate()` with no guesses --- which enqueues
-  every propagator, as the root does --- and backtracks out of it, all before
+- **But the first run need not be at the real root.** `AutoTable` propagates
+  at the real root before its own search since #1378, but it did not always, and
+  nothing stops other code doing what it did. The `AutoTable`
+  presolver opened an epoch, ran `propagate()` with no guesses --- which enqueues
+  every propagator, as the root does --- and backtracked out of it, all before
   the search's own root propagation. Watches armed there are removed by that
   backtrack, and so is anything in `watch_state`; a non-backtrackable marker
   saying that they were armed survives it, and the real root then arms nothing,
@@ -434,8 +437,9 @@ For anyone changing this code:
   accepted a solution their constraint forbids (issue #1106).
 - The conversion is meant to be **semantics-preserving**: scan and refined must
   explore the identical search tree and learn the identical nogoods. That holds
-  for satisfaction and enumeration under every brancher tested so far but
-  dom/wdeg (#1392); under optimisation the tree can differ (#1390), and the
+  for satisfaction, enumeration and optimisation under every brancher tested so
+  far but dom/wdeg, which can weight a different constraint when two could
+  fail (#1392), though the
   proofs' inference lines can differ with the propagation order in any case.
 
 ## Testing

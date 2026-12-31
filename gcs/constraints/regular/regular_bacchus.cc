@@ -1,3 +1,4 @@
+#include <gcs/constraints/innards/layered_graph_cascade.hh>
 #include <gcs/constraints/innards/require_bounded.hh>
 #include <gcs/constraints/regular/automaton_shape.hh>
 #include <gcs/constraints/regular/hints.hh>
@@ -116,7 +117,13 @@ namespace
         for (long i = static_cast<long>(num_vars) - 1; i >= 0; --i) {
             vector<char> state_is_support(num_states, 0);
             for (auto val : state.each_value_mutable(vars[i])) {
-                set<long> states = graph.states_supporting[i][val];
+                // Found rather than indexed, here and when pruning below: indexing
+                // would leave an empty entry behind for every value nothing reads,
+                // for every later call and copy of the graph to go through.
+                auto supporting = graph.states_supporting[i].find(val);
+                if (supporting == graph.states_supporting[i].end())
+                    continue;
+                set<long> states = supporting->second;
                 for (const auto & q : states) {
                     auto next_q = find_transition(transitions[q], val);
                     if (next_q != -1 && graph.nodes[i + 1].contains(next_q)) {
@@ -142,34 +149,18 @@ namespace
 
     auto decrement_outdeg(RegularGraph & graph, const long i, const long k) -> void
     {
-        graph.out_deg[i][k]--;
-        if (graph.out_deg[i][k] == 0 && i > 0) {
-            for (const auto & edge : graph.in_edges[i][k]) {
-                auto l = edge.first;
-                graph.out_edges[i - 1][l].erase(k);
-                for (const auto & val : edge.second) {
-                    graph.states_supporting[i - 1][val].erase(l);
-                    decrement_outdeg(graph, i - 1, l);
-                }
-            }
-            graph.in_edges[i][k] = {};
-        }
+        cascade_from(
+            graph.in_edges, i, k, -1, [&](long at, long q) { return 0 == --graph.out_deg[at][q] && at > 0; },
+            [&](long at, long q, long l) { graph.out_edges[at - 1][l].erase(q); },
+            [&](long at, long, long l, Integer val) { graph.states_supporting[at - 1][val].erase(l); }, [](long, long) {});
     }
 
     auto decrement_indeg(RegularGraph & graph, const long i, const long k) -> void
     {
-        graph.in_deg[i][k]--;
-        if (graph.in_deg[i][k] == 0 && std::cmp_less(i, graph.in_deg.size() - 1)) {
-            for (const auto & edge : graph.out_edges[i][k]) {
-                auto l = edge.first;
-                graph.in_edges[i + 1][l].erase(k);
-                for (const auto & val : edge.second) {
-                    graph.states_supporting[i][val].erase(k);
-                    decrement_indeg(graph, i + 1, l);
-                }
-            }
-            graph.out_edges[i][k] = {};
-        }
+        cascade_from(
+            graph.out_edges, i, k, 1, [&](long at, long q) { return 0 == --graph.in_deg[at][q] && std::cmp_less(at, graph.in_deg.size() - 1); },
+            [&](long at, long q, long l) { graph.in_edges[at + 1][l].erase(q); },
+            [&](long at, long q, long, Integer val) { graph.states_supporting[at][val].erase(q); }, [](long, long) {});
     }
 
     auto propagate_regular(const vector<IntegerVariableID> & vars, const long num_states, const vector<unordered_map<Integer, long>> & transitions,
@@ -207,7 +198,8 @@ namespace
 
         for (size_t i = 0; i < graph.states_supporting.size(); ++i) {
             for (auto val : state.each_value_mutable(vars[i])) {
-                if (graph.states_supporting[i][val].empty())
+                auto supporting = graph.states_supporting[i].find(val);
+                if (supporting == graph.states_supporting[i].end() || supporting->second.empty())
                     inference.infer_not_equal(logger, vars[i], val, NoJustificationNeeded{}, NoReason{});
             }
         }

@@ -449,7 +449,7 @@ when the variable or view is made.
     of `x`, and the propagator is woken again by its own change. That is W/2
     calls on a domain of width W: 50,001 propagations at 10⁵, and 500,001
     (0.36 s, one run) at 10⁶ (`inwide selfplus`). The same shape as
-    `increasing`'s #1144.
+    `increasing`'s #1144, since fixed.
   - `In{x, {−x}}` over `±10⁶` has one solution, `x = 0`, and the root leaves
     all 2,000,001 values (`inwide selfneg`). Not `bounds(Z)`.
   - A guard build of `c9ceea25` (`tmp/fd-table/build-guard`) runs
@@ -612,7 +612,7 @@ single runs unless marked as medians.
 - **`carve` was the state layer, not `In`'s own code.** Profiled, 99% of it
   was `State::change_state_for_not_in_range`. `contains_any_of` and
   `erase_range` each scanned the domain's intervals from the front
-  (`state.cc:340–343`), once per gap, so `K` gaps cost Θ(K²). `In`'s own merge
+  (`state.cc:339–342`), once per gap, so `K` gaps cost Θ(K²). `In`'s own merge
   is linear.
   - Since #1160 both scans, and `erase`'s, start at a binary search on the
     intervals' upper ends once a set has eight or more intervals (a shorter

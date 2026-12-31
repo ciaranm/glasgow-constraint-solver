@@ -1,5 +1,6 @@
 #include <gcs/constraints/bin_packing/bin_packing.hh>
 #include <gcs/constraints/bin_packing/hints.hh>
+#include <gcs/constraints/innards/reached_values.hh>
 #include <gcs/constraints/innards/require_bounded.hh>
 #include <gcs/exception.hh>
 #include <gcs/innards/inference_tracker.hh>
@@ -57,8 +58,6 @@ using std::unique_ptr;
 using std::unordered_map;
 using std::unordered_set;
 using std::vector;
-using std::ranges::minmax_element;
-using std::ranges::none_of;
 
 #if defined(__cpp_lib_print) && defined(__cpp_lib_format)
 using std::format;
@@ -114,8 +113,7 @@ namespace
     // first (full) build; comparing the terminal layer before and after decides
     // whether the backward pass can be partial.
     //
-    // A terminal is accepted when its load lies in loads[b]'s domain (always,
-    // in the constant-cap form, where Stage 2's rule already is per-bin GAC), so
+    // A terminal is accepted when its load lies in loads[b]'s domain, so
     // bwd[n] is fwd[n] restricted to the accepted terminals. accept is rebuilt
     // only when the load's domain differs from prev_load, the intervals it was
     // last built from. drew_inferences stops a sweep being skipped as unchanged
@@ -375,8 +373,8 @@ namespace
     // which are referenced by phantom-rule closures, which are referenced by
     // the statically-dead ~S lines. Reordering any of these breaks the proof.
     auto emit_bin_scaffolding(ProofLogger * const logger, size_t b, const vector<IntegerVariableID> & items, const vector<Integer> & sizes,
-        bool have_loads, const vector<IntegerVariableID> & loads, const vector<Integer> & capacities, const State & initial_state,
-        const PerBinDag & dag, PerBinFlags & flags, const pair<optional<ProofLine>, optional<ProofLine>> & opb_lines, bool full_scaffolding) -> void
+        const vector<IntegerVariableID> & loads, const State & initial_state, const PerBinDag & dag, PerBinFlags & flags,
+        const pair<optional<ProofLine>, optional<ProofLine>> & opb_lines, bool full_scaffolding) -> void
     {
         auto n = items.size();
         auto bin_idx = Integer{static_cast<long long>(b)};
@@ -587,9 +585,7 @@ namespace
         // root rather than once globally. Worth revisiting if a measurement
         // shows the per-subtree cost is significant.
         (void)initial_state;
-        (void)have_loads;
         (void)loads;
-        (void)capacities;
         (void)opb_lines;
     }
 
@@ -597,15 +593,15 @@ namespace
     // independently: forward walk under current item domains restricted to
     // the static DAG, emit dead-state ~S lines (cap-exceed via pol +
     // current load upper, then ~S RUP; pure forward-unreachable as ~S RUP
-    // alone). Then for variable-load: layer-n filtering by current load
+    // alone). Then layer-n filtering by current load
     // bounds and interior holes, terminal bound inferences via per-state
     // pol chains + aggregating RUPs. Backward pass over predecessor map
     // for dead-intermediate ~S and items[i] != b pruning for unsupported
     // bin candidates. Empty layer-n → contradiction.
     auto propagate_bin(const State & state, auto & inference, ProofLogger * const logger, const vector<IntegerVariableID> & items,
-        const vector<Integer> & sizes, bool have_loads, const vector<IntegerVariableID> & loads, const vector<Integer> & capacities, size_t b,
-        const PerBinDag & dag, const PerBinFlags & flags, const pair<optional<ProofLine>, optional<ProofLine>> & opb_lines, DeadCache & cache,
-        const Reason & reason, const ConstraintID & owner) -> void
+        const vector<Integer> & sizes, const vector<IntegerVariableID> & loads, size_t b, const PerBinDag & dag, const PerBinFlags & flags,
+        const pair<optional<ProofLine>, optional<ProofLine>> & opb_lines, DeadCache & cache, const Reason & reason, const ConstraintID & owner)
+        -> void
     {
         auto n = items.size();
         auto bin_idx = Integer{static_cast<long long>(b)};
@@ -633,7 +629,7 @@ namespace
         completed_layers.emplace_back();
         completed_layers.back().emplace(0LL, LiveNode{});
 
-        long long load_upper_b = have_loads ? state.upper_bound(loads[b]).raw_value : capacities[b].raw_value;
+        long long load_upper_b = state.upper_bound(loads[b]).raw_value;
 
         for (size_t i = 0; i < n; ++i) {
             map<long long, LiveNode> growing;
@@ -666,10 +662,8 @@ namespace
             // For every w in DAG[i+1] not in `growing`, emit ~S at Current,
             // cached. Two flavours:
             //   * cap-exceeded — pol step combining succ.g_up.fwd with the
-            //     LE half of the OPB equation. For constant-cap the cap is a
-            //     constant inside that line (no extra bound term); for
-            //     variable-load we add `load <= current upper` so the pol's
-            //     RHS reflects the actual current bound.
+            //     LE half of the OPB equation, and with `load <= current
+            //     upper` so the pol's RHS reflects the actual current bound.
             //   * forward-unreachable under current dom — pure ~S RUP. UP
             //     closes via Top backward chains + cached ~S of dead
             //     predecessors + items[i] domain literals.
@@ -684,8 +678,7 @@ namespace
                         const auto & cf = flags.coord[i + 1].at(w);
                         PolBuilder bb;
                         bb.add(cf.g_up_fwd).add(*opb_lines.first);
-                        if (have_loads)
-                            add_bound_p_term(bb, state, logger, loads[b], true);
+                        add_bound_p_term(bb, state, logger, loads[b], true);
                         bb.emit(*logger, ProofLevel::Temporary);
                     }
 
@@ -698,62 +691,60 @@ namespace
             completed_layers.emplace_back(move(growing));
         }
 
-        // Variable-load only: layer-n filtering by current load bounds and
-        // interior holes. The pure ~g_dn / ~S facts hold for the whole subtree
-        // below the current search node; promoted to Current and cached.
-        if (have_loads) {
-            // Lower bound filter.
-            for (auto it = completed_layers.back().begin(), end = completed_layers.back().end(); it != end;) {
-                if (it->first < state.lower_bound(loads[b]).raw_value) {
-                    if (emitting) {
-                        bool need_s = ! cache.dead[b][n].contains(it->first);
-                        bool need_g_dn = ! cache.dead_g_dn[b][n].contains(it->first);
-                        if (need_s || need_g_dn) {
-                            const auto & cf = flags.coord[n].at(it->first);
-                            if (opb_lines.second.has_value()) {
-                                PolBuilder bb;
-                                bb.add(cf.g_dn_fwd).add(*opb_lines.second);
-                                add_bound_p_term(bb, state, logger, loads[b], false);
-                                bb.emit(*logger, ProofLevel::Temporary);
-                            }
-                            if (need_g_dn) {
-                                logger->emit_rup_proof_line_under_reason(
-                                    eager_reason(reason, state), WPBSum{} + 1_i * ! cf.g_dn >= 1_i, ProofLevel::Current);
-                                cache.dead_g_dn[b][n].insert(it->first);
-                            }
-                            if (need_s) {
-                                logger->emit_rup_proof_line_under_reason(
-                                    eager_reason(reason, state), WPBSum{} + 1_i * ! flags.s[n].at(it->first) >= 1_i, ProofLevel::Current);
-                                cache.dead[b][n].insert(it->first);
-                            }
-                        }
-                    }
-                    completed_layers.back().erase(it++);
-                }
-                else
-                    ++it;
-            }
-
-            // Interior holes.
-            for (auto it = completed_layers.back().begin(), end = completed_layers.back().end(); it != end;) {
-                if (! state.in_domain(loads[b], Integer{it->first})) {
-                    if (emitting && ! cache.dead[b][n].contains(it->first)) {
+        // Layer-n filtering by current load bounds and interior holes. The
+        // pure ~g_dn / ~S facts hold for the whole subtree below the current
+        // search node; promoted to Current and cached. First the lower bound
+        // filter.
+        for (auto it = completed_layers.back().begin(), end = completed_layers.back().end(); it != end;) {
+            if (it->first < state.lower_bound(loads[b]).raw_value) {
+                if (emitting) {
+                    bool need_s = ! cache.dead[b][n].contains(it->first);
+                    bool need_g_dn = ! cache.dead_g_dn[b][n].contains(it->first);
+                    if (need_s || need_g_dn) {
                         const auto & cf = flags.coord[n].at(it->first);
-                        if (opb_lines.first.has_value() && opb_lines.second.has_value()) {
-                            PolBuilder{}.add(cf.g_dn_fwd).add(*opb_lines.second).emit(*logger, ProofLevel::Temporary);
-                            PolBuilder{}.add(cf.g_up_fwd).add(*opb_lines.first).emit(*logger, ProofLevel::Temporary);
-                            logger->emit_rup_proof_line_under_reason(eager_reason(reason, state),
-                                WPBSum{} + 1_i * ! flags.s[n].at(it->first) + 1_i * (loads[b] == Integer{it->first}) >= 1_i, ProofLevel::Temporary);
+                        if (opb_lines.second.has_value()) {
+                            PolBuilder bb;
+                            bb.add(cf.g_dn_fwd).add(*opb_lines.second);
+                            add_bound_p_term(bb, state, logger, loads[b], false);
+                            bb.emit(*logger, ProofLevel::Temporary);
                         }
-                        logger->emit_rup_proof_line_under_reason(
-                            eager_reason(reason, state), WPBSum{} + 1_i * ! flags.s[n].at(it->first) >= 1_i, ProofLevel::Current);
-                        cache.dead[b][n].insert(it->first);
+                        if (need_g_dn) {
+                            logger->emit_rup_proof_line_under_reason(
+                                eager_reason(reason, state), WPBSum{} + 1_i * ! cf.g_dn >= 1_i, ProofLevel::Current);
+                            cache.dead_g_dn[b][n].insert(it->first);
+                        }
+                        if (need_s) {
+                            logger->emit_rup_proof_line_under_reason(
+                                eager_reason(reason, state), WPBSum{} + 1_i * ! flags.s[n].at(it->first) >= 1_i, ProofLevel::Current);
+                            cache.dead[b][n].insert(it->first);
+                        }
                     }
-                    completed_layers.back().erase(it++);
                 }
-                else
-                    ++it;
+                completed_layers.back().erase(it++);
             }
+            else
+                ++it;
+        }
+
+        // Interior holes.
+        for (auto it = completed_layers.back().begin(), end = completed_layers.back().end(); it != end;) {
+            if (! state.in_domain(loads[b], Integer{it->first})) {
+                if (emitting && ! cache.dead[b][n].contains(it->first)) {
+                    const auto & cf = flags.coord[n].at(it->first);
+                    if (opb_lines.first.has_value() && opb_lines.second.has_value()) {
+                        PolBuilder{}.add(cf.g_dn_fwd).add(*opb_lines.second).emit(*logger, ProofLevel::Temporary);
+                        PolBuilder{}.add(cf.g_up_fwd).add(*opb_lines.first).emit(*logger, ProofLevel::Temporary);
+                        logger->emit_rup_proof_line_under_reason(eager_reason(reason, state),
+                            WPBSum{} + 1_i * ! flags.s[n].at(it->first) + 1_i * (loads[b] == Integer{it->first}) >= 1_i, ProofLevel::Temporary);
+                    }
+                    logger->emit_rup_proof_line_under_reason(
+                        eager_reason(reason, state), WPBSum{} + 1_i * ! flags.s[n].at(it->first) >= 1_i, ProofLevel::Current);
+                    cache.dead[b][n].insert(it->first);
+                }
+                completed_layers.back().erase(it++);
+            }
+            else
+                ++it;
         }
 
         if (completed_layers.back().empty()) {
@@ -765,41 +756,52 @@ namespace
             return;
         }
 
-        // Variable-load only: terminal bound inferences for loads[b].
-        if (have_loads) {
-            auto [lo_it, hi_it] = minmax_element(
-                completed_layers.back(), [](const pair<long long, LiveNode> & a, const pair<long long, LiveNode> & b) { return a.first < b.first; });
-            auto lo = lo_it->first;
-            auto hi = hi_it->first;
-            vector<Literal> inferences;
-            inferences.emplace_back(loads[b] >= Integer{lo});
-            inferences.emplace_back(loads[b] < Integer{hi} + 1_i);
+        // Terminal bound inferences for loads[b].
+        vector<Integer> reached;
+        for (const auto & [w, _] : completed_layers.back())
+            reached.push_back(Integer{w});
+        auto left = values_left_by_reaching(state.copy_of_values(loads[b]), move(reached));
 
-            for (auto v : state.each_value_immutable(loads[b])) {
-                if (v.raw_value > lo && v.raw_value < hi + 1 &&
-                    none_of(completed_layers.back(), [&](const pair<long long, LiveNode> & a) { return a.first == v.raw_value; }))
-                    inferences.emplace_back(loads[b] != v);
-            }
+        vector<Literal> inferences;
+        inferences.emplace_back(loads[b] >= left.lowest);
+        inferences.emplace_back(loads[b] < left.highest + 1_i);
+        for (const auto & [lo, hi] : left.unreached)
+            inferences.emplace_back(not_in_range(loads[b], lo, hi));
 
-            if (emitting && opb_lines.first.has_value() && opb_lines.second.has_value()) {
-                // By cases on the terminal load reached, each bounding the
-                // bin's load from its side.
-                vector<ProofFlag> up_flags, down_flags;
-                for (const auto & [w, _] : completed_layers.back()) {
-                    const auto & cf = flags.coord[n].at(w);
-                    PolBuilder{}.add(*opb_lines.first).add(cf.g_up_fwd).emit(*logger, ProofLevel::Temporary);
-                    PolBuilder{}.add(*opb_lines.second).add(cf.g_dn_fwd).emit(*logger, ProofLevel::Temporary);
-                    up_flags.push_back(cf.g_up);
-                    down_flags.push_back(cf.g_dn);
+        if (emitting && opb_lines.first.has_value() && opb_lines.second.has_value()) {
+            // By cases on the terminal load reached, each bounding the
+            // bin's load from its side. A run of unreached values needs those
+            // bounds as order atoms too.
+            vector<ProofFlag> up_flags, down_flags;
+            for (const auto & [w, _] : completed_layers.back()) {
+                const auto & cf = flags.coord[n].at(w);
+                PolBuilder{}.add(*opb_lines.first).add(cf.g_up_fwd).emit(*logger, ProofLevel::Temporary);
+                PolBuilder{}.add(*opb_lines.second).add(cf.g_dn_fwd).emit(*logger, ProofLevel::Temporary);
+                if (left.has_run_longer_than_one()) {
+                    auto & names = logger->names_and_ids_tracker();
+                    PolBuilder{}
+                        .add(*opb_lines.first)
+                        .add(cf.g_up_fwd)
+                        .add_for_literal(names, loads[b] < Integer{w})
+                        .saturate()
+                        .emit(*logger, ProofLevel::Temporary);
+                    PolBuilder{}
+                        .add(*opb_lines.second)
+                        .add(cf.g_dn_fwd)
+                        .add_for_literal(names, loads[b] >= Integer{w} + 1_i)
+                        .saturate()
+                        .emit(*logger, ProofLevel::Temporary);
                 }
-                logger->emit_cases_proof_line_under_reason(
-                    eager_reason(reason, state), WPBSum{} + 1_i * (loads[b] >= Integer{lo}) >= 1_i, up_flags, ProofLevel::Temporary);
-                logger->emit_cases_proof_line_under_reason(
-                    eager_reason(reason, state), WPBSum{} + 1_i * (loads[b] <= Integer{hi}) >= 1_i, down_flags, ProofLevel::Temporary);
+                up_flags.push_back(cf.g_up);
+                down_flags.push_back(cf.g_dn);
             }
-
-            inference.infer_all(logger, inferences, JustifyUsingRUP{hints::BinPacking{owner}}, reason);
+            logger->emit_cases_proof_line_under_reason(
+                eager_reason(reason, state), WPBSum{} + 1_i * (loads[b] >= left.lowest) >= 1_i, up_flags, ProofLevel::Temporary);
+            logger->emit_cases_proof_line_under_reason(
+                eager_reason(reason, state), WPBSum{} + 1_i * (loads[b] <= left.highest) >= 1_i, down_flags, ProofLevel::Temporary);
         }
+
+        inference.infer_all(logger, inferences, JustifyUsingRUP{hints::BinPacking{owner}}, reason);
 
         // Backward pass: identify states / branches supported by a path to
         // the surviving layer-n set. Emit ~S for dead intermediates; for
@@ -848,7 +850,7 @@ namespace
     // infer.
     template <typename Inference_>
     auto infer_stage3_for_bin(const State & state, Inference_ & inference, ProofLogger * logger, const vector<IntegerVariableID> & items,
-        bool have_loads, const vector<IntegerVariableID> & loads, const PerBinDag & dag, const Stage3Scratch & scratch, PerBinFlags & flags,
+        const vector<IntegerVariableID> & loads, const PerBinDag & dag, const Stage3Scratch & scratch, PerBinFlags & flags,
         const pair<optional<ProofLine>, optional<ProofLine>> & opb_lines, size_t b, const ConstraintID & owner, bool feasible,
         const vector<Literal> & inferences, const vector<size_t> & pruned, bool load_cut) -> void
     {
@@ -874,9 +876,8 @@ namespace
             else if (! can_be_notb[i])
                 bin_reason.emplace_back(items[i] == bin_idx);
         }
-        if (have_loads)
-            for (const auto & lit : materialise(generic_reason(vector{loads[b]}), state))
-                bin_reason.push_back(lit);
+        for (const auto & lit : materialise(generic_reason(vector{loads[b]}), state))
+            bin_reason.push_back(lit);
         auto reason = Reason{move(bin_reason)};
 
         // Every inference is then RUP under the reason, given the right lines
@@ -967,16 +968,14 @@ namespace
                 for (size_t p = 0; p < fwd[i].size(); ++p)
                     if (fwd[i][p] && ! bwd[i][p])
                         successors(i, p);
-            if (have_loads) {
-                auto [load_lo, load_hi] = state.bounds(loads[b]);
-                for (size_t p = 0; p < terminals.size(); ++p)
-                    if (fwd[n][p]) {
-                        terminal(p);
-                        Integer w{terminals[p]};
-                        if (! scratch.accept[p] && load_lo < w && w < load_hi)
-                            logger->emit_rup_proof_line_under_reason(reason_lits, WPBSum{} + 1_i * ! node_s(n, p) >= 1_i, ProofLevel::Temporary);
-                    }
-            }
+            auto [load_lo, load_hi] = state.bounds(loads[b]);
+            for (size_t p = 0; p < terminals.size(); ++p)
+                if (fwd[n][p]) {
+                    terminal(p);
+                    Integer w{terminals[p]};
+                    if (! scratch.accept[p] && load_lo < w && w < load_hi)
+                        logger->emit_rup_proof_line_under_reason(reason_lits, WPBSum{} + 1_i * ! node_s(n, p) >= 1_i, ProofLevel::Temporary);
+                }
         };
 
         auto just = JustifyExplicitly{justify, ThenRUP::Yes, hints::BinPacking{owner}};
@@ -1002,7 +1001,7 @@ namespace
     // at Top, unit propagation cannot follow a partial sum from one layer to
     // the next, so a prune needing subset-sum reasoning (sizes {1,2,2,2,2}
     // into a load of 4) does not close.
-    auto run_stage3_for_bin(const State & state, auto & inference, ProofLogger * logger, const vector<IntegerVariableID> & items, bool have_loads,
+    auto run_stage3_for_bin(const State & state, auto & inference, ProofLogger * logger, const vector<IntegerVariableID> & items,
         const vector<IntegerVariableID> & loads, const PerBinDag & dag, Stage3Scratch & scratch, PerBinFlags & flags,
         const pair<optional<ProofLine>, optional<ProofLine>> & opb_lines, size_t b, const ConstraintID & owner) -> void
     {
@@ -1040,21 +1039,19 @@ namespace
         // domain differs from the one they were last worked out from. The
         // domain and the terminals are both sorted, so walk them together.
         bool load_changed = false;
-        if (have_loads) {
-            auto & now = scratch.load_now;
-            now.clear();
-            state.copy_of_values(loads[b]).for_each_interval([&](Integer lo, Integer hi) { now.emplace_back(lo, hi); });
-            if (! scratch.warm || now != scratch.prev_load) {
-                load_changed = true;
-                size_t k = 0;
-                for (size_t p = 0; p < terminals.size(); ++p) {
-                    Integer w{terminals[p]};
-                    while (k < now.size() && now[k].second < w)
-                        ++k;
-                    scratch.accept[p] = (k < now.size() && now[k].first <= w) ? 1 : 0;
-                }
-                std::swap(scratch.prev_load, now);
+        auto & now = scratch.load_now;
+        now.clear();
+        state.copy_of_values(loads[b]).for_each_interval([&](Integer lo, Integer hi) { now.emplace_back(lo, hi); });
+        if (! scratch.warm || now != scratch.prev_load) {
+            load_changed = true;
+            size_t k = 0;
+            for (size_t p = 0; p < terminals.size(); ++p) {
+                Integer w{terminals[p]};
+                while (k < now.size() && now[k].second < w)
+                    ++k;
+                scratch.accept[p] = (k < now.size() && now[k].first <= w) ? 1 : 0;
             }
+            std::swap(scratch.prev_load, now);
         }
 
         // Forward reachability, restricted to the static DAG, over
@@ -1185,25 +1182,22 @@ namespace
             }
 
             auto items_pruned = inferences.size();
-            if (have_loads) {
-                auto [load_lo, load_hi] = state.bounds(loads[b]);
-                optional<long long> previous;
-                for (size_t p = 0; p < terminals.size(); ++p) {
-                    if (! bwd[n][p])
-                        continue;
-                    auto w = terminals[p];
-                    if (! previous) {
-                        if (load_lo < Integer{w})
-                            inferences.push_back(loads[b] >= Integer{w});
-                    }
-                    else if (w > *previous + 1 &&
-                        state.domain_intersects_with(loads[b], IntervalSet<Integer>{Integer{*previous + 1}, Integer{w - 1}}))
-                        inferences.push_back(not_in_range(loads[b], Integer{*previous + 1}, Integer{w - 1}));
-                    previous = w;
+            auto [load_lo, load_hi] = state.bounds(loads[b]);
+            optional<long long> previous;
+            for (size_t p = 0; p < terminals.size(); ++p) {
+                if (! bwd[n][p])
+                    continue;
+                auto w = terminals[p];
+                if (! previous) {
+                    if (load_lo < Integer{w})
+                        inferences.push_back(loads[b] >= Integer{w});
                 }
-                if (load_hi > Integer{*previous})
-                    inferences.push_back(loads[b] < Integer{*previous + 1});
+                else if (w > *previous + 1 && state.domain_intersects_with(loads[b], IntervalSet<Integer>{Integer{*previous + 1}, Integer{w - 1}}))
+                    inferences.push_back(not_in_range(loads[b], Integer{*previous + 1}, Integer{w - 1}));
+                previous = w;
             }
+            if (load_hi > Integer{*previous})
+                inferences.push_back(loads[b] < Integer{*previous + 1});
             load_cut = inferences.size() > items_pruned;
         }
 
@@ -1212,7 +1206,7 @@ namespace
             return;
 
         infer_stage3_for_bin(
-            state, inference, logger, items, have_loads, loads, dag, scratch, flags, opb_lines, b, owner, feasible, inferences, pruned, load_cut);
+            state, inference, logger, items, loads, dag, scratch, flags, opb_lines, b, owner, feasible, inferences, pruned, load_cut);
     }
 
     // A load is a variable or a view, so its bounds lie within twice
@@ -1753,6 +1747,15 @@ auto BinPacking::with_cardinality_reasoning(BinPackingCardinality cardinality) -
     return *this;
 }
 
+auto BinPacking::runs_stage3() const -> bool
+{
+    // A bin with a constant capacity is a plain at-most, which every item can
+    // always leave: a bin value is supported exactly when the item fits beside
+    // the items already fixed there. That is Stage 2's own test, so Stage 3
+    // could never prune anything more (issue #1349).
+    return _have_loads && ! _bounds_only;
+}
+
 auto BinPacking::clone() const -> unique_ptr<Constraint>
 {
     auto cloned = _have_loads ? make_unique<BinPacking>(_items, _sizes, _loads) : make_unique<BinPacking>(_items, _sizes, _capacities);
@@ -1801,7 +1804,7 @@ auto BinPacking::prepare(Propagators &, State & initial_state, ProofModel * cons
     // logger is available); opb_lines is filled by define_proof_model when proof
     // logging is on. Both are sized here so propagator code can index by bin
     // without checking populated-ness even when proofs are off.
-    if (! _bounds_only || _cardinality) {
+    if (runs_stage3() || _cardinality) {
         _bridge = make_shared<DagBridge>();
         _bridge->flags.assign(num_bins, {});
         _bridge->opb_lines.assign(num_bins, {nullopt, nullopt});
@@ -1853,7 +1856,7 @@ auto BinPacking::prepare(Propagators &, State & initial_state, ProofModel * cons
         std::ranges::sort(sc.by_size, [&](size_t a, size_t b) { return _sizes[a] > _sizes[b]; });
     }
 
-    if (! _bounds_only) {
+    if (runs_stage3()) {
         // Build the per-bin static (forward-only) DAGs and compute phantoms.
         _bridge->dags.reserve(num_bins);
         _bridge->stage3_scratch.assign(num_bins, {});
@@ -1874,9 +1877,8 @@ auto BinPacking::prepare(Propagators &, State & initial_state, ProofModel * cons
             sc.can_be_notb.assign(_items.size(), char{0});
             sc.prev_can_be_b.assign(_items.size(), char{0});
             sc.prev_can_be_notb.assign(_items.size(), char{0});
-            // Every terminal is accepted in the constant-cap form; in the
-            // variable-load form the first sweep works it out.
-            sc.accept.assign(dag.nodes_at.back().size(), uint8_t{1});
+            // The first sweep works out which terminals are accepted.
+            sc.accept.assign(dag.nodes_at.back().size(), uint8_t{0});
             sc.prev_load.clear();
             sc.warm = false;
             sc.drew_inferences = false;
@@ -1967,7 +1969,7 @@ auto BinPacking::install_propagators(Propagators & propagators) -> void
         load_triggers.insert(load_triggers.end(), _loads.begin(), _loads.end());
     }
 
-    if (! _bounds_only) {
+    if (runs_stage3()) {
         // Per-bin Stage 3 Top-level scaffolding. In both strategies the
         // reified g_up/g_dn/S flags for every DAG node are defined at
         // ProofLevel::Top. When upfront_proof is set the initialiser
@@ -1981,13 +1983,12 @@ auto BinPacking::install_propagators(Propagators & propagators) -> void
         // to verify. In assertion mode the propagator's inferences are
         // asserted under the typed hint instead of RUP-derived, so the
         // scaffolding would be wasted output and is skipped.
-        propagators.install_initialiser([items = _items, sizes = _sizes, have_loads = _have_loads, loads = _loads, capacities = _capacities,
-                                            bridge = _bridge, upfront = _upfront_proof](State & state, auto &, ProofLogger * const logger) -> void {
+        propagators.install_initialiser([items = _items, sizes = _sizes, loads = _loads, bridge = _bridge, upfront = _upfront_proof](
+                                            State & state, auto &, ProofLogger * const logger) -> void {
             if (! logger || logger->get_assertion_level() != AssertionLevel::Off)
                 return;
             for (size_t b = 0; b < bridge->dags.size(); ++b) {
-                emit_bin_scaffolding(
-                    logger, b, items, sizes, have_loads, loads, capacities, state, bridge->dags[b], bridge->flags[b], bridge->opb_lines[b], upfront);
+                emit_bin_scaffolding(logger, b, items, sizes, loads, state, bridge->dags[b], bridge->flags[b], bridge->opb_lines[b], upfront);
             }
         });
     }
@@ -1997,22 +1998,22 @@ auto BinPacking::install_propagators(Propagators & propagators) -> void
     // and re-copying the scope vector into a fresh shared_ptr --- on every
     // wake. It reasons over the item variables, plus the load variables in the
     // upfront strategy's variable-load form, where otherwise the cap-exceeded /
-    // load-bound / interior-hole ~S lines aren't sound under their reasons (for
-    // constant-cap the cap is static, so items suffice). The per-call Stage 3
-    // sweep builds a narrower reason of its own, per bin, when it infers.
+    // load-bound / interior-hole ~S lines aren't sound under their reasons. (In
+    // the constant-cap form only Stage 4 uses it, and items suffice.) The
+    // per-call sweep builds a narrower reason of its own, when it infers.
     vector<IntegerVariableID> stage3_reason_vars = _items;
     if (_upfront_proof && _have_loads)
         stage3_reason_vars.insert(stage3_reason_vars.end(), _loads.begin(), _loads.end());
     auto stage3_reason = generic_reason(stage3_reason_vars);
 
-    // Stage 2 (per-bin bounds) always runs. Stage 3 (per-bin DAG sweep) only
-    // runs when ! bounds_only. Both share state through `state`; Stage 3 sees
+    // Stage 2 (per-bin bounds) always runs. Stage 3 (per-bin DAG sweep) runs
+    // only when runs_stage3(). Both share state through `state`; Stage 3 sees
     // the bounds Stage 2 derived. The Stage 3 proof strategy is chosen by
     // upfront_proof: run_stage3_for_bin (default, derives its chains per call)
     // or propagate_bin (opt-in, references the upfront chain scaffolding).
     propagators.install(
         constraint_id(),
-        [items = _items, sizes = _sizes, loads = _loads, capacities = _capacities, have_loads = _have_loads, bounds_only = _bounds_only,
+        [items = _items, sizes = _sizes, loads = _loads, capacities = _capacities, have_loads = _have_loads, stage3 = runs_stage3(),
             cardinality = _cardinality, bridge = _bridge, dead_cache_handle = _dead_cache_idx, upfront = _upfront_proof, reason = move(stage3_reason),
             owner = constraint_id()](const State & state, auto & inference, ProofLogger * const logger) -> PropagatorState {
             run_stage2(state, inference, logger, items, sizes, loads, capacities, have_loads, owner);
@@ -2024,18 +2025,18 @@ auto BinPacking::install_propagators(Propagators & propagators) -> void
                 run_stage4(
                     state, inference, logger, items, sizes, loads, capacities, have_loads, bridge->opb_lines, bridge->stage4_scratch, reason, owner);
 
-            if (! bounds_only && bridge) {
-                auto num_bins = have_loads ? loads.size() : capacities.size();
+            if (stage3) {
+                auto num_bins = loads.size();
                 if (upfront) {
                     auto & cache = any_cast<DeadCache &>(state.get_constraint_state(*dead_cache_handle));
                     for (size_t b = 0; b < num_bins; ++b)
-                        propagate_bin(state, inference, logger, items, sizes, have_loads, loads, capacities, b, bridge->dags[b], bridge->flags[b],
-                            bridge->opb_lines[b], cache, reason, owner);
+                        propagate_bin(state, inference, logger, items, sizes, loads, b, bridge->dags[b], bridge->flags[b], bridge->opb_lines[b],
+                            cache, reason, owner);
                 }
                 else {
                     for (size_t b = 0; b < num_bins; ++b)
-                        run_stage3_for_bin(state, inference, logger, items, have_loads, loads, bridge->dags[b], bridge->stage3_scratch[b],
-                            bridge->flags[b], bridge->opb_lines[b], b, owner);
+                        run_stage3_for_bin(state, inference, logger, items, loads, bridge->dags[b], bridge->stage3_scratch[b], bridge->flags[b],
+                            bridge->opb_lines[b], b, owner);
                 }
             }
 

@@ -21,6 +21,7 @@
 #   re-check and the opbdiff oracle are skipped (reported).
 #
 # opbdiff mode (3rd arg): strict | aux | none  (see scp_cases/CMakeLists.txt).
+# Any further arguments are options for the solver.
 #
 # Exits 77 (ctest SKIP_RETURN_CODE) only when VeriPB itself is missing.
 
@@ -33,6 +34,7 @@ set -u
 solver=$1
 scp=$2
 opbdiff_mode=${3:-strict}
+shift $(( $# < 3 ? $# : 3 ))
 
 export PATH=$HOME/.cargo/bin:$PATH
 # cake_pb_cp is found on PATH, like veripb and opbdiff; set CAKE_PB_CP to an
@@ -63,8 +65,8 @@ base=$(basename "$scp" .scp).chain
 
 set -e
 
-echo "[1] $(basename "$solver") --all --prove $(basename "$scp")"
-"$solver" --all --prove --proof-files-basename "$base" "$scp" > /dev/null
+echo "[1] $(basename "$solver") --all --prove $* $(basename "$scp")"
+"$solver" --all --prove --proof-files-basename "$base" "$@" "$scp" > /dev/null
 
 if ! have "$CAKE_PB_CP"; then
     # cake_pb_cp unavailable -- fall back to a workflow-1 self-verify so the case

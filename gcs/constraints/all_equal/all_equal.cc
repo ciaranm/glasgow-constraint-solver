@@ -3,6 +3,7 @@
 #include <gcs/constraints/innards/justify_not_in_range.hh>
 #include <gcs/innards/inference_tracker.hh>
 #include <gcs/innards/proofs/names_and_ids_tracker.hh>
+#include <gcs/innards/proofs/pol_builder.hh>
 #include <gcs/innards/proofs/proof_logger.hh>
 #include <gcs/innards/proofs/proof_model.hh>
 #include <gcs/innards/propagators.hh>
@@ -10,9 +11,12 @@
 #include <gcs/innards/s_expr.hh>
 #include <gcs/innards/state.hh>
 
+#include <map>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <utility>
+#include <variant>
 #include <version>
 
 #if defined(__cpp_lib_print) && defined(__cpp_lib_format)
@@ -25,7 +29,10 @@ using namespace gcs;
 using namespace gcs::innards;
 
 using std::make_unique;
+using std::map;
 using std::move;
+using std::nullopt;
+using std::optional;
 using std::pair;
 using std::string;
 using std::stringstream;
@@ -38,6 +45,81 @@ using std::print;
 #else
 using fmt::print;
 #endif
+
+namespace
+{
+    // Two positions over the same underlying variable, first < second.
+    struct Repeat
+    {
+        ViewOfIntegerVariableID first_view, second_view;
+        size_t first, second;
+    };
+
+    auto as_view(const IntegerVariableID & v) -> optional<ViewOfIntegerVariableID>
+    {
+        if (auto simple = std::get_if<SimpleIntegerVariableID>(&v))
+            return ViewOfIntegerVariableID{*simple, false, 0_i};
+        if (auto view = std::get_if<ViewOfIntegerVariableID>(&v))
+            return *view;
+        return nullopt;
+    }
+
+    // Equality decides any repeat outright. With the same sign, either the
+    // offsets agree, and there is nothing to say, or they do not, and there is
+    // no solution. With opposite signs, twice the variable is the difference of
+    // the offsets.
+    auto decide_repeat(const Repeat & repeat, const vector<pair<ProofLine, ProofLine>> & pair_lines, const ConstraintID & owner, auto & inference,
+        ProofLogger * const logger) -> void
+    {
+        const auto & [first_view, second_view, first, second] = repeat;
+        auto difference = second_view.then_add - first_view.then_add;
+        auto var = first_view.actual_variable;
+
+        // The pair equalities from first to second sum to one between the two
+        // positions, in which everything between them cancels. The first half
+        // of each says that second's value is no less than first's.
+        auto sum_of_halves = [&](bool second_no_less) -> PolBuilder {
+            PolBuilder pol;
+            pol.enable_deview_mode(logger->names_and_ids_tracker());
+            for (auto i = first; i < second; ++i)
+                pol.add(second_no_less ? pair_lines.at(i).first : pair_lines.at(i).second);
+            return pol;
+        };
+
+        if (first_view.negate_first == second_view.negate_first) {
+            if (difference != 0_i)
+                inference.contradiction(logger,
+                    JustifyExplicitly{
+                        [&](const ReasonLiterals &) -> void { sum_of_halves(difference < 0_i).emit(*logger, ProofLevel::Temporary); }, //
+                        ThenRUP::Yes, hints::AllEqual{owner}},
+                    NoReason{});
+            return;
+        }
+
+        auto twice_var = first_view.negate_first ? -difference : difference;
+        auto odd = twice_var % 2_i != 0_i;
+        auto at_most = odd ? (twice_var - 1_i) / 2_i : twice_var / 2_i;
+        auto at_least = odd ? at_most + 1_i : at_most;
+        auto justify = [&](const ReasonLiterals &) -> void {
+            auto & tracker = logger->names_and_ids_tracker();
+            sum_of_halves(! first_view.negate_first)
+                .divide_by(2_i)
+                .add_for_literal(tracker, var >= at_most + 1_i)
+                .saturate()
+                .emit(*logger, ProofLevel::Temporary);
+            sum_of_halves(first_view.negate_first)
+                .divide_by(2_i)
+                .add_for_literal(tracker, var < at_least)
+                .saturate()
+                .emit(*logger, ProofLevel::Temporary);
+        };
+
+        if (odd)
+            inference.contradiction(logger, JustifyExplicitly{justify, ThenRUP::Yes, hints::AllEqual{owner}}, NoReason{});
+        else
+            inference.infer(logger, var == at_most, JustifyExplicitly{justify, ThenRUP::Yes, hints::AllEqual{owner}}, NoReason{});
+    }
+}
 
 AllEqual::AllEqual(vector<IntegerVariableID> vars) : _vars(move(vars))
 {
@@ -58,21 +140,49 @@ auto AllEqual::define_proof_model(ProofModel & model, const State &) -> void
     // cake_pb_cp labels each consecutive-pair equality's two halves
     // @c[id][<i>le] (vars[i+1] - vars[i] >= 0) and @c[id][<i>ge]
     // (vars[i] - vars[i+1] >= 0). Match those so the encoding lines up with
-    // cake's. The proof never references these lines by name (the propagator
-    // justifies its prunings by RUP), so this is a pure OPB-definition rename.
+    // cake's. The propagator justifies its prunings by RUP, and only a repeated
+    // variable's initialiser cites these rows.
     for (size_t i = 0; i + 1 < _vars.size(); ++i)
-        model.add_labelled_constraint(
-            _constraint_id, to_string(i) + "le", to_string(i) + "ge", WPBSum{} + 1_i * _vars[i] + -1_i * _vars[i + 1] == 0_i);
+        _pair_lines.push_back(model.add_labelled_constraint(
+            _constraint_id, to_string(i) + "le", to_string(i) + "ge", WPBSum{} + 1_i * _vars[i] + -1_i * _vars[i + 1] == 0_i));
 }
 
 auto AllEqual::install_propagators(Propagators & propagators) -> void
 {
+    // Decide repeated variables once, and leave the propagator the first position
+    // over each. Otherwise {x, x + 1} takes a call per value of x to fail, and
+    // {x, c - x}, whose two positions can have the same bounds, does not
+    // propagate that x is half of c (issue #1154).
+    vector<IntegerVariableID> distinct;
+    vector<Repeat> repeats;
+    map<SimpleIntegerVariableID, size_t> first_position;
+    for (size_t i = 0; i < _vars.size(); ++i) {
+        if (auto view = as_view(_vars[i])) {
+            auto [first, is_new] = first_position.emplace(view->actual_variable, i);
+            if (! is_new) {
+                repeats.push_back(Repeat{*as_view(_vars[first->second]), *view, first->second, i});
+                continue;
+            }
+        }
+        distinct.push_back(_vars[i]);
+    }
+
+    if (! repeats.empty())
+        propagators.install_initialiser([repeats = move(repeats), pair_lines = move(_pair_lines), owner = constraint_id()](
+                                            State &, auto & inference, ProofLogger * const logger) -> void {
+            for (const auto & repeat : repeats)
+                decide_repeat(repeat, pair_lines, owner, inference, logger);
+        });
+
+    if (distinct.size() < 2)
+        return;
+
     Triggers triggers;
-    triggers.on_change.insert(triggers.on_change.end(), _vars.begin(), _vars.end());
+    triggers.on_change.insert(triggers.on_change.end(), distinct.begin(), distinct.end());
 
     propagators.install(
         constraint_id(),
-        [vars = move(_vars), owner = constraint_id()](const State & state, auto & inference, ProofLogger * const logger) -> PropagatorState {
+        [vars = move(distinct), owner = constraint_id()](const State & state, auto & inference, ProofLogger * const logger) -> PropagatorState {
             auto n = vars.size();
 
             // Tighten each var to [lo, hi] where lo is the largest lower bound
@@ -239,9 +349,8 @@ auto AllEqual::install_propagators(Propagators & propagators) -> void
             // pinned every var to lo (or contradicted), so further calls have
             // nothing to do. Testing whether vars[0] is single-valued after the
             // passes would not do (issue #1153): either pass can fix vars[0]
-            // part-way through, through a hole or through another position
-            // over the same variable, while other vars keep values unequal to
-            // it, and disabling then would never compare them again.
+            // part-way through while other vars keep values unequal to it, and
+            // disabling then would never compare them again.
             if (lo == hi)
                 return PropagatorState::DisableUntilBacktrack;
 

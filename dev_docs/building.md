@@ -126,7 +126,7 @@ hw.logicalcpu)`.
 |--------|---------|--------------|
 | `GCS_ENABLE_XCSP` | on at top level | XCSP3 frontend; needs libxml2 |
 | `GCS_ENABLE_MINIZINC` | on at top level | MiniZinc / FlatZinc frontend |
-| `GCS_ENABLE_PYTHON` | `OFF` | `gcspy` bindings; needs Python and pybind11. `python/pyproject.toml` turns it on |
+| `GCS_ENABLE_PYTHON` | `OFF` | `gcspy` bindings; needs Python and pybind11. `python/pyproject.toml` turns it on. With tests on, adds the `python_bindings` test (see below) |
 | `GCS_ENABLE_EXECUTABLES` | on at top level | Everything that is a program rather than the library: `examples/`, `benchmarks/`, `verified_encodings/`, `scp/`, `minicp_benchmarks/`. Formerly `GCS_ENABLE_EXAMPLES`, which still supplies the default |
 | `GCS_BUILD_TESTS` | on at top level | Build the tests, and fetch Catch2 |
 | `GCS_ENABLE_DOXYGEN` | `OFF` | Adds the `docs` target |
@@ -164,6 +164,25 @@ They are kept on purpose (#759): each capture is read only in a branch that an
 variable-array instantiation. So a local clang `-DGCS_WERROR=ON` build is
 expected to stop on `element.cc`, and that says nothing about your branch.
 Apple Clang's count has not been re-measured.
+
+### The Python bindings
+
+The bindings are off by default, so a normal build neither compiles nor tests
+them. Turning them on needs only the Python development headers; CMake fetches
+pybind11 into the build directory. Nothing has to be installed:
+
+```shell
+cmake --preset release -B build -DGCS_ENABLE_PYTHON=ON
+cmake --build build --parallel 32 --target gcspy
+ctest --test-dir build -R python_bindings --output-on-failure
+```
+
+`python_bindings` runs `python/python_test.py` with the interpreter that the
+module was built for, and with the module's directory on `PYTHONPATH`. To run a
+single test by hand, do the same:
+`PYTHONPATH=build/python python3 python/python_test.py TestGlasgowConstraintSolver.test_div`.
+In CI it runs on the `ubuntu-26.04` clang lane and with the other frontends on
+Windows.
 
 ## Which wrapper runs which test
 
@@ -338,7 +357,7 @@ Every push to `main` and every pull request runs:
 |------|-------|
 | `ubuntu-24.04`, default GCC | GCC 13, the compiler floor; test caps off |
 | `ubuntu-26.04`, default GCC | Test caps off, and the only lane with `-DGCS_WERROR=ON` |
-| `ubuntu-26.04`, clang | clang + libstdc++, including the lifetime-annotation probe tests |
+| `ubuntu-26.04`, clang | clang + libstdc++, including the lifetime-annotation probe tests; the only Linux lane that builds the Python bindings and runs `python_bindings` |
 | `macos-15`, `macos-26` | Apple Clang + libc++ |
 | `ubuntu-26.04` Sanitize | ASan + UBSan, through the `sanitize` test preset, against a shared library to fit the runner's disk |
 | `windows-2022` | MSVC: library and ctest, then the XCSP3 / MiniZinc / Python frontends, then VeriPB |

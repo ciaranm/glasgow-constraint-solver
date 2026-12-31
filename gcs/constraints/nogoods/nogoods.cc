@@ -373,12 +373,17 @@ namespace
                 }
                 return PropagatorState::Enable;
             },
-            // No triggers at all: every watch is armed at run time, on whatever
-            // literals the store holds by then, so nothing here says what can
-            // affect the propagator. A nogood may hold x != v or x not in I,
-            // which a hole in x can entail, so say so explicitly: the nogoods to
-            // come may mention any variable they could be learned over.
-            Triggers{.holes_affect_propagation = trigger_vars});
+            // No wakes at all: every watch is armed at run time, on whatever
+            // literals the store holds by then. So declare the scope, or
+            // degree-based branchers would not see this constraint on any
+            // variable, and a conflict here would weight none under dom/wdeg
+            // (issue #1392). It is the same scope as the scan path's triggers.
+            //
+            // Likewise nothing here says what can affect the propagator. A
+            // nogood may hold x != v or x not in I, which a hole in x can
+            // entail, so say so explicitly: the nogoods to come may mention any
+            // variable they could be learned over.
+            Triggers{.scope_only = trigger_vars, .holes_affect_propagation = trigger_vars});
     }
 }
 

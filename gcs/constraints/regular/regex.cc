@@ -1,9 +1,12 @@
 #include <gcs/constraints/regular/regex.hh>
 #include <gcs/exception.hh>
+#include <gcs/interval_set.hh>
 
+#include <algorithm>
 #include <cstddef>
 #include <map>
 #include <memory>
+#include <optional>
 #include <queue>
 #include <set>
 #include <string>
@@ -12,11 +15,18 @@
 #include <vector>
 
 using gcs::Integer;
+using gcs::IntervalSet;
 using gcs::InvalidProblemDefinitionException;
+
+using gcs::operator""_i;
 
 using std::make_unique;
 using std::map;
+using std::max;
+using std::min;
 using std::move;
+using std::nullopt;
+using std::optional;
 using std::pair;
 using std::queue;
 using std::set;
@@ -25,6 +35,7 @@ using std::string;
 using std::unique_ptr;
 using std::unordered_map;
 using std::vector;
+using std::ranges::sort;
 
 namespace
 {
@@ -121,7 +132,7 @@ namespace
     struct CoreNode
     {
         Core op;
-        set<Integer> symbols;
+        IntervalSet<Integer> symbols;
         vector<unique_ptr<CoreNode>> children;
     };
 
@@ -132,7 +143,7 @@ namespace
         return make_unique<CoreNode>(Core::Empty);
     }
 
-    auto make_symbols(set<Integer> symbols) -> NodePtr
+    auto make_symbols(IntervalSet<Integer> symbols) -> NodePtr
     {
         auto n = make_unique<CoreNode>(Core::Symbols);
         n->symbols = move(symbols);
@@ -173,6 +184,21 @@ namespace
         return c;
     }
 
+    // The fewest symbols a word matching the expression can have, or anything
+    // over limit if that is more than limit, or if nothing matches it.
+    auto shortest_match(const CoreNode & n, long long limit) -> long long
+    {
+        switch (n.op) {
+            using enum Core;
+        case Empty: return 0;
+        case Symbols: return n.symbols.empty() ? limit + 1 : 1;
+        case Concat: return min(limit + 1, shortest_match(*n.children[0], limit) + shortest_match(*n.children[1], limit));
+        case Union: return min(shortest_match(*n.children[0], limit), shortest_match(*n.children[1], limit));
+        case Star: return 0;
+        }
+        throw gcs::NonExhaustiveSwitch{};
+    }
+
     // n copies of atom concatenated; n == 0 is the empty word.
     auto repeat_exact(const CoreNode & atom, long long n) -> NodePtr
     {
@@ -184,17 +210,30 @@ namespace
         return result;
     }
 
-    // atom repeated n or more times: atom^n followed by atom*.
-    auto repeat_at_least(const CoreNode & atom, long long n) -> NodePtr
+    // atom repeated between n and m times, or n or more times if there is no m:
+    // atom^n, followed by (m - n) optional atoms or by atom*. Only words of up to
+    // max_length symbols, if there is a maximum, have to be right, so this never
+    // builds more copies than could match a non-empty piece of one of those.
+    auto repeat(const CoreNode & atom, long long n, optional<long long> m, const optional<long long> & max_length) -> NodePtr
     {
-        return make_concat(repeat_exact(atom, n), make_star(clone(atom)));
-    }
+        if (max_length) {
+            auto shortest = shortest_match(atom, *max_length);
+            auto most_copies = *max_length / max(shortest, 1ll);
+            if (n > most_copies) {
+                // Every copy takes at least one symbol, and there are not enough.
+                if (shortest > 0)
+                    return make_symbols({});
+                // The copies beyond this many can only match the empty word.
+                n = most_copies;
+            }
+            if (m)
+                m = max(n, min(*m, most_copies));
+        }
 
-    // atom repeated between n and m times: atom^n followed by (m - n) optional atoms.
-    auto repeat_between(const CoreNode & atom, long long n, long long m) -> NodePtr
-    {
         auto result = repeat_exact(atom, n);
-        for (long long i = n; i < m; ++i)
+        if (! m)
+            return make_concat(move(result), make_star(clone(atom)));
+        for (long long i = n; i < *m; ++i)
             result = make_concat(move(result), make_union(clone(atom), make_empty()));
         return result;
     }
@@ -206,7 +245,8 @@ namespace
     struct Parser
     {
         const vector<Token> & tokens;
-        const set<Integer> & alphabet;
+        const IntervalSet<Integer> & alphabet;
+        const optional<long long> & max_length;
         size_t pos = 0;
 
         [[nodiscard]] auto peek() const -> Tok
@@ -280,18 +320,18 @@ namespace
             auto n = expect(Tok::Integer, "an integer after '{'").value.raw_value;
             if (peek() == Tok::QuantClose) {
                 advance();
-                return repeat_exact(atom, n);
+                return repeat(atom, n, n, max_length);
             }
             expect(Tok::Comma, "',' or '}' in quantifier");
             if (peek() == Tok::QuantClose) {
                 advance();
-                return repeat_at_least(atom, n);
+                return repeat(atom, n, nullopt, max_length);
             }
             auto m = expect(Tok::Integer, "an integer after ',' in quantifier").value.raw_value;
             expect(Tok::QuantClose, "'}' to close quantifier");
             if (m < n)
                 fail("quantifier upper bound is below its lower bound");
-            return repeat_between(atom, n, m);
+            return repeat(atom, n, m, max_length);
         }
 
         // atom : INTEGER | "." | "[" ... "]" | "(" expression ")"
@@ -299,7 +339,10 @@ namespace
         {
             switch (peek()) {
                 using enum Tok;
-            case Integer: return make_symbols({advance().value});
+            case Integer: {
+                auto value = advance().value;
+                return make_symbols(IntervalSet<gcs::Integer>{value, value});
+            }
             case Any: advance(); return make_symbols(alphabet);
             case ClassOpen: return parse_class();
             case GroupOpen: {
@@ -323,43 +366,47 @@ namespace
             }
             auto items = parse_set_items();
             expect(Tok::ClassClose, "']' to close class");
-            if (! negated)
-                return make_symbols(move(items));
-
-            set<Integer> complement;
-            for (const auto & val : alphabet)
-                if (! items.contains(val))
-                    complement.insert(val);
-            return make_symbols(move(complement));
+            auto symbols = alphabet;
+            if (negated)
+                for (const auto & [from, to] : items)
+                    symbols.erase_range(from, to);
+            else {
+                sort(items);
+                IntervalSet<Integer> listed;
+                for (const auto & [from, to] : items)
+                    if (listed.empty() || from > listed.upper())
+                        listed.insert_at_end(from, to);
+                    else if (to > listed.upper())
+                        listed.insert_at_end(listed.upper() + 1_i, to);
+                symbols.intersect_with(listed);
+            }
+            return make_symbols(move(symbols));
         }
 
         // set_items : set_item | set_item set_items ; set_item : INTEGER | INTEGER "-" INTEGER
-        auto parse_set_items() -> set<Integer>
+        auto parse_set_items() -> vector<pair<Integer, Integer>>
         {
-            set<Integer> items;
+            vector<pair<Integer, Integer>> items;
             if (peek() != Tok::Integer)
                 fail("expected at least one value in a class");
             while (peek() == Tok::Integer) {
-                auto from = advance().value;
+                auto from = advance().value, to = from;
                 if (peek() == Tok::ClassRange) {
                     advance();
-                    auto to = expect(Tok::Integer, "an integer after '-' in a class").value;
+                    to = expect(Tok::Integer, "an integer after '-' in a class").value;
                     if (to < from)
                         std::swap(from, to);
-                    for (auto val = from; val <= to; ++val)
-                        items.insert(val);
                 }
-                else
-                    items.insert(from);
+                items.emplace_back(from, to);
             }
             return items;
         }
     };
 
-    auto parse_regex(const string & regex, const set<Integer> & alphabet) -> NodePtr
+    auto parse_regex(const string & regex, const IntervalSet<Integer> & alphabet, const optional<long long> & max_length) -> NodePtr
     {
         auto tokens = tokenize(regex);
-        Parser parser{tokens, alphabet};
+        Parser parser{tokens, alphabet, max_length};
         auto node = parser.parse_expression();
         parser.expect(Tok::End, "end of regular expression");
         return node;
@@ -398,7 +445,7 @@ namespace
             }
             case Symbols: {
                 auto s = add_state(), a = add_state();
-                for (const auto & symbol : n.symbols)
+                for (auto symbol : n.symbols.each())
                     sym[s].push_back({symbol, a});
                 return {s, a};
             }
@@ -535,16 +582,28 @@ namespace
     }
 }
 
-auto gcs::innards::regex_to_nfa(const string & regex, const vector<Integer> & alphabet) -> RegexNfa
+auto gcs::innards::regex_to_nfa(const string & regex, const IntervalSet<Integer> & alphabet, size_t max_length) -> RegexNfa
 {
-    set<Integer> alphabet_set(alphabet.begin(), alphabet.end());
-    auto root = parse_regex(regex, alphabet_set);
+    auto root = parse_regex(regex, alphabet, static_cast<long long>(max_length));
     return build_nfa(*root);
 }
 
-auto gcs::innards::regex_reference_accepts(const string & regex, const vector<Integer> & alphabet, const vector<Integer> & sequence) -> bool
+auto gcs::innards::regex_alphabet(const vector<pair<Integer, Integer>> & bounds) -> IntervalSet<Integer>
 {
-    set<Integer> alphabet_set(alphabet.begin(), alphabet.end());
-    auto root = parse_regex(regex, alphabet_set);
+    if (bounds.empty())
+        return IntervalSet<Integer>{};
+    auto [lo, hi] = bounds.front();
+    for (const auto & [l, u] : bounds) {
+        lo = min(lo, l);
+        hi = max(hi, u);
+    }
+    return IntervalSet<Integer>{lo, hi};
+}
+
+auto gcs::innards::regex_reference_accepts(const string & regex, const IntervalSet<Integer> & alphabet, const vector<Integer> & sequence) -> bool
+{
+    // No maximum length, so that this does not depend upon the shortening that
+    // regex_to_nfa does.
+    auto root = parse_regex(regex, alphabet, nullopt);
     return match_ends(*root, sequence, 0).contains(sequence.size());
 }

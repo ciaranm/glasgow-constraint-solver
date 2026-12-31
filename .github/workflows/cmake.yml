@@ -34,10 +34,13 @@ jobs:
         # It is that lane and no other: GCC's warning baseline has been zero since
         # #710, whereas clang and Apple Clang still have a few hundred pre-existing
         # warnings each. See the GCS_WERROR option in CMakeLists.txt.
+        #
+        # The clang lane, being the quickest of the Linux ones, also builds the
+        # Python bindings, so that their ctest (python_bindings) runs.
         include:
           - { os: ubuntu-24.04, caps: 'OFF' }
           - { os: ubuntu-26.04, caps: 'OFF', werror: 'ON' }
-          - { os: ubuntu-26.04, cc: clang, cxx: clang++ }
+          - { os: ubuntu-26.04, cc: clang, cxx: clang++, python: 'ON' }
           - { os: macos-15 }
           - { os: macos-26 }
 
@@ -78,20 +81,28 @@ jobs:
       if: matrix.cxx == 'clang++'
       run: sudo apt-get update && sudo apt-get install -y clang
 
+    - name: Set up Python
+      # Provides the interpreter and development headers pybind11 needs for gcspy.
+      if: matrix.python == 'ON'
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+
     - name: Configure CMake
-      # An empty CC/CXX is ignored by CMake's compiler detection, so the
+      # Naming the interpreter makes pybind11 use the one just set up, whatever
+      # else the runner has. An empty CC/CXX is ignored by CMake's compiler detection, so the
       # default-compiler lanes are unaffected.
       env:
         CC: ${{ matrix.cc }}
         CXX: ${{ matrix.cxx }}
-      run: cmake --preset release -B ${{github.workspace}}/build ${{ matrix.caps == 'OFF' && '-DGCS_TEST_CAP_DEFAULTS=OFF' || '' }} ${{ matrix.werror == 'ON' && '-DGCS_WERROR=ON' || '' }}
+      run: cmake --preset release -B ${{github.workspace}}/build ${{ matrix.caps == 'OFF' && '-DGCS_TEST_CAP_DEFAULTS=OFF' || '' }} ${{ matrix.werror == 'ON' && '-DGCS_WERROR=ON' || '' }} ${{ matrix.python == 'ON' && '-DGCS_ENABLE_PYTHON=ON -DPYTHON_EXECUTABLE="$(command -v python)"' || '' }}
 
     - name: Build
       run: cmake --build ${{github.workspace}}/build --parallel $(nproc 2>/dev/null || sysctl -n hw.logicalcpu)
 
     - name: Test
       working-directory: ${{github.workspace}}/build
-      run: ctest -j $(nproc 2>/dev/null || sysctl -n hw.logicalcpu) --output-on-failure --rerun-failed
+      run: ctest -j $(nproc 2>/dev/null || sysctl -n hw.logicalcpu) --output-on-failure
 
   sanitize:
     name: Sanitize (ubuntu-26.04)
@@ -129,4 +140,4 @@ jobs:
     # Run through the test preset rather than repeating its environment here, so a
     # local `ctest --preset sanitize` and this lane run with the same options.
     - name: Test (Sanitize)
-      run: ctest --preset sanitize -j $(nproc 2>/dev/null || sysctl -n hw.logicalcpu) --rerun-failed
+      run: ctest --preset sanitize -j $(nproc 2>/dev/null || sysctl -n hw.logicalcpu)

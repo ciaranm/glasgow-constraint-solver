@@ -9,11 +9,11 @@
 
 set(_scp_chain_runner ${CMAKE_CURRENT_SOURCE_DIR}/../run_scp_chain.bash)
 
-# add_scp_chain_test(<case> <opbdiff-mode>)  -- mode: strict | aux | none
+# add_scp_chain_test(<case> <opbdiff-mode> [<solver-option>...])  -- mode: strict | aux | none
 function(add_scp_chain_test case mode)
     add_test(NAME scp_chain_${case}
         COMMAND ${GCS_BASH} ${_scp_chain_runner} $<TARGET_FILE:glasgow_scp_solver>
-            ${CMAKE_CURRENT_SOURCE_DIR}/${case}.scp ${mode})
+            ${CMAKE_CURRENT_SOURCE_DIR}/${case}.scp ${mode} ${ARGN})
     set_tests_properties(scp_chain_${case} PROPERTIES SKIP_RETURN_CODE 77)
 endfunction()
 
@@ -596,24 +596,18 @@ add_scp_chain_test(cumulative_optional_unsat none)
 # increasing / decreasing / strictly_*: the sequence of variables is (strictly)
 # monotone. cake encodes the family as the chain of consecutive comparisons
 # vars[i] (</<=/>/>=) vars[i+1], labelled @c[id][i]; the solver's IncreasingChain
-# emits exactly those comparison constraints, so the ascending forms byte-match
-# (strict) -- they ride the #274/#275 comparison conform, no #358 ladder, and the
-# propagator prunes by RUP (it never cites the chain steps by line/label), so the
-# proof verifies against cake's OPB directly. SAT enumerates the monotone
-# sequences; UNSAT is a pigeonhole (more strictly-increasing positions than the
-# domain holds). The descending forms reverse the variable list internally, so a
-# multi-step descending chain emits its pairwise comparisons in the reverse order
-# to cake (and the solver leaves them unlabelled), which defeats opbdiff's ordered
-# fallback -- hence strictly_decreasing_unsat is chain-only (none). It still
-# chain-verifies (order-independent, since the proof is pure RUP). A single-step
-# descending case (decreasing_sat, two variables) has only one comparison, so the
-# order is trivially the same and it byte-matches (strict).
+# emits exactly those comparison constraints under the same labels, so all of them
+# byte-match (strict). The propagator prunes by RUP, and only a repeated variable's
+# initialiser cites the rows, so the proof verifies against cake's OPB directly. SAT
+# enumerates the monotone sequences; UNSAT is a pigeonhole (more strictly-increasing
+# positions than the domain holds). The solver reverses a descending chain
+# internally, but labels and writes its rows in the posted order, as cake does.
 add_scp_chain_test(increasing_sat              strict)
 add_scp_chain_test(increasing_unsat            strict)
 add_scp_chain_test(strictly_increasing_sat     strict)
 add_scp_chain_test(strictly_increasing_unsat   strict)
 add_scp_chain_test(decreasing_sat              strict)
-add_scp_chain_test(strictly_decreasing_unsat   none)
+add_scp_chain_test(strictly_decreasing_unsat   strict)
 
 # none (chain-only): table (the variables take one of the listed allowed tuples)
 # and negative_table (they take none of the listed forbidden tuples). A tuple
@@ -933,6 +927,14 @@ add_scp_chain_test(min_distance_maximize_opt     strict)
 # solutions); unsat holds it true, which closes a cycle of weight -1.
 add_scp_chain_test(difference_sat    strict)
 add_scp_chain_test(difference_unsat  strict)
+
+# strict: the difference-logic presolver, which adds a propagator and proof steps,
+# but no row and nothing in the .scp, so cake_pb_cp checks its proof against the
+# constraints as posted (#1374). Both comparison and linear donors, since their rows
+# are labelled by different code. unsat is a cycle of weight -1 over 0..500, which the
+# propagator it installs refutes at the root.
+add_scp_chain_test(difference_presolved_sat    strict --difference-logic)
+add_scp_chain_test(difference_presolved_unsat  strict --difference-logic)
 
 # none (chain-only): subgraph, two clauses @c[id][sgf<e>] / [sgt<e>] per edge, which
 # cake_pb_cp has encoded since CakeML 4dea5ec8f (#1417). Node and edge variables are

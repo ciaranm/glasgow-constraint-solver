@@ -131,7 +131,8 @@ the framework re-fires the propagator on any domain change and the
 next call catches anything missed.
 
 `with_consistency(consistency::BC{})` runs only Stage 2 (no Stage 3 DAG);
-the default, `consistency::GAC`, adds Stage 3 on top.
+the default, `consistency::GAC`, adds Stage 3 on top in the variable-load
+form.
 
 ### Stage 3 — per-bin partial-load DAG, per-bin GAC short of commitment
 
@@ -139,7 +140,7 @@ For each bin `b` a layered DAG: layer `i` corresponds to item `i`,
 nodes are partial-load values `w`, edges are
 "`items[i] == b`" (load `+= sizes[i]`) or "`items[i] ≠ b`" (load
 unchanged), terminals are layer-`n` nodes whose load lies in
-`loads[b]`'s domain (or `≤ capacities[b]`). Every partial sum the items'
+`loads[b]`'s domain. Every partial sum the items'
 initial domains can produce is a node, matching Knapsack, with no
 intersection with `loads[b]`'s initial upper or `caps[b]` (Knapsack's
 "Static reduction" rationale carries over: the per-call cap-exceeded
@@ -178,10 +179,10 @@ is in `loads[b]`'s domain). For each item whose "in bin `b`" edge has
 no support in the alive DAG it prunes `items[i] ≠ b`. It then cuts
 `loads[b]` down to the alive terminals: its bounds, and any gap between
 two of them that the domain reaches into. Those are the inferences the
-upfront sweep draws. In the constant-cap form Stage 3 can add nothing to
+upfront sweep draws. In the constant-cap form Stage 3 could add nothing to
 Stage 2 under either strategy: per-bin GAC for a capacity row is Stage
 2's own rule, since every other item not forced into the bin can leave
-it. So the per-call sweep accepts every terminal there, and never infers.
+it. So no Stage 3 is installed there, whatever the consistency (#1349).
 
 The proof rests on the flags alone plus a handful of state-independent
 lines, written at `Top` the first time an inference needs them and never
@@ -279,7 +280,9 @@ emission anyway.
 `benchmarks/bin_packing_bench/`), per-call (default) versus upfront
 (`--upfront`), re-measured for issue #995 on one core of an otherwise
 idle fataepyc-10. Each VeriPB run was on its own, and repeated runs
-agreed to 0.01s:
+agreed to 0.01s. The capacity rows (`capa`, and instance 6) predate
+issue #1349, since when they run no Stage 3 and the two strategies are the
+same there:
 
 | inst | layout | per-call proof | upfront proof | per-call veripb | upfront veripb | per-call solve | upfront solve |
 |------|--------|---------------:|--------------:|----------------:|---------------:|---------------:|--------------:|

@@ -198,8 +198,12 @@ namespace gcs::innards::makespan_energy
      *
      * Both sides move with `mu`, and not in lockstep: a wider window supplies
      * more, but may also be the one that finally admits another task's whole
-     * duration. So this walks every candidate rather than assuming the first
-     * failure is the last. It stops at `search_up_to` or at the last time point
+     * duration. So a candidate that is not refuted says nothing about larger
+     * ones, and this looks from the largest down and takes the first that is
+     * refuted. It starts where the supply is last short of every task's whole
+     * energy, past which nothing can be refuted, so an unused end to the
+     * horizon costs only a binary search. It starts no later than
+     * `search_up_to` or the last time point
      * with a row, whichever is smaller: past the rows nothing changes on either
      * side, so a bound that would keep climbing there is one saying the
      * constraint has no schedule at all, and the caller's inference is what

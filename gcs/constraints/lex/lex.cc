@@ -64,6 +64,17 @@ namespace
         size_t alpha = 0;
     };
 
+    // Can this pair only be equal? Either both are fixed to one value, or they are
+    // the same variable, whose decision row then reads x - x >= 1 and so rules
+    // its decision flag out with no help from the bounds.
+    auto must_be_equal(const State & state, const IntegerVariableID & a, const IntegerVariableID & b) -> bool
+    {
+        if (a == b)
+            return true;
+        auto ba = state.bounds(a), bb = state.bounds(b);
+        return ba.first == ba.second && bb.first == bb.second && ba.first == bb.first;
+    }
+
     // One propagation pass enforcing vars_1 (>|>=)_lex vars_2. This is the
     // forward direction from the propagator's point of view; for backward
     // (negation) propagation, callers swap vars_1/vars_2 and flip or_equal.
@@ -90,16 +101,11 @@ namespace
 
         // Advance alpha through any newly-forced-equal positions. No
         // inferences happen here: those positions had vars_1[k] = vars_2[k]
-        // forced by a prior call (or by branching), so the bounds in the
-        // reason already imply ~decision_at[k] for all k < alpha.
-        while (alpha < n) {
-            auto b1 = state.bounds(vars_1[alpha]);
-            auto b2 = state.bounds(vars_2[alpha]);
-            if (b1.first == b1.second && b2.first == b2.second && b1.first == b2.first)
-                ++alpha;
-            else
-                break;
-        }
+        // forced by a prior call (or by branching), or hold one variable
+        // twice, so the bounds in the reason and the encoding already imply
+        // ~decision_at[k] for all k < alpha.
+        while (alpha < n && must_be_equal(state, vars_1[alpha], vars_2[alpha]))
+            ++alpha;
 
         // Every variable's bounds, and cond. all_vars is vars_1 then vars_2,
         // built once at install. The reason is deferred, so it is
@@ -136,7 +142,7 @@ namespace
         // vars_1[alpha] = vars_2[alpha], which crosses the reason's bounds
         // against the negated conclusion. If not, the prefix chain clears every
         // later prefix and decision flag, the earlier decisions are cleared by
-        // their positions' pinned values, and the at-least-one forces the
+        // their positions' pinned values or by comparing a variable to itself, and the at-least-one forces the
         // decision at alpha, whose vars_1[alpha] > vars_2[alpha] crosses them
         // too. Unit propagation can follow either branch, but not choose one,
         // which is what the per-position lemmas used to do for it.
@@ -162,6 +168,9 @@ namespace
             bool prefix_blocked = false;
             size_t blocking_position = n;
             for (size_t k = alpha + 1; k < n; ++k) {
+                // The same variable twice is no witness, whatever its bounds.
+                if (vars_1[k] == vars_2[k])
+                    continue;
                 auto bk1 = state.bounds(vars_1[k]);
                 auto bk2 = state.bounds(vars_2[k]);
                 if (bk1.second > bk2.first) {
@@ -185,7 +194,7 @@ namespace
                 // blocked, the prefix flag past the blocking position. A
                 // decision before alpha meets its position's pinned values,
                 // one after alpha meets bounds that admit no vars_1 > vars_2
-                // there, and an equal prefix past the block meets the block's
+                // there, one at a repeated variable is ruled out by its own row, and an equal prefix past the block meets the block's
                 // disjoint bounds, so each of those flags closes on its own;
                 // with all of them false the at-least-one has only the decision
                 // at alpha left, if anything.
@@ -240,11 +249,10 @@ namespace
         // vars_2[k0]). ~prefix_equal[k0+1] is RUP-derivable directly from
         // bounds and the prefix_equal half-reif at k0.
         for (size_t k = 0; k < n; ++k) {
+            if (must_be_equal(state, vars_1[k], vars_2[k]))
+                continue;
             auto b1 = state.bounds(vars_1[k]);
             auto b2 = state.bounds(vars_2[k]);
-            bool fixed_equal = (b1.first == b1.second && b2.first == b2.second && b1.first == b2.first);
-            if (fixed_equal)
-                continue;
             // Bounds force inequality iff there's no overlap.
             if (b1.first > b2.second || b1.second < b2.first) {
                 logger->emit_rup_proof_line_under_reason(r, WPBSum{} + 1_i * ! *prefix_equal_flags->at(k + 1) >= 1_i, ProofLevel::Temporary);
@@ -295,12 +303,11 @@ namespace
         bool definitely_does_not_hold = false;
 
         for (; k < n; ++k) {
+            if (must_be_equal(state, vars_1[k], vars_2[k]))
+                continue;
+
             auto b1 = state.bounds(vars_1[k]);
             auto b2 = state.bounds(vars_2[k]);
-
-            bool fixed_equal = (b1.first == b1.second && b2.first == b2.second && b1.first == b2.first);
-            if (fixed_equal)
-                continue;
 
             if (b1.first > b2.second) {
                 // Strict-greater forced at first non-equal position: constraint

@@ -1,4 +1,5 @@
 #include <gcs/constraints/circuit.hh>
+#include <gcs/constraints/equals.hh>
 #include <gcs/constraints/innards/constraints_test_utils.hh>
 #include <gcs/exception.hh>
 #include <gcs/problem.hh>
@@ -254,7 +255,8 @@ auto run_anchored_test(bool proofs, int n, int anchor, SubCircuitAlgorithm algor
         // the same thing either way and nothing about it has to reach the .scp. It is also
         // what prepare() goes looking for, so with name_the_anchor off this same problem
         // exercises the search for one -- and the search can only land on this node, since
-        // this is the only one whose own index is missing.
+        // this is the only one whose own index is missing. (It finds none if the index is
+        // in the middle of the range, since it looks before the hole has been made.)
         if (constant_at && i == constant_at->first) {
             succ.push_back(ConstantIntegerVariableID{Integer{static_cast<long long>(constant_at->second)}});
             continue;
@@ -281,8 +283,10 @@ auto run_anchored_test(bool proofs, int n, int anchor, SubCircuitAlgorithm algor
 
 // with_required_node() is a precondition, so it has to say so rather than quietly building
 // an unsound encoding: the anchored rows force the tour's length to zero if the named node
-// turns out to be off it. The range is checked at the call, the domain when the constraint
-// is installed -- post() only stores it -- so the two are caught in different places.
+// turns out to be off it. The range is checked at the call, the domain when the root is
+// propagated, so the two are caught in different places. A constraint that takes the index
+// out is only good enough if it was posted before: after, it comes too late to be a
+// declaration, and has to be rejected even though the node will be on the tour.
 auto run_anchor_rejection_tests() -> bool
 {
     auto ok = true;
@@ -299,18 +303,22 @@ auto run_anchor_rejection_tests() -> bool
         }
     }
 
-    {
-        Problem p;
-        auto x = p.create_integer_variable_vector(4, 0_i, 3_i);
-        p.post(SubCircuit{x}.with_required_node(2));
-        try {
-            solve_with(p, SolveCallbacks{});
-            println(cerr, "anchor still able to be a self loop: expected InvalidProblemDefinitionException from the solve");
-            ok = false;
+    for (auto algorithm : vector<SubCircuitAlgorithm>{subcircuit::Check{}, subcircuit::Prevent{}, subcircuit::SCC{}})
+        for (bool constrained_later : {false, true}) {
+            Problem p;
+            auto x = p.create_integer_variable_vector(4, 0_i, 3_i);
+            p.post(SubCircuit{x}.with_algorithm(algorithm).with_required_node(2));
+            if (constrained_later)
+                p.post(NotEquals{x[2], 2_c});
+            try {
+                solve_with(p, SolveCallbacks{});
+                println(cerr, "anchor {}: expected InvalidProblemDefinitionException from the solve",
+                    constrained_later ? "only constrained onto the tour later" : "still able to be a self loop");
+                ok = false;
+            }
+            catch (const InvalidProblemDefinitionException &) {
+            }
         }
-        catch (const InvalidProblemDefinitionException &) {
-        }
-    }
 
     return ok;
 }
@@ -356,7 +364,10 @@ auto main(int argc, char * argv[]) -> int
             // an exact size, and 1, which nothing can satisfy because a lone node on the
             // tour has nowhere to point but itself.
             for (int n : {3, 4, 5})
-                for (int anchor : {0, n - 1}) {
+                // Every node, because a hole at either end of the range is gone from the
+                // bounds when the constraint is installed, and one in the middle is not
+                // until the root has propagated (issue #1228).
+                for (int anchor = 0; anchor < n; ++anchor) {
                     run_anchored_test(proofs, n, anchor, subcircuit::Prevent{}, "prevent");
                     run_anchored_test(proofs, n, anchor, subcircuit::SCC{}, "scc");
                     // And with nobody named, so the search for an anchor is enumerated and

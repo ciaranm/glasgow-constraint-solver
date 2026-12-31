@@ -5,8 +5,8 @@
 > example adds it · **Audited** 2026-10-20 at `86caad24` · **Open issues**
 > filed by this audit: #1381 (fixed since: a `.scp`'s `not_equals`, or any
 > `ReifiedEquals` whose `neq` flag disagreed with its condition, was lifted
-> with the wrong polarity, and the solve returned wrong solutions); #1380, the pass is
-> quadratic in time and memory in the size of the XOR structure. Commented on
+> with the wrong polarity, and the solve returned wrong solutions); #1380 (fixed since: the pass was
+> quadratic in time and memory in the size of the XOR structure). Commented on
 > #1193: a gathered system's proof failed the cake chain whenever a `ParityOdd`
 > donor had an equality-type literal (`v = c`, `v ≠ c`) over a `{0, 1}`
 > variable (fixed since, by restating the chain's rows); and on #1374,
@@ -60,11 +60,10 @@ Five things to know before touching it.
   the solve takes 4.2 times as long: 224.0 s against 53.3 s. That cost is the
   installed machinery's ([`parity.md`](../constraints/parity.md), CPU
   performance).
-- **Its own pass is quadratic.** It builds a dense bit matrix over every
-  candidate row, and recounts every atom for every component. On 32,000
-  two-row components, setup to the first search node takes 6.7 s and 1.4 GB,
-  against 0.13 s and 85 MB without the presolver (#1380). Most of that is the
-  pass; the engine added its own quadratic term through #1309, until #1442.
+- **Its own pass was quadratic, until #1380.** It built a dense bit matrix over
+  every candidate row, and recounted every atom for every component. On 32,000
+  two-row components, setup to the first search node took 6.7 s and 1.4 GB, and
+  now takes 0.35 s and 178 MB, against 0.13 s and 85 MB without the presolver.
 - **Its proofs are chain-portable.** The in-proof slack rows are derived from
   the donors' published rows, restated in the proof's own spelling, so they check
   against the OPB `cake_pb_cp` re-derives as well as ours. Until that restatement
@@ -79,7 +78,7 @@ Five things to know before touching it.
 `ParitySystemGathering{stats}` is a `Presolver`. `Problem::add_presolver`
 clones it, and `solve_with` runs it after `create_propagators`, after the proof
 model is finalised, and **after the root initialisers have run**
-(`solve.cc:391–396`). Then it runs the initialisers that it installed
+(`solve.cc:398–403`). Then it runs the initialisers that it installed
 (`:409`), and only after the last presolver does it call
 `choose_optional_interior_pruning()` (`:425`). `run` never returns `false`, so
 the presolver never refutes a model itself. A contradiction it makes visible
@@ -131,9 +130,8 @@ This is the entry-point table, with one row because there is one class:
 1. `python/gcspy.cc` has no presolver plumbing at all, so CPMpy, which drives
    gcs through it, cannot reach this.
 2. A `.scp` is a model and a presolver is a solve option, so this is a gap in
-   `glasgow_scp_solver`, which takes no presolver flag. #1374 asks for a
-   `DifferenceLogic` switch there, and its fix (two options, their stats blocks,
-   one `add_presolver`) would not cover this presolver: that needs its own
+   `glasgow_scp_solver`, whose only presolver flag is `--difference-logic`.
+   #1374 asked for that one; this presolver needs its own
    option. #983 is where the vocabulary for presolver switches is being decided,
    but its table has no `.scp` column and it does not mention
    `glasgow_scp_solver`, so a comment on #1374 asks for that issue to be
@@ -221,7 +219,7 @@ model where parity dominates, it prunes nothing and costs four times as much.
   (#310; checked here with `ParityOdd{in_range(x, 1, 3), y}`).
 - **Boolean donors**: both operands may be variables, views or constants, as
   long as their bounds **in the state the presolver sees** lie within `[0, 1]`
-  (`within_a_bit`, `parity_system_gathering.cc:166–169`). The header said "declared domain" until #1396 corrected it, but the code reads
+  (`within_a_bit`, `parity_system_gathering.cc:171–174`). The header said "declared domain" until #1396 corrected it, but the code reads
   `initial_state.bounds`, and the root
   initialisers have already run by then. So `x ∈ −3..1` narrowed to `0..1` by
   `Abs`'s root initialiser is gathered (`narrowed_abs_*` fixtures), and so is
@@ -276,7 +274,7 @@ arrives that way: 21 of `parity-learning`'s donors and 1,536 of
   earlier presolver that narrows an operand to `{0, 1}` at the root would
   change what it gathers. `AutoTable` cannot: it backtracks the epoch its
   subproblem search opened and installs no initialiser, so it leaves the
-  domains as it found them (`auto_table.cc:124`, `:137`).
+  domains as it found them (`auto_table.cc:141`, `:154`).
   **`DifferenceLogic` can.** Its installed initialiser fixes conditions
   ([`difference_logic.md`](difference_logic.md)), and a condition can be a
   bound literal on one of this presolver's operands. With `x ∈ 0..3`,
@@ -334,8 +332,8 @@ RUP.
 ### Cake conformity
 
 There are no rows to conform. No SCP chain case runs the presolver, and none
-can, because the chain solves with `glasgow_scp_solver`, which has no presolver
-switch (#1374, which a comment asks to broaden to every presolver). The
+can, because the chain solves with `glasgow_scp_solver`, which has no switch
+for it (#1374, which a comment asks to broaden to every presolver). The
 chain's steps 2 to
 4 (`verified_encodings/run_scp_chain.bash`) were run by hand on presolved proofs
 here (`c1-cake`):
@@ -452,26 +450,28 @@ value-list-declared (`h1-harness`):
 
 Four costs, kept apart as the template asks.
 
-**1. The pass** (`parity_system_gathering.cc:95–246`):
+**1. The pass** (`parity_system_gathering.cc:100–270`):
 
 1. Register the stats block, always (`:100`).
 2. Walk every posted constraint twice, by `dynamic_cast`: once for `ParityOdd`,
    once for `ReifiedEquals`. With proofs on, each `ParityOdd` costs a chain
    lookup of `4n + 3` label lookups and `n + 1` flag lookups over its `n`
    literals.
-3. **`build_gf2_system` over every candidate** (`:183–186`): one `map` lookup
-   per literal for the columns, then per row an atom bitset `A` bits wide and an
-   origin bitset `R` bits wide, for `R` candidates over `A` atoms. That is
-   `Θ(R · (A + R))` bits, zero-filled, whatever the components turn out to be.
+3. Canonicalise every literal through one `map` lookup, and keep for each row a
+   sorted list of the atoms that do not cancel: `O(L log L)` for `L` literals.
+   (Until #1380 this was `build_gf2_system` over every candidate, with an atom
+   bitset `A` bits wide and an origin bitset `R` bits wide per row, for `R`
+   candidates over `A` atoms: `Θ(R · (A + R))` bits, zero-filled, whatever the
+   components turned out to be.)
 4. A union-find over atoms, and a `map` from component to rows.
 5. Per component of at least two rows: install one propagator and one
-   initialiser (cost 2 below), and **count the component's atoms by calling
-   `find` on every atom in the model** (`:233–235`), so `Θ(components · A)`
-   for the statistic alone.
+   initialiser (cost 2 below), and look up its atom count, which one pass over
+   the atoms has found for every component. (Until #1380 it called `find` on
+   every atom in the model for each component, `Θ(components · A)`.)
 6. One `disable_propagators_for_constraints` call, linear in the propagators.
 
-Neither the time nor the memory depends on a domain or a value. Both are
-quadratic in the size of the XOR structure (#1380). Measured at `86caad24`,
+Neither the time nor the memory depends on a domain or a value. Both were
+quadratic in the size of the XOR structure, until #1380. Measured before it, at `86caad24`,
 Release, fataepyc-09, core 60, boost off,
 `GLIBC_TUNABLES=glibc.malloc.mmap_threshold=33554432:glibc.malloc.trim_threshold=4294967295`,
 2026-10-20, three runs each (wall and `instructions:u` agreed to under 1%), on
@@ -491,14 +491,15 @@ At `k = 16,000`, `perf` puts 58% of the samples in `run`'s own code and 15% in
 puts nearly all of that 58% in one loop, the atom count's `find`, compare and
 increment. The dense matrix shows mostly as memory: `build_gf2_system`,
 `set_indices` and `first_set` are each under 2%.
-A scratch patch that canonicalises sparsely and counts atoms in one pass
-(`p3-scale/sparse-scan.patch`, on no branch; it passes the presolver's test)
-takes 1.43 s and 175 MB at `k = 32,000`. There, 70% of the samples are in
-`install_returning_id`. That is #1309's constraint-scope loop (linear since
-#1442): every component's
-propagator is installed under the one `CurrentlyUnnamedConstraint`, so the
-union of their scopes grows with every install. The candidate's figures are
-for scale, not a saving claimed for shipped code.
+
+Since #1380, on fataepyc-05 with the same allocator settings, one run each
+(2026-12-30, against `785760ed`):
+
+| k | no presolver | before | after | max RSS (before / after) |
+|---|---|---|---|---|
+| 2,000 | 40.3 M instr | 45 ms, 308 M | 22 ms, 87 M | 20 / 15 MB |
+| 8,000 | 155 M | 412 ms, 3.83 G | 78 ms, 345 M | 128 / 48 MB |
+| 32,000 | 616 M | 5.56 s, 57.0 G | 351 ms, 1.38 G | 1.43 GB / 178 MB |
 
 **2. The installed initialisers**, one per component, at the root, with proofs
 only (they return at once with proofs off): the slack-row derivation above,
@@ -549,7 +550,7 @@ scratch.
 pair.
 
 **What it observes.** Its pass runs before `choose_optional_interior_pruning()`
-(`solve.cc:425`), so what it installs is counted. Nothing is added or lost, but
+(`solve.cc:432`), so what it installs is counted. Nothing is added or lost, but
 the observations move from one constraint to another:
 
 - **The system's sensitivity is the donors'.** Its triggers are `add_trigger_for`
@@ -585,9 +586,8 @@ operands.
   both declaration styles, with proofs at every level (`h1-harness`).
 - **Overflow.** None in the pass. The proof's `pol` coefficients are 1, 2 and
   the division by 2.
-- **Large models.** The pass is quadratic in rows and atoms (cost 1 above,
-  #1380); until #1442 the install added #1309's quadratic term in the
-  gathered variables.
+- **Large models.** The pass is near linear in rows and atoms since #1380, and
+  installing what it found is linear in the gathered variables since #1442.
 
 ### Interval efficiency
 
@@ -595,7 +595,7 @@ operands.
    reads are the two bounds of each Boolean donor's operands
    (`initial_state.bounds`). There is no per-value iterator anywhere in
    `parity_system_gathering.cc`. The scan's costs are in donors, literals,
-   rows and atoms, quadratic in the last two (#1380). A domain's width never
+   rows and atoms. A domain's width never
    enters.
 2. **Reason side.** The pass gives no reasons. The installed propagator's
    reasons are one literal per decided atom of the derived row's support, in
@@ -1018,7 +1018,7 @@ The summary line separates the cases:
   added; or root initialisation failed, so no presolver ran (`p5-evidence`:
   `Abs{v, v − 2}` gives no block); or an earlier presolver returned `false`,
   or the initialisers an earlier presolver installed failed, so no later one
-  ran (`solve.cc:396–412`; the fact-check's probe, an `AutoTable` over an
+  ran (`solve.cc:403–419`; the fact-check's probe, an `AutoTable` over an
   unsatisfiable scope added first, gives no block).
 
 That three-way split holds for the printed `Stats` only. **A caller's own block
@@ -1026,7 +1026,7 @@ cannot tell the third case from the first.** `ParitySystemGatheringStats` has
 no `ran` field, unlike `AutoTableStats` (whose `ran` tells the cases apart only
 in a fresh block; see [`auto_table.md`](auto_table.md#evidence-that-it-fired)),
 and its summary says `gathered nothing`
-whenever `rows_gathered` is 0 (`parity_system_gathering.cc:255–256`). A block
+whenever `rows_gathered` is 0 (`parity_system_gathering.cc:279–280`). A block
 handed to a solve on which the presolver did not run keeps its old values,
 which for a fresh block means `gathered nothing`. Re-run here
 (`p11-noblock/noblock.cc`, the cross-document check's probe): with an
@@ -1181,7 +1181,7 @@ fixtures.
 - **The cake chain** on a presolved proof (no lane can run the presolver;
   the test binary does it under `GCS_TEST_CAKE=1`).
 - **Scale.** Every fixture has at most six variables; the quadratic pass
-  (#1380) is invisible to it.
+  #1380 replaced was invisible to it.
 - **Running it twice, or with another presolver.**
 - **The cost of either donor policy.** The tripwire compares solution and
   recursion counts, not proof size or checking time, which differ (#1386).
@@ -1343,12 +1343,10 @@ elimination, which runs before any unit is inferred.
   now asks for every presolver (#983 is the general design question).
 - **Three-argument `bool_xor`, and every reified Boolean equality, is
   skipped**, though an `Iff` over `{0, 1}` is a 3-XOR (#983).
-- **Quadratic in the XOR structure's size** (#1380; #1309's engine term is
-  fixed by #1442), and the pass
+- **A timeout does not reach the pass.** It
   cannot be stopped: `Presolver::run` takes no abort flag (`presolver.hh:32`;
-  `solve.cc:396` passes none), so an abort flag, and so any `--timeout`, does
+  `solve.cc:403` passes none), so an abort flag, and so any `--timeout`, does
   not reach it (#816).
-  6.69 s at 32,000 two-row components is spent before any limit is checked.
 - **A shared constant joins unrelated rows** into one system, which costs and
   buys nothing (Detection, item 7).
 - **Atoms are syntactic**: two spellings of one literal, or a view and its
@@ -1377,12 +1375,8 @@ Ranked by what they buy for what they cost.
    condition, `enforces_equality()` is gone, `equals/equals.hh` no longer
    claims only one spelling is constructible, and there is a fixture for each
    off-diagonal shape and one through `read_scp`.
-2. **Make the pass linear (#1380).** Sparse canonicalisation for the
-   grouping, and one pass for the atom counts. The scratch patch passes the
-   test, and on 32,000 components cuts setup to the first node from 6.7 s and
-   1.4 GB to 1.4 s and 175 MB; of the remaining 1.4 s, about 72% is
-   `install_returning_id` (#1309, since fixed by #1442) and under 2% is the
-   pass.
+2. *Done (#1380).* **Make the pass linear.** Sparse canonicalisation for the
+   grouping, and one pass for the atom counts.
 3. *Done.* **Make the slack derivation chain-portable (#1193)**, by restating
    each chain row by RUP in the tracker's spelling. A chain lane for the
    presolver still needs a `.scp` presolver switch (#1374).

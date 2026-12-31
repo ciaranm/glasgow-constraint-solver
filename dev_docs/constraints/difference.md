@@ -26,14 +26,15 @@
 > simplification's included, do not observe `--timeout`). The sibling #1298
 > (reified linear inequalities, the same class of overflow) has since been
 > fixed by #1400, which sums them in `WideSum`. Filed since: #1378, reaching in
-> from a presolver (an `AutoTable`'s throwaway root search makes the
+> from a presolver (an `AutoTable`'s throwaway root search made the
 > incremental route's first call below a guess, so the default incremental
-> mode throws `UnexpectedException`); and, from the review of this document,
+> mode threw `UnexpectedException`; fixed by propagating at the root first);
+> and, from the review of this document,
 > #1384 (a negative cycle's or a root witness's reason deduplicated its
 > conditions by linear search, `k(k−1)/2` comparisons for `k` distinct
-> conditions, proofs on or off; fixed by #1448) and #1385 (root simplification counts
-> isolated nodes as removed, but the propagator still seeds, scans and wakes
-> on them). Tracked under #871.
+> conditions, proofs on or off; fixed by #1448) and #1385 (root simplification counted
+> isolated nodes as removed, but the propagator still seeded and scanned
+> them; fixed, though they still wake it). Tracked under #871.
 
 One posted class, `DifferenceConstraints`, holds a list of edges
 `x − y ≤ d`, each optionally half-reified as `cond → x − y ≤ d`, and
@@ -142,10 +143,10 @@ combinations of `--simplify` and `--incremental` (measured at `86caad24`).
   initialiser: drops edges a shorter path implies, fixes conditions whose edge
   would close a negative cycle (rule 8), drops edges whose condition is
   already false, and lowers the from-scratch passes' round bound to the
-  number of nodes that still have an edge. It reports the other nodes as
-  `isolated_nodes_removed`, but they stay in the propagator: it still seeds
-  them (on the incremental route's first call, and on every call from
-  scratch), scans them on every wake and is woken by their bounds (#1385).
+  number of nodes that still have an edge. The other nodes are
+  dropped from the graph and reported as `isolated_nodes_removed`. Their bounds
+  still wake the propagator, unless simplification leaves no edges and there are
+  no conditional static bounds, when it disables itself (#1385).
   On by default because the paper
   calls it "an important part of the practical success of difference logic"
   (by its Tables 1–3, in MiniZinc-challenge points against Huub without
@@ -245,7 +246,7 @@ check); [Next steps](#next-steps) says what is known about each.
   API, the `.scp` reader (`scp_reader.cc:924`) and the two examples.
 - **Posts as children.** Nothing.
 - **Shares code.** `install_difference_propagator`
-  (`difference_graph.cc:1149`) is called from exactly two places:
+  (`difference_graph.cc:1166`) is called from exactly two places:
   `DifferenceConstraints::install_propagators` and
   `DifferenceLogic::run` (`difference_logic.cc:339`). `deview_difference_operand`
   likewise. Everything in `difference_incremental.cc`, and the algorithm in
@@ -407,12 +408,12 @@ Four costs, kept apart.
    linear `contains` (#1309; linear since #1442), and the condition-variable
    list is built with a
    linear `find` per conditional edge, conditional static bound and
-   disallowed condition (`difference_graph.cc:1189-1197`), so
+   disallowed condition (`difference_graph.cc:1206-1214`), so
    `O(conditions × distinct condition variables)`.
    [`difference_logic.md`](../presolvers/difference_logic.md) measures the
    first at about 3.0 s of a 3.1 s presolver pass at 100,000 nodes.
 3. **The root initialiser** (`InitialiserPriority::Expensive`,
-   `difference_graph.cc:1261-1283`) infers each disallowed condition
+   `difference_graph.cc:1278-1300`) infers each disallowed condition
    (rule 6), applies every static bound whose condition is absent or already
    entailed at the root (rule 4, and rule 5 for an entailed one), and runs
    root simplification. **That stage dominates the root on dense systems.**
@@ -447,14 +448,11 @@ Four costs, kept apart.
    (#816).
 4. **The incremental route's first call** builds the two adjacency arrays,
    `O(n + m)`, and the potential function, one more `O(n·m)` Bellman-Ford over
-   the active arcs (`difference_graph.cc:903-933`). It throws
+   the active arcs (`difference_graph.cc:920-950`). It throws
    `UnexpectedException` if it ever finds itself below a decision on that
    call. Search never puts it there, since it propagates the root before any
-   guess, but an `AutoTable` presolver's throwaway root search does: it
-   guesses `TrueLiteral` before its first `propagate()`. So a posted
-   `DifferenceConstraints`, or a `DifferenceLogic` added before the
-   `AutoTable` that installs a propagator (two edges or more), throws in its
-   default incremental mode (#1378). The from-scratch route builds neither.
+   guess, and since #1378 neither does an `AutoTable` presolver, which used to
+   guess `TrueLiteral` before its first `propagate()`. The from-scratch route builds neither.
 
 All four are paid with proofs off too.
 
@@ -492,7 +490,7 @@ already be made. A bound that snaps over a hole is not hole sensitivity, for
 the reason [`comparison.md`](comparison.md) gives: what is inferred depends on
 bounds only, and the hole changes only the domain the inference lands on.
 **The condition variables over-report.** `on_change` is registered for every
-condition whatever its operator (`difference_graph.cc:1186-1202`). Holes in a
+condition whatever its operator (`difference_graph.cc:1203-1219`). Holes in a
 condition variable decide entailment only for `≠` and `not_in_range`, and
 disentailment, which can be decided by a hole, is irrelevant here because a
 false condition only removes an arc; an `=`
@@ -560,7 +558,7 @@ a node that is only a node. Its condition variables are the exception, as
 whatever the operator, which is true for `≠` and `not_in_range` and
 over-reported for the rest. A node that is also some edge's condition variable
 is declared hole-sensitive too, since the two trigger lists are deliberately
-not deduplicated (`difference_graph.cc:1183-1202`). Because
+not deduplicated (`difference_graph.cc:1200-1219`). Because
 `gcs::solve_with()` makes the `consistency::Auto` choice after the last
 presolver, a presolver-installed propagator's condition variables count too.
 
@@ -734,7 +732,7 @@ exception that is not this family's: the bounds crawl through holes.**
    `L` negative edges hanging off it walks all `L + 2` nodes, `L` up to
    10,000, both routes). The deduplication, for a cycle and for rule 8's
    witness path alike, is a linear `find` per conditional edge
-   (`difference_graph.cc:572`, `:313`): `O(k·c)` comparisons for `k`
+   (`difference_graph.cc:589`, `:315`): `O(k·c)` comparisons for `k`
    conditional edges and `c` distinct conditions, exactly `k(k−1)/2` when
    each has its own (#1384; since #1448 a linear search up to 16 distinct
    conditions and a set beside the list after that, `O(k log k)`, keeping
@@ -835,7 +833,7 @@ basis.
   lower bound, or a bound inferred earlier in the same call.
 - **Fires when** — a node's lower bound or a condition changes; in the
   incremental route, for every node Dijkstra settles with a bound above its
-  current one, in settle order (`difference_graph.cc:1032-1036`); from
+  current one, in settle order (`difference_graph.cc:1049-1053`); from
   scratch, for every node with a predecessor after Bellman-Ford, in
   predecessor-forest order (`infer_along_forest`, `:633`). Both call
   `infer_lower_bound` (`:682`), which re-checks the arithmetic and returns
@@ -947,7 +945,7 @@ basis.
   the bound the pass holds for `y`.
 - **Fires when** — as rule 1, in the upper-bound pass: `IncUB` is `IncLB` on
   the reverse graph with the potential, the bounds and the gate negated
-  (`difference_graph.cc:1077-1084`), or `relax_upper_bounds` from scratch.
+  (`difference_graph.cc:1094-1101`), or `relax_upper_bounds` from scratch.
   Both call `infer_upper_bound` (`:705`).
 - **Strength** — with rule 1, as rule 1 says; alone, the upper-bound half.
 - **Algorithm** — as rule 1, mirrored. One implementation serves both
@@ -1091,7 +1089,7 @@ basis.
 - **Infers** — `x ≤ d + c` for an unconditional edge `x − c ≤ d`, or
   `y ≥ c − d` for `c − y ≤ d`.
 - **Fires when** — once, in the root initialiser
-  (`apply_difference_static_bounds`, `difference_graph.cc:430`, which applies
+  (`apply_difference_static_bounds`, `difference_graph.cc:432`, which applies
   every static bound whose condition is absent or already entailed, so it
   fires rule 5 too at the root); the propagator re-runs the same pass every
   call, and the unconditional bounds are then already in the state. Never from
@@ -1195,7 +1193,7 @@ basis.
 - **Fires when** — once, in the root initialiser, when
   `simplifying_at_root` is on (the default), from either entry point;
   iterated to a fixpoint, since fixing one polarity of a Boolean makes the
-  other's edge part of the base graph (`difference_graph.cc:226-380`). When
+  other's edge part of the base graph (`difference_graph.cc:230-382`). When
   both polarities are fixable in one round, the second inference contradicts
   the first and the model is refuted at the root, in 0 recursions. The
   algorithm is the "fixing Boolean variables to ⊥" sub-step of the paper's
@@ -1244,7 +1242,7 @@ basis.
 One test binary, `difference_test` (`difference_constraints_test.cc`), run as
 nine ctest lanes (`difference_constraint_{basic, cycles, views, alias,
 reified, simplify, incremental, random, random_reified}`), plus seven view-sweep
-registrations under `add_view_tests` (`gcs/CMakeLists.txt:985-991`). Elsewhere:
+registrations under `add_view_tests` (`gcs/CMakeLists.txt:986-992`). Elsewhere:
 `scp_reader_test` (two cases: enumeration, and write→read→write with
 `=` and `≥` conditions), `integer_ranges_test` (a weight out of range is
 refused), `solve_test` (`x − x ≤ −1` reports its message), the large-domain
@@ -1630,12 +1628,13 @@ Ranked by value for cost.
    issue says.
 8. **#594**, zero-weight-cycle unification. The counters say it would fire on
    tight RCPSP/max; the model-side cost is recorded there.
-9. **#1385**, small and cost only (#1384, the two deduplication loops, is done
-   by #1448). For the nodes simplification leaves isolated,
-   either compacting them out, which also drops their `on_bounds` triggers
-   (`difference_graph.cc:1165-1166`), or skipping them in the seeding and the
-   `Vl` scan, which leaves the triggers and their wakes; either way keeping
-   their conditional static bounds.
+9. *Mostly done (#1385; #1384, the two deduplication loops, by #1448).* The nodes
+   simplification leaves isolated are compacted out of the graph. Their
+   `on_bounds` triggers stay, since triggers are fixed before the stage runs, so
+   a change to one costs a wake that finds nothing. On 1,000 nodes whose edges
+   are all dead, beside a live chain of ten edges, 5,000 search nodes take 328
+   million instructions and not 621; without the live chain the propagator runs
+   once and not 4,990 times.
 
 ## Prior art
 
@@ -1732,7 +1731,7 @@ first:
   the stage into an initialiser. Corrected by #1396.
 - `difference_constraints.cc:136-138` says the disallowed condition is handled
   "from the same row, so no initialiser is involved"; the root initialiser
-  infers it (`difference_graph.cc:1274-1276`). Corrected by #1396.
+  infers it (`difference_graph.cc:1291-1293`). Corrected by #1396.
 - `difference_constraints.hh:62` calls the propagator "bounds consistent for
   the system as a whole", which is false once edges are half-reified (rule 1's
   Strength; corrected by #1396); `:72-75` call `IncImp` "deliberately
@@ -1740,7 +1739,7 @@ first:
   `difference_graph.hh:163-166` describes
   `install_difference_propagator` as running Bellman-Ford, where the default
   route is incremental Dijkstra (corrected by #1396).
-- `difference_constraints.hh:173` and `difference_graph.cc:923` give the
+- `difference_constraints.hh:173` and `difference_graph.cc:940` give the
   incremental route as `O(n log n + m)`, and `difference_simplify.hh:205`
   (and `difference-logic.md`, "The four sub-steps" and "This is `IncImp`")
   the simplification as `O(n² log n + nm)`: Fibonacci-heap bounds. The heaps
@@ -1748,7 +1747,7 @@ first:
   so a Dijkstra is `O((n + m) log(n + m))` and a simplification round
   `O(n·m log(n + m))`; `log n` needs the parallel edges bounded by a
   polynomial in `n`. All corrected by #1389.
-- The saturated sum "turns it into the clause" (`difference_graph.cc:527-531`,
+- The saturated sum "turns it into the clause" (`difference_graph.cc:544-548`,
   the cycle; `:330-332`, the root witness), "saturates into exactly the
   clause" (`difference_constraints.cc:216-219`), the root witness's
   "Emitted anyway so the derived line *is* the clause" (`:345-346`), and
@@ -1760,29 +1759,29 @@ first:
   ([negative-cycle](#rule-negative-cycle)). Corrected by #1389, along
   with the note's "The proof for condition fixing" and `IncImp` deferral
   item, which repeat it.
-- The cycle comment's minimality claim (`difference_graph.cc:531-534`):
+- The cycle comment's minimality claim (`difference_graph.cc:548-551`):
   "Every such condition therefore has to appear in the reason ... citing
   fewer would claim a contradiction the model does not entail". The reason
   is sufficient, not minimal, and in Codex's two-edge example each row alone
   entails its own condition false ([negative-cycle](#rule-negative-cycle),
   *Reason*). Corrected by #1389.
-- The node-removal comment (`difference_graph.cc:405-409`: an isolated node
+- The node-removal comment (`difference_graph.cc:407-411`: an isolated node
   "neither needs seeding nor counts towards the number of relaxation
   rounds"), `isolated_nodes_removed`'s brief ("dropped from the relaxation
   loop and from the round bound", `difference_simplify.hh:72-73`), and
   `difference-logic.md`, "The four sub-steps, and which are here", item 4:
   only the round bound changes; the nodes are still seeded, scanned and
   triggered (#1385). All three corrected by #1389.
-- The two arithmetic checks called "O(cycle)" (`difference_graph.cc:289-292`,
-  `:549-552`) share their loop with the condition deduplication, `O(k·c)`
+- The two arithmetic checks called "O(cycle)" (`difference_graph.cc:291-294`,
+  `:566-569`) share their loop with the condition deduplication, `O(k·c)`
   (#1384). Corrected by #1389.
 - The activation-seeding recipe is attributed to the paper's "section 4.4"
   (`difference_incremental.hh:231`, `difference_incremental.cc:204`,
-  `difference_graph.cc:950-951`, `difference_constraints_test.cc:1041`, and
+  `difference_graph.cc:967-968`, `difference_constraints_test.cc:1073`, and
   `difference-logic.md`, "Defects in the paper's pseudocode" and "Arc
   activation"); it is in §4.2, and §4.4 is "Possible Variations and
   Optimizations". All corrected by #1396.
-- "Ten of the nineteen wraps negate" (`gcs/CMakeLists.txt:985`,
+- "Ten of the nineteen wraps negate" (`gcs/CMakeLists.txt:986`,
   `difference_constraints_test.cc:206`, and `difference-logic.md`, "The
   view-wrap sweep"): nine do. All corrected by #1396.
 - The comment that an aliased edge "render[s] as a row whose left hand side is

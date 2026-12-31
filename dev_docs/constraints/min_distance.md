@@ -3,9 +3,9 @@
 > **Maturity** production ·
 > **Audited** 2026-09-30 at `c9ceea25`; re-audited 2026-10-08 at `0a5b4ec6`
 > for #1168 ·
-> **Open issues** filed by this audit: #1169 (the ladder's build is
-> `Θ(L · n²)` with proofs), #1171 (`z`'s lower bound is never raised before
-> every position is fixed). **Fixed since the audit**: #1170 (the matching
+> **Open issues** filed by this audit: #1171 (`z`'s lower bound is never raised before
+> every position is fixed). **Fixed since the audit**: #1169 (the ladder's
+> build was `Θ(L · n²)` with proofs); #1170 (the matching
 > bound concluded less than its certificate proves), by #1433; #1168 (the
 > overflows), by
 > #1215, with #1214 for view offsets: out-of-range inputs are refused at
@@ -66,13 +66,14 @@ Four things to know before touching it.
   `…Match` modes); `x` gets forward checking (`ForwardBound`, the default) or
   pairwise arc consistency against `max(R_ij, lb(z))` (`PairSupport`).
   Generalised arc consistency is NP-hard here (it contains independent set).
-- **With proofs on, building the encoding is `Θ(L · n²)` for `L` distinct
-  distances, and `L` can reach `n(n−1)/2 + 1`.** On random Euclidean instances
+- **With proofs on, building the encoding was `Θ(L · n²)` for `L` distinct
+  distances, until #1169, and `L` can reach `n(n−1)/2 + 1`.** On random Euclidean instances
   with many distinct distances (1,219 levels at `n = 50`, 82,426 at `n = 600`,
-  against maxima of 1,226 and 179,701) the root takes 8.9 s at `n = 400` and
-  26.4 s at `n = 600`, against 4 ms and 9 ms with proofs off. Most of it is one
+  against maxima of 1,226 and 179,701) the root took 8.9 s at `n = 400` and
+  26.4 s at `n = 600`, against 4 ms and 9 ms with proofs off. Most of it was one
   linear scan of every site pair, repeated per distance level, in
-  `define_proof_model`. With 140 distinct distances `n = 600` takes 1.35 s.
+  `define_proof_model`. The pairs are now grouped by distance once, and most of
+  what is left is writing the encoding.
 - **The matching bound concludes everything its certificate proves** since
   #1170. A refutation at level `t` used to conclude `z ≤ t − 1`, but the
   conflict graph is the same for every level down to the next smaller distance
@@ -271,9 +272,9 @@ side 100,000, so most but not all distances distinct (`mdroot.cc`):
 square of side 100) the ladder is short: 5,544 lines at `n = 50` with 119
 levels.
 
-**Building it is `Θ(L · n²)`.** `witnesses_at(v)` (`min_distance.cc:242`) scans
-every candidate pair for the distance `v`, and the ladder calls it once per
-level (`:270`), so the build is quadratic in the pairs when every distance is
+**Building it is `O(n² log n)`** since #1169: the candidate pairs are grouped by
+distance in one pass, and each level reads its own group. Until then each level
+scanned every pair, `Θ(L · n²)`, quadratic in the pairs when every distance is
 distinct; see [Initialisation](#initialisation-and-global-data).
 
 ### Labels
@@ -372,8 +373,13 @@ square of side 100,000 (or 100 for the last row), seed 1.*
 
 `perf` at `n = 400` puts 77.7% of cycles in `define_proof_model` itself, nearly
 all of it on the distance comparison inside `witnesses_at` and the matrix reads
-beside it. The last row is the control: the same `n` with 140 levels. Sorting
-the site pairs by distance once would make the build `O(n² log n)`.
+beside it. The last row is the control: the same `n` with 140 levels.
+
+**Since #1169** the pairs are grouped by distance once. The same probe, before and
+after, one pinned run each (fataepyc-05, 2026-12-30, against `785760ed`):
+1.51 s and 0.69 s at `n = 200`, 11.9 s and 2.2 s at 400, 36.5 s and 3.8 s at 600,
+and 1.63 s and 1.56 s for the control. The `.opb` and `.pbp` are byte-identical
+there, and on the seven shapes of `mdfam.cc` in all five modes.
 
 ### Propagator inventory
 
@@ -478,7 +484,7 @@ shapes threw, both needing a distance within `2⁶¹` of `2⁶³`. An offset vie
   `1.5 · 2⁶¹`. For a plain `z`, with proofs off, this shape did not throw. The
   same class as #1117 (`table`), also closed by #1215.
 - **`CheckOnly`'s pair bound**, `infer_less_than(z, D[a,b] + 1)`
-  (`min_distance.cc:328`), overflows at `D[a,b] = 2⁶³ − 1` once both endpoints
+  (`min_distance.cc:330`), overflows at `D[a,b] = 2⁶³ − 1` once both endpoints
   are fixed, **with proofs off too**. The forward propagator's pin does the
   `≥` half first, which fails before its `+ 1` can run, and its pair bound only
   runs below `ub(z)`, so for a plain `z` the default modes do not throw.
@@ -489,7 +495,7 @@ shapes threw, both needing a distance within `2⁶¹` of `2⁶³`. An offset vie
   -9223372036854775708`) from `D = 100` and are fine at 99, and `CheckOnly`
   throws from `D = 99`; with `z = w − 2⁶²` all five throw at `D = 2⁶²` and not
   at `2⁶² − 20` (`view_overflow_proofs_off.txt`). gdb puts the throw at the
-  forward propagator's pin (`min_distance.cc:535`) and the check-only one's
+  forward propagator's pin (`min_distance.cc:537`) and the check-only one's
   (`:350`). With proofs on, the ladder (`:249`) throws first. So stopping the
   ladder at `z_hi` (next step 3) does not fix the view shape.
 
@@ -938,8 +944,7 @@ GCS_TEST_MAX_RECURSIONS=1500 min_distance_test --seed=N`, at `c9ceea25`).
 **What the tests do not cover.**
 
 - **Repeated variables.** No spec aliases a position; this audit's sweep did.
-- **A wide `x`,** which only the clamp would see; and `n` beyond 5, so neither
-  the `Θ(L · n²)` build nor the `O(p² · n²)` calls show up as cost.
+- **A wide `x`,** which only the clamp would see; and `n` beyond 5, so the `O(p² · n²)` calls do not show up as cost.
 - **Distances near `2⁶³`** need no test now: they are refused at
   construction (#1215). `integer_ranges_test` covers the refusal of a
   distance one past either end of the range (requirements are checked but
@@ -1109,19 +1114,14 @@ the same with proofs on or off.
 - **Generalised arc consistency on `x` is out of reach** (independent set).
   `PairSupport` gives pairwise arc consistency only, and treats a repeated
   variable as two.
-- **With proofs, building the model is quadratic in the site pairs** when
-  most distances are distinct: 26 s at 600 sites with 82,426 distinct
-  distances.
 - **No frontend reaches it.**
 - **Its assertions carry no hint.**
 
 ### Next steps
 
-1. **Build the ladder from pairs sorted by distance.** One sort of the
-   candidate pairs replaces the per-level scan: `O(n² log n)`, not `Θ(L · n²)`.
-   Small, contained in `define_proof_model`, and the encoding is unchanged (the
-   same rows in the same order). Would take `n = 600` from 26.4 s towards the
-   1.35 s of the few-levels control. Filed as #1169.
+1. *Done (#1169).* **Build the ladder from pairs grouped by distance.** One pass
+   over the candidate pairs replaces the per-level scan. The encoding is
+   unchanged, and `n = 600` is about ten times faster.
 2. *Done by #1433 (#1170).* **Guard the matching at `z ≤ t*`, not `z ≤ t − 1`.** A three-line change
    to the guard, the contradiction test and the inferred bound in
    `install_matching_propagator`, with the derivation unchanged; the argument
