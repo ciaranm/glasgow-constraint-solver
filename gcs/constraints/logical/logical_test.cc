@@ -1,6 +1,5 @@
 #include <gcs/constraints/innards/constraints_test_utils.hh>
 #include <gcs/constraints/logical.hh>
-#include <gcs/presolvers/auto_table.hh>
 #include <gcs/problem.hh>
 #include <gcs/solve.hh>
 
@@ -277,7 +276,7 @@ auto run_static_logical_test(
 // reach the same fixpoint at every node, so under a fixed heuristic the
 // recursion counts must agree.
 //
-// With presolve set it runs an AutoTable presolver first, which propagates
+// With presolve set it runs a PseudoRootPresolver first, which propagates
 // every constraint at the root of a search of its own and then backtracks
 // out of it. A clause that took that for its first run at the real root, and
 // so did not arm its watches again, lost every wake after it.
@@ -346,7 +345,7 @@ auto run_clause_set_test(
             }
         }
         if (presolve)
-            p.add_presolver(AutoTable{{one}});
+            p.add_presolver(PseudoRootPresolver{});
         return vs;
     };
 

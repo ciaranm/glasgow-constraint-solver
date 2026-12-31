@@ -41,6 +41,7 @@ using std::chrono::steady_clock;
 using std::ranges::count;
 using std::ranges::find;
 using std::ranges::find_if;
+using std::ranges::none_of;
 
 namespace
 {
@@ -150,12 +151,15 @@ namespace
         Integer value;
     };
 
-    // The graph the propagator actually walks: the hot arc array, the parallel
-    // condition array, and the number of relaxation rounds a simple path can
-    // need. The root simplification stage rewrites all three, so it and the
-    // propagator share one of these rather than each holding a copy.
+    // The graph the propagator actually walks: its nodes, the hot arc array, the
+    // parallel condition array, and the number of relaxation rounds a simple path
+    // can need. The root simplification stage rewrites all four, so it and the
+    // propagator share one of these rather than each holding a copy. The arcs
+    // number the nodes here, which stop being the nodes of the DifferenceGraph
+    // once that stage has dropped some.
     struct DifferenceRootGraph
     {
+        vector<SimpleIntegerVariableID> nodes;
         vector<DifferenceArc> arcs;
         vector<optional<IntegerVariableCondition>> arc_conditions;
         size_t round_bound;
@@ -233,10 +237,8 @@ namespace
     // a property of where the call sits rather than a guard it has to
     // check.
     //
-    // Three of the paper's four sub-steps are here, node removal only
-    // in part (the round bound drops, but the isolated nodes stay in
-    // the propagator: #1385). Redundant-edge removal and the lower
-    // round bound are decisions about what to propagate, not about
+    // Three of the paper's four sub-steps are here. Redundant-edge
+    // and node removal are decisions about what to propagate, not about
     // what the model says --- the OPB keeps every posted row,
     // so there is nothing to certify. Fixing a condition false is a real
     // inference and carries the one proof obligation, discharged below.
@@ -249,11 +251,11 @@ namespace
     // propagator had reached, and a 230-line block inside a 700-line lambda was
     // not doing a reader any favours either.
     template <typename Inference_>
-    auto run_difference_root_simplification(const State & state, Inference_ & inference, ProofLogger * const logger, size_t number_of_nodes,
-        vector<DifferenceArc> & arcs, vector<optional<IntegerVariableCondition>> & arc_conditions, const vector<ProofLine> & edge_lines,
-        const DifferenceSimplificationOptions & simplify, size_t & round_bound) -> void
+    auto run_difference_root_simplification(const State & state, Inference_ & inference, ProofLogger * const logger,
+        vector<SimpleIntegerVariableID> & nodes, vector<DifferenceArc> & arcs, vector<optional<IntegerVariableCondition>> & arc_conditions,
+        const vector<ProofLine> & edge_lines, const DifferenceSimplificationOptions & simplify, size_t & round_bound) -> void
     {
-        auto n = number_of_nodes;
+        auto n = nodes.size();
         auto m = arcs.size();
 
         auto condition_of = [&](size_t e) -> const optional<IntegerVariableCondition> & {
@@ -475,14 +477,15 @@ namespace
             }
 
             // Node removal, the paper's last sub-step, and internal in
-            // exactly the same way, but only in part: a node with no
-            // incident edge left cannot send or receive a bound, so it
-            // does not count towards the number of relaxation rounds a
-            // simple path can need, and the round bound drops to the
-            // nodes that still have an edge. Nothing else changes: the
-            // propagator still seeds and scans the isolated nodes, and is
-            // woken by their bounds, whatever `isolated_nodes_removed'
-            // says (#1385).
+            // exactly the same way: a node with no incident edge left
+            // cannot send or receive a bound, so the propagator need not
+            // seed or scan it, and it does not count towards the number
+            // of relaxation rounds a simple path can need. The rest are
+            // renumbered in the same order, which leaves every tie broken
+            // as it was. Static bounds are unaffected, because they are
+            // applied through the original numbering. The propagator is
+            // still woken by a dropped node's bounds, because its triggers
+            // were fixed before this ran.
             vector<bool> live(n, false);
             for (const auto & a : arcs) {
                 live[a.from] = true;
@@ -491,6 +494,20 @@ namespace
             auto live_count = static_cast<size_t>(count(live, true));
             stats.isolated_nodes_removed = n - live_count;
             round_bound = live_count;
+            if (live_count != n) {
+                vector<SimpleIntegerVariableID> kept_nodes;
+                vector<size_t> new_index(n, 0);
+                for (size_t v = 0; v < n; ++v)
+                    if (live[v]) {
+                        new_index[v] = kept_nodes.size();
+                        kept_nodes.push_back(nodes[v]);
+                    }
+                for (auto & a : arcs) {
+                    a.from = new_index[a.from];
+                    a.to = new_index[a.to];
+                }
+                nodes = move(kept_nodes);
+            }
         }
     }
 
@@ -1309,9 +1326,6 @@ auto gcs::innards::install_difference_propagator(Propagators & propagators, Stat
             arc_conditions.push_back(e.cond);
     }
 
-    // Read before the capture list moves the node vector out from under it.
-    auto number_of_nodes = graph.nodes.size();
-
     // The only trailed state: how much of the undo trail belongs to the current
     // epoch. State::on_backtrack is not reachable from a propagator's
     // `const State &`, and copying the whole of Do into every epoch would make
@@ -1322,9 +1336,9 @@ auto gcs::innards::install_difference_propagator(Propagators & propagators, Stat
     // between the backtrack and that call.
     auto trail_mark_handle = initial_state.add_constraint_state(size_t{0});
 
-    // The arc arrays and the round bound are shared between the root
+    // The nodes, the arc arrays and the round bound are shared between the root
     // initialiser and the propagator, because the simplification stage rewrites
-    // them: it drops edges the propagator will never need to look at again, and
+    // them: it drops edges and nodes the propagator will never need to look at again, and
     // shrinks the number of relaxation rounds a pass can need. Shared rather
     // than handed over because the propagator is installed here and the stage
     // runs later, and rather than copied because there is exactly one owner of
@@ -1339,7 +1353,7 @@ auto gcs::innards::install_difference_propagator(Propagators & propagators, Stat
     // backtracking changes. The incremental machinery below is `mutable` for a
     // different reason, and one the paper is explicit about: the potential
     // function survives backtracking by design.
-    auto root_graph = std::make_shared<DifferenceRootGraph>(move(arcs), move(arc_conditions), number_of_nodes);
+    auto root_graph = std::make_shared<DifferenceRootGraph>(graph.nodes, move(arcs), move(arc_conditions), graph.nodes.size());
 
     // Everything that is a root fact goes in an initialiser, which is where root
     // work belongs and, since PR #658, is available to a presolver-installed
@@ -1352,8 +1366,8 @@ auto gcs::innards::install_difference_propagator(Propagators & propagators, Stat
     // conditional edge reads the state, so the later it runs the more it knows.
     propagators.install_initialiser(
         explaining_overflow([nodes = graph.nodes, static_bounds = graph.static_bounds, disallowed_conditions = move(graph.disallowed_conditions),
-                                edge_lines = graph.edge_lines, simplify = move(simplify), root_graph,
-                                number_of_nodes](const State & state, auto & inference, ProofLogger * const logger) {
+                                edge_lines = graph.edge_lines, simplify = move(simplify),
+                                root_graph](const State & state, auto & inference, ProofLogger * const logger) {
             // A half-reified edge whose condition says `cond -> 0 <= d' with
             // d < 0 says `!cond', and saying so is a soundness obligation, not a
             // nicety: dropping the edge would licence solutions in which cond
@@ -1369,7 +1383,7 @@ auto gcs::innards::install_difference_propagator(Propagators & propagators, Stat
 
             apply_difference_static_bounds(state, inference, logger, nodes, static_bounds);
 
-            run_difference_root_simplification(state, inference, logger, number_of_nodes, root_graph->arcs, root_graph->arc_conditions, edge_lines,
+            run_difference_root_simplification(state, inference, logger, root_graph->nodes, root_graph->arcs, root_graph->arc_conditions, edge_lines,
                 simplify, root_graph->round_bound);
         }),
         InitialiserPriority::Expensive);
@@ -1378,17 +1392,24 @@ auto gcs::innards::install_difference_propagator(Propagators & propagators, Stat
         explaining_overflow([nodes = move(graph.nodes), static_bounds = move(graph.static_bounds), edge_lines = move(graph.edge_lines),
                                 incremental = move(incremental), memory = DifferencePropagatorMemory{}, trail_mark_handle, first_call_pending = true,
                                 root_graph](const State & state, auto & inference, ProofLogger * const logger) mutable -> PropagatorState {
+            const auto & live_nodes = root_graph->nodes;
             auto & arcs = root_graph->arcs;
             auto & arc_conditions = root_graph->arc_conditions;
             auto & round_bound = root_graph->round_bound;
 
-            auto n = nodes.size();
+            auto n = live_nodes.size();
             auto m = arcs.size();
 
             // A conditional static bound applies from the moment its condition
             // holds, so unlike the unconditional ones the initialiser dealt
-            // with, these have to be retested on every call.
+            // with, these have to be retested on every call. They are on any of
+            // the original nodes, including those the stage dropped.
             apply_difference_static_bounds(state, inference, logger, nodes, static_bounds);
+
+            // Simplification can leave no edges at all. Edges never come back, so
+            // unless there are bounds to retest there will never be anything to do.
+            if (arcs.empty() && none_of(static_bounds, [](const auto & sb) { return sb.cond.has_value(); }))
+                return PropagatorState::DisableUntilBacktrack;
 
             auto first_call = first_call_pending;
             first_call_pending = false;
@@ -1398,7 +1419,8 @@ auto gcs::innards::install_difference_propagator(Propagators & propagators, Stat
             // potential function, the Do arrays --- is never reset, so a first
             // call below a decision would leave it holding values that only that
             // decision justifies. Search propagates everything before it guesses
-            // anything, so this cannot happen; say so rather than assume it.
+            // anything, and so does the AutoTable presolver before its own search
+            // (#1378), so this cannot happen; say so rather than assume it.
             // Only asked on the call that would be misled by the answer.
             bool at_root = true;
             if (first_call)
@@ -1487,7 +1509,7 @@ auto gcs::innards::install_difference_propagator(Propagators & propagators, Stat
             else
                 memory.active_flags.clear();
 
-            DifferenceCall<std::remove_reference_t<decltype(inference)>> call{state, inference, logger, nodes, arcs, arc_conditions, edge_lines,
+            DifferenceCall<std::remove_reference_t<decltype(inference)>> call{state, inference, logger, live_nodes, arcs, arc_conditions, edge_lines,
                 incremental, memory, trail_mark_handle, n, m, round_bound, all_active};
 
             if (incremental.enabled)

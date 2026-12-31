@@ -209,11 +209,17 @@ auto MinDistance::define_proof_model(ProofModel & model, const State &) -> void
     // each level t_k we emit [z >= t_k] \/ m_k, where m_k says "some pair with a
     // strictly smaller distance is already attained"; so z is forced up to t_k
     // unless a smaller distance witness fires.
-    set<Integer> level_set{0_i};
+    //
+    // The pairs are grouped by distance in one pass, because there can be nearly
+    // as many levels as pairs, and looking through every pair at each level was
+    // most of the cost of posting the constraint with proofs on (#1169).
+    map<Integer, vector<pair<Integer, Integer>>> pairs_at_level{{0_i, {}}};
     for (std::size_t ia = 0; ia < _sites.size(); ++ia)
         for (std::size_t ib = ia + 1; ib < _sites.size(); ++ib)
-            level_set.insert(d_at(_sites[ia], _sites[ib]));
-    vector<Integer> levels(level_set.begin(), level_set.end());
+            pairs_at_level[d_at(_sites[ia], _sites[ib])].emplace_back(_sites[ia], _sites[ib]);
+    vector<Integer> levels;
+    for (const auto & level_and_pairs : pairs_at_level)
+        levels.push_back(level_and_pairs.first);
     const auto num_levels = levels.size();
 
     if (z_lo < levels.back()) {
@@ -245,12 +251,8 @@ auto MinDistance::define_proof_model(ProofModel & model, const State &) -> void
                 for (const auto & a : _sites)
                     if (positions_at[a].size() >= 2)
                         ws.push_back(d_flag(a));
-            for (std::size_t ia = 0; ia < _sites.size(); ++ia)
-                for (std::size_t ib = ia + 1; ib < _sites.size(); ++ib) {
-                    auto a = _sites[ia], b = _sites[ib];
-                    if (d_at(a, b) == v)
-                        ws.push_back(w_flag(a, b));
-                }
+            for (const auto & [a, b] : pairs_at_level.at(v))
+                ws.push_back(w_flag(a, b));
             return ws;
         };
 

@@ -13,8 +13,8 @@
 > (Sidorov's early stop, correctly gated), #868 (cross-solver comparisons),
 > #976 (the scheduling tracker), #983 (no front end reaches the scheduling
 > presolvers). Owned by `cumulative.md`: #1234, and #1267 (the installed
-> makespan initialiser scans the whole candidate horizon; filed from the
-> Codex review). At
+> makespan initialiser scanned the whole candidate horizon; filed from the
+> Codex review, and fixed). At
 > `AssertionLevel::Definitions` and above, a derived `Cumulative`
 > over posted donors makes VeriPB reject the proof under the default
 > start-checkpoint encoding. Over a `Disjunctive2D` projection donor the
@@ -198,7 +198,7 @@ points rather than classes: the places a user can switch it on.
    rewriting some resources into `disjunctive` before this presolver could see
    them.
 2. `gcspy` binds no presolver at all.
-3. The `.scp` solver, `glasgow_scp_solver`, adds no presolver (#1374, which a
+3. The `.scp` solver, `glasgow_scp_solver`, adds only `DifferenceLogic` (#1374, which a
    comment now asks to broaden from `DifferenceLogic` to every presolver;
    #983's table has no `.scp` column). The `.scp` file format has nothing to
    say either way, since it describes the model only. A presolver adds nothing
@@ -372,7 +372,7 @@ against cake's OPB rather than ours, and it does. By hand, on
 3. `cake_pb_cp` checks that core: `s VERIFIED UNSATISFIABLE`.
 
 No ctest lane runs this: the SCP chain cases go through
-`glasgow_scp_solver`, which cannot add a presolver.
+`glasgow_scp_solver`, which cannot add this presolver (#1374).
 
 ### Proof-time state
 
@@ -500,11 +500,10 @@ per stretch, whatever the horizon. What the pass installs is another matter
 when a makespan is named, in two ways:
 - **The makespan bound's rows**, with proofs on, are linear in the bound.
 - **The installed makespan initialisers**, one per posted cut, run once at
-  the root with proofs on or off. Each scans every candidate bound up to
-  `min(ub(m), last window end)` and sums every counted task at each, so it is
-  `O(n · H)` on a loose `ub(m)` (`cumulative.md`'s `makespan-bound`, #1267).
-  That grows with unused horizon even where the bound, and its certificate's
-  window, stay small. It is not part of the pass's own cost above.
+  the root with proofs on or off. Each tries candidate bounds one at a time and
+  sums every counted task at each, but since #1267 only as far as the tasks'
+  whole energy could reach, not up to a loose `ub(m)` (`cumulative.md`'s
+  `makespan-bound`). It is not part of the pass's own cost above.
 
 ### Propagator inventory
 
@@ -588,9 +587,9 @@ sensitivity is `cumulative.md`'s.
    every read is a bound, and `cumulative_task_window` is two bound reads. Its
    work is in tasks, donors, covers, subproblems and programme states. It is
    **fine at any width**, and at any horizon, for the pass itself. What it
-   installs is not, with a makespan named: each cut's makespan initialiser
-   scans the candidate horizon, proofs on or off (see
-   [Initialisation](#initialisation-and-global-data), #1267).
+   installs is a derived `Cumulative`, whose arrays are horizon-sized; its
+   makespan initialiser's scan has not been since #1267 (see
+   [Initialisation](#initialisation-and-global-data)).
 2. **The reason side.** The pass gives no reasons. The makespan bound's reason
    (`bounds_reason(scope)` over the counted starts, plus presence literals) is
    per task, not per value.

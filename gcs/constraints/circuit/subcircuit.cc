@@ -1033,13 +1033,11 @@ auto SubCircuit::prepare(Propagators & propagators, State & initial_state, Proof
 
     // The named node has to be declared on the tour, not merely constrained onto it by
     // something posted later: the anchored encoding below is only sound if it really is on
-    // the tour, and a constraint posted after this one has not narrowed anything yet when
-    // define_proof_model() runs. A declared domain has, since domains are set when the
-    // variable is created.
-    if (_required_node && initial_state.in_domain(_succ[static_cast<size_t>(*_required_node)], Integer{*_required_node}))
-        throw InvalidProblemDefinitionException{
-            "SubCircuit: with_required_node() names a node whose own index is still in its successor's domain, so it is not declared "
-            "to be on the tour"};
+    // the tour. A domain declared as a range says so here. One declared as a list of values
+    // with an interior hole does not yet, because the hole is made by an In posted when the
+    // variable was created, so then the check waits until that has run (issue #1228; see
+    // install_propagators()).
+    _check_required_node = _required_node && initial_state.in_domain(_succ[static_cast<size_t>(*_required_node)], Integer{*_required_node});
 
     // A node is on the tour exactly when it does not point at itself, so any node whose own
     // index is already out of its successor's domain is one, and that is all an anchor has
@@ -1207,6 +1205,26 @@ auto SubCircuit::install_propagators(Propagators & propagators) -> void
             "A SubCircuit constraint was posted with the same variable more than once", JustifyUsingRUP{hints::SubCircuit{constraint_id()}});
         return;
     }
+
+    // The rest of with_required_node()'s check, for a node that prepare() could not see was
+    // on the tour. Every propagator is called once at the root, in the order they were
+    // installed, so this comes after the In of a variable created before this constraint
+    // was posted, and before any reasoning of ours that takes the anchor for granted: that
+    // could otherwise be what removed the value. Whatever did remove it is a constraint of
+    // the problem, so the anchored encoding loses no solutions. No trigger, because once is
+    // enough.
+    if (_check_required_node)
+        propagators.install(
+            constraint_id(),
+            [node = *_required_node, succ = _succ[static_cast<size_t>(*_required_node)]](
+                const State & state, auto &, ProofLogger * const) -> PropagatorState {
+                if (state.in_domain(succ, Integer{node}))
+                    throw InvalidProblemDefinitionException{
+                        "SubCircuit: with_required_node() names a node whose own index is still in its successor's domain, so it is not "
+                        "declared to be on the tour"};
+                return PropagatorState::DisableUntilBacktrack;
+            },
+            Triggers{});
 
     auto prevent = ! std::holds_alternative<Check>(_algorithm);
     auto scc_anchor = std::holds_alternative<gcs::subcircuit::SCC>(_algorithm) ? _anchor : nullopt;

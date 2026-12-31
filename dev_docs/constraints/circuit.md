@@ -9,8 +9,8 @@
 > skip to have run), by #1367 ·
 > **Open issues** filed by this audit: #1319 (a question: a one-node `circuit` answers
 > differently from MiniZinc's own decomposition). Already open and touching
-> this family: #1228 (`with_required_node()` rejects an anchor whose own index
-> is an interior hole), #833 (the large-domain policy), #868 (cross-solver
+> this family: #1228 (`with_required_node()` rejected an anchor whose own index
+> is an interior hole; fixed), #833 (the large-domain policy), #868 (cross-solver
 > comparisons; this document gives one, by hand), #1006 (MiniZinc shape
 > lanes), #364 (incrementality survey). Filed since: #1326 (`SubCircuit`'s
 > pigeonhole grows with a wide-declared successor's declared width; see
@@ -137,14 +137,18 @@ itself. So all-different holds over the whole array.
 - **`with_required_node(r)`** names a node already declared on the tour,
   `r ∉ dom(succ[r])` in the declared domains. It throws
   `InvalidProblemDefinitionException` at the call if `r` is outside the
-  array, and when the problem is prepared, at solve time, if its own index is
-  still in its domain. It does not change the meaning, under any algorithm.
+  array, and at solve time if its own index is still in its domain. That
+  second check is made when the root propagates, after everything posted before
+  the `SubCircuit` has run once, so a hole that
+  `create_integer_variable(vector)` left in the middle of the domain counts
+  as declared (#1228), and a constraint posted later does not. It does not change the meaning, under any algorithm.
   It does change the encoding (see [OPB encoding](#opb-encoding)), and under
-  `SCC` the walks' start node. It wrongly rejects a node whose own index is an
-  interior hole made by `create_integer_variable(vector)`, because the holes
-  are not in the initial state yet when `prepare()` checks (#1228); the fuzz
-  below hit that in 396 of 2,000 trials. The automatic anchor search misses
-  the same nodes silently, and so do MiniZinc's set domains, which
+  `SCC` the walks' start node. Until #1228 was fixed a node whose own index is
+  an interior hole was rejected, because the holes are not in the initial
+  state yet when `prepare()` looks; the fuzz
+  below hit that in 396 of 2,000 trials. The automatic anchor search, which
+  has to choose the encoding before anything propagates, still misses
+  those nodes silently, and so do MiniZinc's set domains, which
   `fzn_glasgow.cc:504–516` creates as an interval plus one `Or` per hole: the
   fact-check's `subcircuit` over `1..5` with `x[3] != 3` gets the unanchored
   encoding, where `x[5] != 5`, a bound, gets the anchored one
@@ -279,8 +283,8 @@ propagation only.
 **`with_required_node()`**, `SubCircuit`, every algorithm: see
 [Semantics](#semantics). It changes which node anchors the encoding, so it
 can change the OPB. Under `Check` and `Prevent` it changes no propagation:
-the propagator receives the anchor only under `SCC` (`subcircuit.cc:1212`,
-`:1256–1260`), and the named node, its own index already gone, is an evidence
+the propagator receives the anchor only under `SCC` (`subcircuit.cc:1230`,
+`:1274–1278`), and the named node, its own index already gone, is an evidence
 node with or without the option; what changes is the certificate, since a
 closed cycle that misses the anchor becomes one telescoping `pol`
 (`subcircuit.cc:209–219`). Under `SCC` it also moves the walks' start. It
@@ -416,7 +420,7 @@ clamp), not growth with the width (`tmp/fd-graph/codex/circuit/searchwidth/`).
 `SubCircuit`'s does ([Interval efficiency](#interval-efficiency), point 3;
 #1326).
 
-**`SubCircuit`**, this solver's (`subcircuit.cc:1077–1201`). `pos[i]` over
+**`SubCircuit`**, this solver's (`subcircuit.cc:1075–1199`). `pos[i]` over
 `0..n-1` (`p[<k>_subpos]`), and `L = Σᵢ [succ[i] ≠ i]` the tour length as a sum
 of literals, not a variable:
 
@@ -437,7 +441,7 @@ unanchored:
 
 The anchor is `with_required_node()`'s node, else the lowest-numbered node
 whose own index is out of its successor's declared domain, else none
-(`subcircuit.cc:1061–1067`). Off-tour nodes sit at position zero, so the
+(`subcircuit.cc:1059–1065`). Off-tour nodes sit at position zero, so the
 positions are not a permutation and `pos[x] ≥ 1` means "on the tour"; the
 design note explains why that is load-bearing. **Definitional**, with one
 deliberate exception the note argues for: the unanchored wrap rows exist so
@@ -670,7 +674,7 @@ back edges per node visited, and re-walks every chain in
 region-allocated arrays. `SubCircuit` walks the fixed edges from scratch every call (a
 comment says so and calls the incremental fold the obvious next step), and
 its `SCC` arm rebuilds both reachability walks every call. A comment on
-`with_prune_root()` (`subcircuit.hh:199–205`) records that the plain walk,
+`with_prune_root()` (`subcircuit.hh:203–209`) records that the plain walk,
 without shaving, was already 87–98% of all propagation time on the Challenge
 `subcircuit` families, a figure from #788's development and not re-measured
 here. Until #1317, `Circuit` `SCC` also materialised a whole-scope reason on
@@ -729,7 +733,8 @@ correct (the differential above).
   `subcircuit_dup_test`, `solve_test`, two MiniZinc aliasing lanes, and the
   `circuit_aliased_unsat` chain case).
 - *Constants:* see [Variable kinds](#variable-kinds-and-views).
-- *`with_required_node()` on an interior hole:* rejected, #1228.
+- *`with_required_node()` on an interior hole:* accepted since #1228 was fixed;
+  the check waits for the root to propagate.
 
 **Recursion depth: `Circuit`'s `SCC` overflowed the native stack on large
 instances, until #1327** (fixed by #1440). Since then `explore` keeps an
@@ -901,7 +906,7 @@ one unsupported value left at the root, and how many such values:
 | `SubCircuit`, `Prevent`, GAC child | 173 | 247 |
 
 The required-node row checked only 822 instances: 782 drew no candidate, and
-396 hit #1228's rejection. No configuration lost a solution or kept a
+396 hit #1228's rejection, since fixed. No configuration lost a solution or kept a
 non-solution, in these 28,822 searches over fifteen configurations, nor in
 10,000 more at seed 7 over five of them with the idempotence checker on, nor
 in 4,600 with tour sizes reaching from −1 to `n + 1` (`fuzz3/`).
@@ -1638,8 +1643,8 @@ solver's, and their soundness is argued in **Why it is true** and in the note.
   `n = 5`, the empty array, wide declared domains, tour sizes over ranges
   (XCSP3's "at least two" among them), and anchored sweeps, named and found,
   under every algorithm (`SCC` runs only here, since without an anchor it is
-  `Prevent`), at `n = 3, 4, 5` with the anchor at 0 or at `n − 1` only
-  (`subcircuit_test.cc:358–359`), which is the gap #1228 came through; all
+  `Prevent`), at `n = 3, 4, 5` with the anchor at every node (only at 0 and
+  `n − 1` until #1228, which came through that gap); all
   against a brute force under `solve_for_tests`; and view lanes.
 - **`subcircuit_*_test` scenario tests**: `scc`, `scc_reaches_anchor`,
   `prune_root` and `prune_within` are each built so that one rule is the only
@@ -1918,9 +1923,8 @@ different harness. They are not re-measured here.
   and unsatisfiable in MiniZinc's own decomposition and Chuffed; a one-node
   XCSP3 `<circuit>` without a size is reported unsupported rather than
   unsatisfiable (#1319).
-- **`with_required_node()` rejects a valid anchor** whose own index was left
-  out of a vector-built domain (#1228); the automatic anchor search misses the
-  same nodes, and MiniZinc set-domain holes, silently, and so builds the
+- **The automatic anchor search misses interior holes**, whether left by a
+  vector-built domain or a MiniZinc set domain, silently, and so builds the
   larger unanchored encoding and runs `subcircuit::SCC` as `Prevent`.
 
 - **A `SubCircuit` successor declared wide makes `SCC` proofs grow with the
@@ -1958,14 +1962,12 @@ different harness. They are not re-measured here.
    `fzn_circuit.mzn` return `false` at one node, as the standard library
    does, or record the divergence as deliberate; and have the XCSP3 binding
    answer unsatisfiable for a one-node `<circuit>` without a size.
-8. **#1228**: the issue's three directions (remove a vector-built domain's
-   holes from the initial state, read the declared value set, or check after
-   `In` has run) all address the C++ route. MiniZinc's set domains arrive as
-   an interval plus `Or` constraints, so only the first, extended to those
-   `Or`s, or having `fzn_glasgow.cc` create set domains with their holes,
-   would reach them. The anchor choice also fixes the encoding, which is
-   written before any propagation, so "after `In` has run" would need the
-   check to move without the anchor search.
+8. **Let the automatic anchor search see interior holes.** #1228 moved
+   `with_required_node()`'s check to the root's propagation, but the search
+   cannot follow it, because the anchor fixes the encoding, which is written
+   before anything propagates. It would need a vector-built domain's holes to
+   be in the initial state, and MiniZinc's set domains, which arrive as an
+   interval plus `Or` constraints, to be created with theirs.
 9. **Make the `Circuit` scenario tests assert what they fire**, for instance by
    counting the rule's proof comment, and bring holey random domains into an
    in-tree enumeration lane. Moderate.

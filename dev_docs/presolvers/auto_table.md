@@ -3,16 +3,19 @@
 > **Maturity** production, opt-in: reached from the C++ API and four examples
 > only · **Audited** 2026-10-20 at `86caad24` · **Open issues** filed by
 > this audit (see [Next steps](#next-steps)):
-> - #1378: its throwaway root search strands other propagators' first-call
->   state. An incremental difference propagator throws, and
->   `propagate_extensional`'s root width trim is lost, for a posted `Table`
->   and for every tabulated constraint;
-> - #1379: the proof's backtrack clauses grow with the square of the tuple
->   count.
+> - #1379 (fixed since): the proof's backtrack clauses grew with the square of
+>   the tuple count.
+>
+> Fixed since: #1378 (its throwaway root search stranded other propagators'
+> first-call state: an incremental difference propagator threw, and
+> `propagate_extensional`'s root width trim was lost, for a posted `Table`
+> and for every tabulated constraint), by propagating at the real root before
+> that search. What this document says about the class describes `86caad24`
+> unless it says otherwise.
 >
 > Commented on by this audit: #816 (the subproblem search ignores the abort
 > flag, a case #816 already claims), and #1374, now asked to cover every
-> presolver (`glasgow_scp_solver` can add none, this one included; the
+> presolver (`glasgow_scp_solver` can add only `DifferenceLogic`; the
 > comment was written with
 > [`parity_system_gathering.md`](parity_system_gathering.md)'s audit).
 > Already open and touching it: #983 (no front end can add it), #1210
@@ -53,7 +56,9 @@ Five things to know before touching it.
   variables, relative to the constraints inside it, at every one of 75,370
   branching nodes. See [Rewrite:
   install-table-propagator](#rewrite-install-table-propagator).
-- **Its throwaway root search breaks a premise other propagators rely on.**
+- **Its throwaway root search broke a premise other propagators rely on**, until
+  #1378 was fixed: `run()` now propagates at the real root first, so no
+  propagator's first call is inside the search. Before that:
   The subproblem's first `propagate()` enqueues every installed propagator,
   so their first call happens there, below a `TrueLiteral` guess, and then
   `AutoTable` backtracks out of it. A propagator that keeps a "first call
@@ -73,15 +78,15 @@ Five things to know before touching it.
   `examples/auto_table`, and from three examples' `--autotable` or
   `--variant auto-table` flags. Since the `.scp` is a model and this is a
   solve option, `glasgow_scp_solver` cannot reach it either (#1374, which
-  asked for that binary's difference-logic switch and is now asked to cover
+  asked for that binary's difference-logic switch, now in, and is asked to cover
   every presolver).
 - **Its cost is a search, with no budget and no stop.** It is proportional
   to the subproblem's nodes, plus `T` tuples of storage. The subproblem's
   root is a full propagation of the model, and every other node propagates
   incrementally. It ignores the abort flag (#816).
-  With proofs, the backtrack clauses carry every selector value found so
-  far, so proof bytes grow at least as `T²/2`. That is 238 MB at 4,032
-  tuples, against 2.2 MB for a few-line fix (#1379).
+  With proofs, each backtrack clause names the tuples found in its own
+  subtree. Until #1379 it named every tuple found so far, so proof bytes grew at
+  least as `T²/2`: 238 MB at 4,032 tuples, against 2.2 MB now.
 - **Its proof is written only at `AssertionLevel::Off`.** Above `Off` it emits
   nothing of its own: no entries, no backtracks. So a model whose subproblem
   has no solution, and that root propagation does not refute, gets a proof
@@ -99,19 +104,19 @@ clone's `run` once. A caller that passes no stats block still gets one.
 
 **When it runs.** As every presolver does: after `create_propagators`, after
 the proof model is finalised, and after the posted constraints' initialisers
-(`solve.cc:391`). Nothing has propagated yet. If an initialiser refuted the
+(`solve.cc:398`). Nothing has propagated yet. If an initialiser refuted the
 model, no presolver runs. After `run` returns, `solve_with` initialises
 whatever it installed before the next presolver runs (`:394-414`). This one
 installs no initialiser. `choose_optional_interior_pruning()` runs after the
 last presolver (`:425`).
 
-**What it does** (`auto_table.cc:110-173`):
+**What it does** (`auto_table.cc:115-190`):
 
 1. It registers its stats block and sets `ran` and `variables`
    (`:114-116`).
 2. It builds a brancher over the scope: `dom_then_deg(vars)` with
    `value_order::smallest_first()`, one child `x = v` per value (`:122`).
-3. It opens a sub-search epoch, `new_epoch(true)`, and guesses `TrueLiteral`
+3. It opens an epoch and guesses `TrueLiteral`
    (`:124-125`). It reserves the next `State` variable identifier for the
    selector (`:131`).
 4. It runs `solve_subproblem` (`:40-107`). At every node it calls
@@ -121,7 +126,7 @@ last presolver (`:425`).
    the node's assignment of the scope is a new tuple (`:60-86`). Otherwise it
    branches on each value of the chosen variable.
 5. It backtracks out of the epoch (`:137`), which undoes every domain change
-   the subproblem made and drops the extra proof conditions.
+   the subproblem made.
 6. With no tuples it returns `false` (`:139-140`). `solve_with` then
    concludes unsatisfiable without searching.
 7. Otherwise it allocates the selector as a `State` variable over
@@ -198,7 +203,7 @@ The entry-point table, with one row because there is one class:
    `glasgow_scp_solver`'s gap, not the format's. #1374 records it: it asked
    for the difference-logic switch, and a comment now asks it to cover every
    presolver (#983's table has no `.scp` column). `glasgow_scp_solver.cc`
-   and `scp_reader.cc` never call `add_presolver`. A switch for this
+   adds `DifferenceLogic` only, and `scp_reader.cc` adds none. A switch for this
    presolver would also need
    a way to name the scope.
 
@@ -247,14 +252,12 @@ consequence of the model, so it holds unconditionally.
 - **Shares its code.** `propagate_extensional`, `ExtensionalData`,
   `ExtensionalLiveTuples` and `ExtensionalCompactTable::create_for_auto`
   are `extensional_utils`'s, shared with `Table` and `install_tabulation`.
-  `State::add_extra_proof_condition` exists for this presolver, per its
-  header comment ("for use in autotabulation and similar"), and nothing else
-  calls it or `new_epoch(true)`.
 - **What it does to every other family.** Its subproblem calls every
   installed propagator, and the first of those calls is at the subproblem's
   root, below a `TrueLiteral` guess, inside an epoch it then pops. Three
   members of this bug class are known; (a) and (b) are this audit's, filed
-  together as #1378:
+  together as #1378, and all three can no longer happen, since `run()` now
+  propagates at the real root before the subproblem search:
   - `NegativeTable` and the refined `Nogoods` lost every watch (#1106,
     fixed by #1107). `logical.md` and `table.md` record the lesson, as does
     `refined-triggers.md` on main. `negative_table_test`, `nogoods_test` and
@@ -340,7 +343,7 @@ consequence of the model, so it holds unconditionally.
     the model first leaves it no stats block. `difference_logic.md` records
     that its presolver added before an `AutoTable` throws (#1378), in its
     order list, Known limitations and header, through this round's
-    corrections to the older documents.
+    corrections to the older documents. (Fixed since.)
 - **Reachability:** C++ and the examples only (#983).
 
 ## The proof model
@@ -372,13 +375,13 @@ one tried:
 - an optimisation.
 
 No chain lane exists for it, and none can be added: `glasgow_scp_solver`
-has no presolver switch (#1374), and a switch for this presolver would
+has no switch for this presolver (#1374), and one would
 also need a way to name the scope.
 
 ### Proof-time state
 
 **At `AssertionLevel::Off`**, the only level at which the presolver writes
-anything of its own (`auto_table.cc:46`, `:65`, `:99`):
+anything of its own (`auto_table.cc:47`, `:66`, `:99`):
 
 - **A proof-only selector.** Its identifier is reserved before the search and
   allocated as a `State` variable after it. Each selector value `j` becomes a
@@ -397,12 +400,12 @@ anything of its own (`auto_table.cc:46`, `:65`, `:99`):
 
   That is `n·¬s_j + Σ_i [x_i = t_j[i]] ≥ n` and
   `s_j + Σ_i [x_i ≠ t_j[i]] ≥ 1`: `s_j ⇔ (x = t_j)`, in the style of
-  Encoding Procedure 3.10. Then `¬s_j` (the selector `≠ j`) is added as an
-  extra proof condition (`:83`).
+  Encoding Procedure 3.10. `s_j` then joins the backtrack line of every
+  node above the tuple.
 - **One backtrack line per subproblem node**, a `rup` written at level
   `depth` (its parent's propagation level) on the way out, over the negated
-  guesses and **every** selector literal found so far (`:99-106`,
-  and `innards/state.cc:886-894`, which yields the extra conditions first).
+  guesses and the selector literals of the tuples found below the node (`:99-106`,
+  and `innards/state.cc:876-882`, which yields the extra conditions first).
   The line at the subproblem's root is
   `s_0 ∨ … ∨ s_{T−1}`, the table's at-least-one, at level 0, which the
   search never forgets. Each node's propagation lines go at level
@@ -481,15 +484,16 @@ The four costs the template asks to keep apart:
 2. **Initialisers it installs:** none.
 3. **The installed propagation during search:** `table.md`'s, over `T`
    tuples. The first call, at the real root, trims and rasterises as that
-   document says, unless a later `AutoTable`'s subproblem made that first
-   call (#1378). Installing it under the shared
+   document says. (Until #1378 was fixed, a later `AutoTable`'s subproblem
+   could make that first call instead.) Installing it under the shared
    `CurrentlyUnnamedConstraint` adds its scope to that constraint's
    scope, whose deduplication was linear per trigger until #1309 (#1442); negligible
    at these sizes (`skyscrapers 9`: 18 tables of 9 positions).
 4. **Certificate generation**, at `Off` only. There are two `red` lines per
    tuple of `n + 1` terms each, plus the `=` and `≥` atom definitions of
    any value first named there. There is one backtrack line per node, of (decisions on the
-   path) + (tuples found so far) literals. The second term puts the
+   path) + (tuples found below it) literals. Until #1379 the second term was the
+   tuples found so far, which put the
    presolver's own selector literals between `T(T+1)/2` and `N · T`,
    depending on where the dead ends fall: about `T²/2` when they are few or
    come before the tuples, up to `N · T` when they come after (#1379;
@@ -593,9 +597,9 @@ a propagation.
    enumerating tuples is what the presolver is for. It is the
    `consistency::Tabulated` trade, chosen by the caller naming a scope,
    with no weaker arm behind it. No other site in the pass walks values. The
-   installed propagator's sites are `table.md`'s (#1116), plus the trim lost
-   to this presolver's throwaway search, on every `propagate_extensional`
-   caller (#1378).
+   installed propagator's sites are `table.md`'s (#1116). Until #1378 was
+   fixed there was also the trim lost to this presolver's throwaway search, on
+   every `propagate_extensional` caller.
 2. **The reason side.** The pass builds no reasons. A backtrack clause has one
    literal per decision on the path, not per value, plus the selector literals
    (#1379). Reason assembly for the installed propagator is `table.md`'s.
@@ -608,7 +612,7 @@ a propagation.
    and none in its proof-size case. So it varies none of the axes: not the
    width, not the scope, not what the scope's variables carry, and not the
    effect of the throwaway search on other rows' first calls, which is where
-   #1378's trim case lives. [Next steps](#next-steps) has an item.
+   #1378's trim case lived (`auto_table_presolver_test` now holds that one). [Next steps](#next-steps) has an item.
 
 ## Rewrite catalogue
 
@@ -627,7 +631,7 @@ selector introduced, a cover derived, a propagator installed, and a refutation.
 ### Rewrite: define-table-entry
 
 - **Pattern.** A leaf of the subproblem search: a node whose propagation
-  succeeded and left every scope position fixed (`auto_table.cc:60`).
+  succeeded and left every scope position fixed (`auto_table.cc:61`).
 - **Posts.** Tuple `t_j`, appended to the table. With proofs at `Off`, the
   selector literal `s_j` and its two defining `red` lines.
 - **Derived mode.** Nothing is posted as a constraint. The definitions are
@@ -703,16 +707,16 @@ selector introduced, a cover derived, a propagator installed, and a refutation.
   and `Inferences` (with the literal-layer definitions it caused, at
   `Definitions` and `Links`); at `Backtracking` it leaves nothing.
 - **Proof size.** One line per node, plus the deletions. Each line holds
-  the path's decisions (`O(N · n)` in all) and **every selector literal found
-  before it closes**. A tuple's own leaf line already holds its selector, so
-  the total is between `T(T+1)/2` and `N · T`, depending on where the dead
+  the path's decisions (`O(N · n)` in all) and **the selector literals of its own
+  subtree**, one per tuple per node on its path, `O(T · n)` in all. Until #1379 it
+  held every selector literal found before it closed. A tuple's own leaf line already holds its selector, so
+  the total was between `T(T+1)/2` and `N · T`, depending on where the dead
   ends fall: about `T²/2` when they are few or come before the tuples (as in
   `growth/`, where every leaf is a tuple), up to `N · T` when they come
   after. On a scope with 4 tuples found first and 1,000 dead ends after them,
   the fact-check counted 4,022 selector literals, against 18 with the
-  branches swapped. The derivation needs only each node's own subtree's,
-  one per tuple per node on its path, `O(T · n)` in all (#1379; measured
-  in [Proof performance](#proof-performance)).
+  branches swapped. Before and after are measured in
+  [Proof performance](#proof-performance).
 - **Gaps.** None at `Off`. Above it the cover is absent, which is what
   breaks the [refutation](#rewrite-refute-empty-table) at `Definitions` and
   `Links`.
@@ -812,9 +816,9 @@ selector introduced, a cover derived, a propagator installed, and a refutation.
   - **The subproblem's own `a` lines carry that search's results.** At
     `Definitions`, `Links` and `Inferences` its propagation stays in the
     proof as assertions, and is never deleted: presolvers run at the
-    logger's initial proof level 0 (`solve.cc:395-396`,
+    logger's initial proof level 0 (`solve.cc:402-403`,
     `proof_logger.cc:186`), above `Off` the subproblem enters no level
-    (`auto_table.cc:46`, `:99`), and the main search forgets only deeper
+    (`auto_table.cc:47`, `:99`), and the main search forgets only deeper
     ones. At `Backtracking` no inference is written. Once those lines are
     justified, each case of the split should be refuted by unit propagation
     along the subproblem's path to its dead end: argued from the subproblem
@@ -899,7 +903,7 @@ selector introduced, a cover derived, a propagator installed, and a refutation.
   scope that propagation leaves standing.
 - **Posts.** Nothing. `run` returns `false`, `solve_with` skips the search
   and `choose_optional_interior_pruning()`, and concludes unsatisfiable
-  (`solve.cc:396-399`, and the `else` branch after the search).
+  (`solve.cc:403-406`, and the `else` branch after the search).
 - **Derived mode.** n/a.
 - **Why it is true.** The cover with no disjuncts is the empty clause: every
   assignment of the scope was refuted by propagation somewhere in the
@@ -958,8 +962,8 @@ expectation of what is tabulated:
   subproblem's root propagation already failed.
 - **A subproblem with a huge number of solutions** is enumerated to the end:
   2,162,160 tuples took 4.8 s and 267 MB, ignoring an abort at 200 ms
-  (#816). With proofs, the proof's bytes grow at least as `T²/2`
-  (#1379).
+  (#816). With proofs, the proof's bytes grow in proportion to the
+  tuples (since #1379).
 - **The variables it was given are all but decided by propagation.** Then
   the table is one tuple and the search short. In `shikaku`'s small instance each
   of the five rectangles tabulates to 1 tuple: one at the subproblem's root
@@ -968,7 +972,7 @@ expectation of what is tabulated:
 ## Evidence that it fired
 
 `AutoTableStats` is registered on every run that reaches `run`, before
-anything else happens (`auto_table.cc:114`), so it reaches
+anything else happens (`auto_table.cc:119`), so it reaches
 `Stats::components()` and the `--stats` printers. Its five entries are:
 
 | Entry | Meaning |
@@ -1054,11 +1058,13 @@ eight shapes tried verify ([Cake conformity](#cake-conformity)).
   can grow. The same model took 2,747 recursions without the presolver and
   2,859 with it. That is a search-order effect, not a loss of propagation,
   and `difference_logic.md` records the same for its propagator.
-- The throwaway root search can damage other propagators' first-call state
-  ([Relation to other families](#relation-to-other-families)). That has
-  meant lost watches (#1106, fixed), an exception (#1378, whose obvious
+- The throwaway root search used to damage other propagators' first-call state
+  ([Relation to other families](#relation-to-other-families)). That
+  meant lost watches (#1106), an exception (#1378, whose obvious
   workaround loses propagation) and lost work on a wide `Table` or
   tabulated constraint (#1378, cost only, but unbounded at extreme width).
+  Since #1378 was fixed, `run()` propagates at the real root first, so no first
+  call happens inside the search.
 
 **What pins the rows to the intended table.** There is no `ia` step and
 none is needed, because the leaf backtrack is the pin. Each entry's two
@@ -1083,7 +1089,7 @@ both are written from the same `state(var)` reads (`:61-63`, `:75-78`).
 | `solve_test`: "AutoTable reports what it did, with no stats block asked for" and "A caller's AutoTable stats block…" | the five entries by name and count, and the caller's block being the one filled in through `clone()` |
 | `solve_test`: "Solve unsat optimisation presolving" | a scope whose subproblem fails at its root (`v ≥ 200` over `0..100`; despite the name, no objective is posted); the proof verified |
 | `auto_table`, `skyscrapers-5-autotable`, `table_layout-auto-table` (`run_test_and_verify.bash`) | the examples, verified, plus the `.scp` writer/reader check |
-| `negative_table_test`, `nogoods_test`, `logical_test` | their lanes behind a pseudo-root `AutoTable` over a fixed variable (fresh in the first two, `logical_test`'s constant-valued `one`), for #1106: a test of other families' first-call state, not of this presolver |
+| `negative_table_test`, `nogoods_test`, `logical_test` | their lanes behind a test-only `PseudoRootPresolver` (a pseudo-root `AutoTable` over a fixed variable until #1378 was fixed), for #1106: a test of other families' first-call state, not of this presolver |
 
 VeriPB runs in the example lanes and in `auto_table_presolver_test`'s proof
 case, at `Off` only. No lane sets an assertion level for this presolver.
@@ -1115,10 +1121,11 @@ with an unmutated control that verifies.
   partly outside the scope.** No lane has any; this audit's probes did.
 - **A brute-force or GAC check of the table.** The presolver test compares
   solution sets only.
-- **The order dependence**, with another `AutoTable` or another presolver,
-  and in particular the two first-call failures (#1378).
-- **Cost.** No lane would notice #1379's quadratic proof, or a subproblem
-  that ran away.
+- **The order dependence**, with another `AutoTable` or another presolver.
+  The two first-call failures (#1378) now have cases in
+  `auto_table_presolver_test`.
+- **Cost.** `auto_table_test` counts the selector literals in a proof, which
+  catches #1379's quadratic one. No lane would notice a subproblem that ran away.
 - **Front ends**, which cannot reach it (#983).
 
 ### Benchmarks and examples
@@ -1189,14 +1196,15 @@ The breakdown for `skyscrapers 7 --autotable`:
   27,872 `pol` and 4,606 more `red`, of the literal layer.
 
 So the shared layers dominate the line count and the presolver dominates
-the bytes, through #1379's clauses. The candidate fix takes the whole
-proof to 15.5 MB, and VeriPB to 3.19 s. Without the presolver,
+the bytes, through #1379's clauses. With those fixed the whole proof is 13.8 MB
+rather than 26.2 MB, both measured on #1515's branch, and VeriPB takes 2.8 s
+rather than 3.0 s. Without the presolver,
 `skyscrapers 7` searches 1.2 million nodes, and that proof was not written.
 
 **Scaling with the tuple count** (`growth/growth.cc`: `k` variables over
 `0..d−1`, `x₀ ≠ x₁`, scope all `k`):
 
-| `k`, `d` | `T` | nodes | lines | selector literals in backtracks | bytes | VeriPB | candidate bytes | candidate VeriPB |
+| `k`, `d` | `T` | nodes | lines | selector literals in backtracks | bytes | VeriPB | bytes since #1379 | VeriPB since #1379 |
 |---|---|---|---|---|---|---|---|---|
 | 2, 4 | 12 | 17 | 306 | 120 | 12.9 KB | 0.02 s | | |
 | 2, 8 | 56 | 65 | 1,002 | 1,904 | 83.9 KB | 0.03 s | | |
@@ -1208,7 +1216,7 @@ proof to 15.5 MB, and VeriPB to 3.19 s. Without the presolver,
 Lines grow linearly in `T`, about 13.5 per tuple, which counts the two
 `red`s, the backtracks, the deletions and the main search's solution
 lines. Every leaf here is a tuple, so the selector literals are at the low
-end of their range, about `T²/2`. The candidate keeps every line and cuts
+end of their range, about `T²/2`. The fix keeps every line and cuts
 the literals to one per tuple per node on its path.
 
 **At the assertion levels** the presolver contributes nothing of its own.
@@ -1249,16 +1257,6 @@ carries a hint of this presolver's, because there is none.
 
 ### Known limitations
 
-- **Your model throws `difference logic incremental state was initialised
-  below a decision`.** It has a `DifferenceConstraints`, or a
-  `DifferenceLogic` presolver added before the `AutoTable` that lifted two
-  edges or more. Add the `DifferenceLogic` after the `AutoTable`, or use
-  `incrementally(false)` on either (#1378).
-- **A `Table` or a tabulated constraint over a wide variable is slow, never
-  finishes, or writes an enormous proof once an `AutoTable` is added**, even
-  one over unrelated variables (#1378).
-- **The proof is far larger than the table**, quadratically in the tuple
-  count (#1379).
 - **`--timeout`, or the abort flag, has no effect until the tabulation
   finishes** (#816; no front end reaches this presolver, #983).
 - **Nothing tells you the scope was a poor choice.** A table over free
@@ -1272,32 +1270,25 @@ carries a hint of this presolver's, because there is none.
 
 ### Next steps
 
-1. **Stop the throwaway root search stranding first-call state** (#1378).
-   This is the only crash, and the class has three known members. There
-   are two directions, not chosen here:
-   - **Per propagator:** the difference propagator's first-call memory must
-     survive, or be redone after, a backtrack past the call; and
-     `propagate_extensional`'s trim marker must live in backtrackable state,
-     sharing an existing slot rather than adding another, or use
-     the trail-mark technique `ExtensionalCompactTable` uses. Each
-     wants a pseudo-root `AutoTable` lane (`difference_test`,
-     `difference_logic_presolver_test`, `table_test` with a wide column).
-   - **In the engine:** `solve_with` propagates once at the real root
-     before each presolver, so that no propagator's first call happens in a
-     presolver's sub-search. The fact-check's five-line scratch build clears
-     both instances, and its proofs verify. It costs a root fixpoint per
-     presolver, and later presolvers would see root-propagated domains.
-
-   Cost: small to moderate either way. Buys: correctness and width
-   independence for any model mixing `AutoTable` with these families.
-2. **Subtree-local backtrack clauses** (#1379). About eight lines,
-   measured: 100× fewer proof bytes at 4,000 tuples, VeriPB about 1.8×
-   faster. The argument shows every proof stays valid, and every proof it
-   was tried on verifies.
+1. **Done** (#1378): `run()` propagates once at the real root before the
+   subproblem search, so no propagator's first call happens in an epoch that is
+   then popped. This was chosen over redoing the first-call work in each
+   propagator, which would leave every future one to get it right, and over
+   propagating before every presolver in `solve_with`, which would change what
+   the others read when no `AutoTable` is present. A presolver that runs *after*
+   an `AutoTable` now sees root-propagated domains. The search is unchanged on
+   the examples, and proofs shrink, because the root's inferences are written
+   once rather than once in the subproblem and again at the real root:
+   `shikaku --autotable` 9,569 lines to 3,185, `table_layout --variant
+   auto-table` 44,776 to 32,623.
+2. **Subtree-local backtrack clauses.** **Done** (#1379), as measured above.
+   `State`'s extra proof conditions, which only this used, are gone.
 3. **Keep the class survey honest.** It found nothing else by a code read
-   and a 485-lane sweep. A future propagator with first-call state would be
-   caught only by a pseudo-root lane; making such a lane a standard part of
-   a family's tests is cheap. `ExtensionalCompactTable::decided` counts the
+   and a 485-lane sweep. Since #1378 was
+   fixed, a future propagator with first-call state is safe under `AutoTable`,
+   but any other code that propagates inside an epoch and pops it would bring the
+   hazard back. The pseudo-root lanes (#1106) therefore use a test-only
+   `PseudoRootPresolver`, which still does that. `ExtensionalCompactTable::decided` counts the
    subproblem's wakes toward `table::Auto`'s decision, which can change both
    when and which way it decides (speed only, unmeasured).
 4. **Observe the abort flag** (#816, where this audit commented). This is an
@@ -1366,11 +1357,10 @@ carries a hint of this presolver's, because there is none.
   justifications (JP 3.3, 3.4) the installed propagator's rules rest on. The
   code differs from the CP 2022 description, and always has: from its first
   commit (`087a6cc1`, 2022-12-22) it has used no `g`, and adds each found
-  tuple's `¬s_j` as an extra condition instead (`auto_table.cc:83`), the
-  per-tuple counterpart of `¬g`, in one pass. That is what
-  makes the clauses quadratic (#1379). The published `g` keeps them short
-  at the price of the second search; #1379's candidate keeps them short in
-  one pass. Beyond the two adaptations above, nothing here is
+  tuple's `¬s_j` to the conditions of its backtrack clauses instead, the
+  per-tuple counterpart of `¬g`, in one pass. That made the clauses quadratic,
+  until #1379 kept each clause to its own subtree's tuples. The published `g`
+  keeps them short at the price of the second search. Beyond the two adaptations above, nothing here is
   new.
 
 ## Further reading
@@ -1383,7 +1373,7 @@ carries a hint of this presolver's, because there is none.
   #1106 pitfall for watch markers, the general form of this document's
   [Relation to other families](#relation-to-other-families) list.
 - [`difference.md`](../constraints/difference.md): the incremental route's
-  first call (#1378).
+  first call (#1378, fixed).
 - [`optional-interior-pruning.md`](../optional-interior-pruning.md): why a
   presolver's probing runs with every pruning on, and what its installed
   propagators contribute to the choice.

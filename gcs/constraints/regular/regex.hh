@@ -2,10 +2,13 @@
 #define GLASGOW_CONSTRAINT_SOLVER_GUARD_GCS_CONSTRAINTS_REGULAR_REGEX_HH
 
 #include <gcs/integer.hh>
+#include <gcs/interval_set.hh>
 
+#include <cstddef>
 #include <set>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace gcs::innards
@@ -38,14 +41,25 @@ namespace gcs::innards
      * "+", "?", "{n}", "{n,}", "{n,m}". Symbols are integers; multi-digit runs
      * are a single symbol.
      *
-     * \a alphabet is the set of values that "." and "[^...]" expand to: the
-     * caller passes the contiguous min..max range of the constrained variables'
-     * domains, mirroring MiniZinc's semantics. Literals and explicit class
-     * ranges are taken verbatim and are not clamped to the alphabet.
+     * \a alphabet is the set of values that "." and "[^...]" expand to, and that
+     * an explicit class is restricted to: the caller passes regex_alphabet() of
+     * the constrained variables' bounds, mirroring MiniZinc's semantics. A value
+     * outside it could never be read. An integer on its own is taken verbatim.
+     *
+     * \a max_length is the length of the longest word that the automaton has to
+     * get right, which is the number of constrained variables. Counted
+     * quantifiers are built out in full only as far as that needs, so that
+     * "1{1000000000}" is not a billion states.
      *
      * Throws InvalidProblemDefinitionException if the string cannot be parsed.
      */
-    [[nodiscard]] auto regex_to_nfa(const std::string & regex, const std::vector<Integer> & alphabet) -> RegexNfa;
+    [[nodiscard]] auto regex_to_nfa(const std::string & regex, const IntervalSet<Integer> & alphabet, std::size_t max_length) -> RegexNfa;
+
+    /**
+     * \brief The alphabet for a regular expression over variables with these
+     * bounds: everything from the smallest lower bound to the largest upper one.
+     */
+    [[nodiscard]] auto regex_alphabet(const std::vector<std::pair<Integer, Integer>> & bounds) -> IntervalSet<Integer>;
 
     /**
      * \brief Reference regex matcher, used for testing.
@@ -55,7 +69,7 @@ namespace gcs::innards
      * true iff \a sequence is in the language of \a regex over \a alphabet.
      */
     [[nodiscard]] auto regex_reference_accepts(
-        const std::string & regex, const std::vector<Integer> & alphabet, const std::vector<Integer> & sequence) -> bool;
+        const std::string & regex, const IntervalSet<Integer> & alphabet, const std::vector<Integer> & sequence) -> bool;
 }
 
 #endif

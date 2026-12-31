@@ -40,7 +40,7 @@ written.
 | [`arithmetic.md`](arithmetic.md) | `multiply/`, `divide_modulus/`, `plus_minus/`, `power/`, and the `plus.hh` / `minus.hh` / `divide.hh` / `modulus.hh` headers | One family over several directories; `arithmetic-proofs.md` stays, as its design note |
 | [`abs.md`](abs.md) | `abs/` | The candidate merge into `arithmetic`, settled: separate. The view-proof gap that first kept it apart has closed; it shares no code or encoding with the product family |
 | [`at_most_one.md`](at_most_one.md) | `at_most_one/` | `AtMostOne`, and `AtMostOneSmartTable`, whose engine is `smart_table`'s. Not merged with `counting`: the meaning of `Count` with a counter in `0..1`, but no shared code |
-| [`bin_packing.md`](bin_packing.md) | `bin_packing/` | One class, `BinPacking`, in its two forms (variable loads, constant capacities), with its three stages: Stage 2 bounds, Stage 3 under `consistency::GAC` with the `PerCall` and `Upfront` proof strategies, and the opt-in Stage 4 (`bin_packing::Shaw`). The `Upfront` Stage 3 is a `k = 1` copy of `Knapsack`'s upfront diagram, documented here as a copy and cited to `knapsack.md` for what is identical; `PerCall` shares nothing with `Knapsack`'s. Not merged with `knapsack`: items are bin indices, one diagram per bin, no shared code. `bin-packing.md` and `decision-diagram-proof-strategies.md` stay as long notes; filed #1345 (XCSP3 condition-form wrong answers), #1347 (front-end refusals: MiniZinc out-of-range item domains, `var opt` over 1-based bins, negative loads, fixed by #1006; XCSP3 aborts), #1346 (Stage 3's missing commitment), #1349 (the constant-capacity Stage 3 waste, no change to the fixpoint) and #1348 (no load coherence); commented on #1340 and #1210 |
+| [`bin_packing.md`](bin_packing.md) | `bin_packing/` | One class, `BinPacking`, in its two forms (variable loads, constant capacities), with its three stages: Stage 2 bounds, Stage 3 under `consistency::GAC` with the `PerCall` and `Upfront` proof strategies, and the opt-in Stage 4 (`bin_packing::Shaw`). The `Upfront` Stage 3 is a `k = 1` copy of `Knapsack`'s upfront diagram, documented here as a copy and cited to `knapsack.md` for what is identical; `PerCall` shares nothing with `Knapsack`'s. Not merged with `knapsack`: items are bin indices, one diagram per bin, no shared code. `bin-packing.md` and `decision-diagram-proof-strategies.md` stay as long notes; filed #1345 (XCSP3 condition-form wrong answers), #1347 (front-end refusals: MiniZinc out-of-range item domains, `var opt` over 1-based bins, negative loads, fixed by #1006; XCSP3 aborts), #1346 (Stage 3's missing commitment), #1349 (the constant-capacity Stage 3 waste, fixed) and #1348 (no load coherence); commented on #1340 and #1210 |
 | [`circuit.md`](circuit.md) | `circuit/` | `Circuit` and `SubCircuit`, one document: they share the directory, the hint header and `all_different`'s value consistent pass and clique, and no propagator or position encoding. `subcircuit-proof-logging.md` stays as the long note. No shared code or encoding with `path`, `tree`, `dag`, `reachable` or `subgraph`, whose reachability proofs use `connectivity-proofs.md`'s unfolding instead of a labelling |
 | [`counting.md`](counting.md) | `count/`, `among/`, `global_cardinality/`, `n_value/` | The candidate merge, settled: four classes (`Count`, `Among`, `NValue`, `GlobalCardinality` at `BC` and `GAC`), no shared propagation code and four encodings, so one document and no code merge |
 | [`comparison.md`](comparison.md) | `comparison/` | Twelve classes over `ReifiedCompareLessThanOrMaybeEqual`; **not** merged with `equals` — same reified-dispatcher pattern, no shared code, separate encodings |
@@ -65,7 +65,7 @@ written.
 | [`parity.md`](parity.md) | `parity/` | `ParityOdd`, and the GF(2) system propagator in `gf2_system.{hh,cc}` that the `parity_system_gathering` presolver installs; note `parity-system.md` |
 | [`path.md`](path.md) | `path/` | `Path` and `DPath`, posted as a `Reachable` / `DReachable` child plus a `LinearEquality` child plus their own degree and endpoint rows. The rows and their propagator are `innards/graph_rules`, shared with `DTree` and catalogued here; `tree.md` owns `DTree`'s use of it. The child's rules and the unfolding are in `reachable.md`. Nothing is shared with `circuit`. `connectivity-proofs.md` stays as the long note |
 | [`reachable.md`](reachable.md) | `reachable/` | `Reachable` and `DReachable`, which `connected` / `dconnected` reach through the stdlib and `Tree` / `Path` post as a child; owns the unfolding encoding, the propagator and its forcing. `connectivity-proofs.md` stays, shared with `dag`; `Reachable`, `Subgraph` and `Dag` each carry their own copy of the subgraph rows and rules, and each document records its own; filed #1305, #1312, #1316 |
-| [`regular.md`](regular.md) | `regular/` | `Regular`, with its three proof strategies (`Upfront`, the default; `PerCall`, `RegularLegacy`; `Bacchus`, `RegularBacchus`), `canonical_run` (#1266) and the regex front end (`regex.{cc,hh}`), one document: one public class, one propagator in three copies, one encoding. `regular.md` and `decision-diagram-proof-strategies.md` stay as long notes; the latter is shared with `mdd`, `knapsack` and `bin_packing`, and each document describes its own strategies. No code shared with `mdd`, which carries its own copy of the graph maintenance (with the same per-node copy, stale-key and recursive-cascade defects, #1338, #1339 and #1351, each filed for both); `recover_am1_from_pairs`, which the canonical run calls, is documented in its header, and no family document owns it |
+| [`regular.md`](regular.md) | `regular/` | `Regular`, with its three proof strategies (`Upfront`, the default; `PerCall`, `RegularLegacy`; `Bacchus`, `RegularBacchus`), `canonical_run` (#1266) and the regex front end (`regex.{cc,hh}`), one document: one public class, one propagator in three copies, one encoding. `regular.md` and `decision-diagram-proof-strategies.md` stay as long notes; the latter is shared with `mdd`, `knapsack` and `bin_packing`, and each document describes its own strategies. Shares the degree cascade, `innards/layered_graph_cascade.hh`, with `mdd` (since #1351), which otherwise carries its own copy of the graph maintenance (with the same per-node copy, #1338, and the same stale keys until #1339, each filed for both); `recover_am1_from_pairs`, which the canonical run calls, is documented in its header, and no family document owns it |
 | [`seq_precede_chain.md`](seq_precede_chain.md) | `seq_precede_chain/` | Delegates to `value_precede` after a clamp; this document covers the clamp and the delegation |
 | [`smart_table.md`](smart_table.md) | `smart_table/` | `SmartTable`, and the engine under `LexSmartTable` and `AtMostOneSmartTable`. The candidate merge with `table`, settled: separate. No shared code; since #1202 both give each row a proof flag reified both ways under an at-least-one, but `SmartTable`'s entries are constraints with flags of their own, where `Table`'s are equality literals |
 | [`sort.md`](sort.md) | `sort/` | `Sort`, `ArgSort`; `sortedness.md` stays as the long note |
@@ -304,11 +304,10 @@ variant](TEMPLATE.md#the-presolver-variant).
   own enumeration proofs. Enumerating the same solutions under a different
   branching scheme, it takes 2.5 to 2.7 times Gecode's chain propagator's
   time, and about 10% less than the `n − 1`
-  `LessThan`s it replaces. Findings: a chain that repeats a variable in an
-  impossible order, such as `StrictlyIncreasing{x, x}`, is noticed only after
-  up to W/2 calls on a domain of width W, where `LessThan(x, x)` has
-  contradicted at once since #1088; and a repeat through an opposite-sign view
-  is not even `bounds(Z)`. MiniZinc's int `decreasing` and
+  `LessThan`s it replaces. What two positions over one variable say
+  between themselves is settled at the root since #1144: before, a chain such as
+  `StrictlyIncreasing{x, x}` took W/2 calls to fail on a domain of width W, and a
+  repeat through an opposite-sign view was not even `bounds(Z)`. MiniZinc's int `decreasing` and
   `strictly_decreasing` never reached it, and all three `fzn_*decreasing*`
   files were dead, until #1178 routed them through `increasing` over the
   reversed array. Not merged with `comparison`: the same row and theorem, but
@@ -348,7 +347,9 @@ variant](TEMPLATE.md#the-presolver-variant).
   quarter of the time. Also: its proofs are quadratic in the
   array per inference, 654 MB for 211 inferences at 200; repeated variables,
   which lex-leader symmetry breaking produces in seven corpus models, lose
-  generalised arc consistency, and one such shape takes W/2 calls to fail;
+  generalised arc consistency, except, since #1143's first step, where a variable
+  only repeats at the same position of both arrays (which used to take W/2 calls
+  to fail);
   and the reified detection is incomplete. Fixed since the audit: under the general constructor's `NotIf`
   a correct inference was justified under the wrong half of the condition
   (VeriPB rejected 50 of 160 random proofs; #1179), and `LexSmartTable`
@@ -379,9 +380,8 @@ variant](TEMPLATE.md#the-presolver-variant).
   the call while another position was left unequal to it, so
   `AllEqual{x, y}` with `x ∈ {1, 3}`, `y ∈ {2, 4}` reported `(3, 2)`, from
   the C++ API, the `.scp` reader, XCSP3 and, under search, MiniZinc; it now
-  disables only when the entry bounds meet. A same-sign repeat with offsets
-  (`{x, x + 1}`) takes W/2 calls to fail, and an opposite-sign one is
-  not `bounds(Z)`; both need a view, which only the C++ API can post. On an
+  disables only when the entry bounds meet. A repeated variable is
+  decided at the root since #1154, so it is GAC on those too. On an
   identical enumeration it makes 4.0 to 15.0 times fewer calls than the
   `n − 1` `Equals` it replaces, but is no faster, and takes 4.6 to 10.5 times
   Gecode's time. Bounds and values are one RUP each, a removed interval three;
@@ -454,9 +454,9 @@ variant](TEMPLATE.md#the-presolver-variant).
   stays as the long note. Library and `.scp` only; it chains through
   `cake_pb_cp`, strictly, since #1417. Partial by design: forward checking or pairwise arc consistency on
   the sites, upper bounds only on `z`, whose lower bound nothing raises before
-  every position is fixed. Findings: with proofs, building the ladder scans
+  every position is fixed. Findings: with proofs, building the ladder scanned
   every site pair once per distinct distance, 26 s at 600 sites against 9 ms
-  without; the matching bound concluded `z ≤ t − 1` where its own certificate,
+  without, until #1169; the matching bound concluded `z ≤ t − 1` where its own certificate,
   guarded one distance lower, proves `z ≤ t*`, until #1170, which cuts the
   tree by 26 to 52% on 20-site random instances with six positions and by up
   to 58% with eight; and its assertions carry no hint. Distances near `2⁶³` crashed the
@@ -583,9 +583,9 @@ variant](TEMPLATE.md#the-presolver-variant).
   0-values lose support. The costs are on the proof side and in one algorithm:
   the encoding is `Θ(nodes × (nodes + edges))` rows, 136,395 for an 11-by-11 grid, and it
   taxes every proof line, this family's or not; a forcing made while the root
-  is open pins a lemma per candidate root, 96.5% of `hitori` `h11-1`'s 673 MB
-  proof, mostly each lemma's own piece's border (narrowing each lemma to its
-  piece saves 23.5% and leaves them 95%; #1312); and the directed forcing searches once per candidate per
+  is open is a `cases` line over the candidate roots, each a propagation for the
+  checker (it was a pinned lemma per candidate, 96.5% of `hitori` `h11-1`'s 673 MB
+  proof at the audit; #1312, overtaken); and the directed forcing searches once per candidate per
   node and per edge on every call, 3.3 ms a call at 400 nodes against 0.16 ms
   undirected (#1316). An empty node set is a solver error rather than unsatisfiable
   through the C++ API and `.scp`, and was through MiniZinc's int spelling until #1006
@@ -602,9 +602,9 @@ variant](TEMPLATE.md#the-presolver-variant).
   solutions. The audit's findings: through MiniZinc, an **empty node set was
   unsatisfiable**, because `fzn_dag.mzn` took `min` of an empty index set,
   which its sibling files guard (#1303, and the four-argument `subgraph`
-  had the same defect; both fixed by #1363). The propagator rebuilds everything on every call and
-  searches edges that cannot close a cycle; two changes that keep every
-  inference cut 29% of the instructions on `maximum-dag` `25_04` (#1310).
+  had the same defect; both fixed by #1363). The propagator rebuilt everything on every call and
+  searched edges that cannot close a cycle; stopping that kept every
+  inference and cut 32% of the instructions on `maximum-dag` `25_04` (#1310).
   Installing any one-propagator constraint was quadratic in its trigger count,
   about 11 s at the root of a 100,000-node path, until #1309 (engine; fixed by
   #1442, now 1.9 s). The encoding costs
@@ -621,12 +621,9 @@ variant](TEMPLATE.md#the-presolver-variant).
   model posts it. The audit found a wrong answer in the front end: the
   four-argument MiniZinc spelling over an empty node array computed the
   minimum of an empty index set and came out unsatisfiable, as `fzn_dag.mzn`
-  did (#1303, fixed by #1363). And the class costs more than the decomposition it stands in for:
-  every call rescans every edge, so a 5×5 grid model through MiniZinc takes
-  11.0 s against the stdlib clauses' 6.9 s on the same nodes, and a path of
-  10,000 edges with 12 undecided is 9.4 times slower; a candidate with one
-  propagator per edge, disabled once its edge is decided or entailed, is as fast as
-  the decomposition or slightly faster, with fewer calls (#1311).
+  did (#1303, fixed by #1363). And the class cost more than the decomposition it stands in for,
+  because every call rescanned every edge; with one propagator per edge it now
+  costs the same (#1311).
 - [`tree.md`](tree.md) — `Tree` and `DTree`, MiniZinc's `tree` and `dtree`, and
   through the standard library's wrappers `steiner`, `dsteiner` and both
   `weighted_spanning_tree` spellings: a delegating family that posts a
@@ -717,13 +714,13 @@ variant](TEMPLATE.md#the-presolver-variant).
   (#1330). Also: an out-of-range state number crashed (#1333, fixed), the `.scp`
   reader refused NFAs (#1335, fixed), the graph is deep-copied at every search node
   (#1338; 49 to 264 times Gecode's instructions on nonograms with the same
-  node counts), and a stale entry per declared value makes every node cost
-  time linear in the declared width (#1339); a long, narrow sequence
-  exhausts the native stack in the recursive degree cascade (#1351, shared
-  with `mdd`), and `Upfront`'s and `PerCall`'s cascades rescan a state's
-  targets, so one decision that deletes many edges costs quadratic time even
-  for a deterministic automaton (#1352); the regex form's value-by-value
-  alphabet is a comment on #1227.
+  node counts), and a stale entry per declared value made every node cost
+  time linear in the declared width (#1339, fixed); a long, narrow sequence
+  exhausted the native stack in the recursive degree cascade (#1351, shared
+  with `mdd`, fixed), and `Upfront`'s and `PerCall`'s cascades rescanned a state's
+  targets, so one decision that deleted many edges cost quadratic time even
+  for a deterministic automaton (#1352, fixed); the regex form's value-by-value
+  alphabet is a comment on #1227 (fixed).
 - [`mdd.md`](mdd.md) — `MDD`, MiniZinc's and XCSP3's `mdd`: a sequence of
   variables spells a root to accepting path through a deterministic layered
   diagram. One class, one propagator and one rule, `unsupported-value`, made
@@ -748,9 +745,9 @@ variant](TEMPLATE.md#the-presolver-variant).
   It is 75 to 94 times Gecode's instructions on nonograms at equal node and
   solution counts, because its graph of hash containers is deep-copied at
   every search node, as `Regular`'s is (#1338); and two `operator[]` lookups
-  leave an empty map entry per declared domain value for the rest of the
-  search, so twelve variables over `0..10⁵` take 66.5 s where `0..1` takes
-  0.023 s at the same node counts (#1339). No code is shared with `regular`:
+  left an empty map entry per declared domain value for the rest of the
+  search, so twelve variables over `0..10⁵` took 66.5 s where `0..1` takes
+  0.023 s at the same node counts (#1339, fixed). No code is shared with `regular`:
   `mdd.cc` has its own copy of the graph.
 - [`knapsack.md`](knapsack.md) — `Knapsack`, `k` non-negative weighted sums of
   one item list each equal to a total, which MiniZinc's `knapsack` and XCSP3's
@@ -810,11 +807,10 @@ variant](TEMPLATE.md#the-presolver-variant).
   shape of #1337). On strength, Stage 3 is not the per-bin GAC its header
   claims: it never commits an item to a bin its load forces it into (#1346);
   the loads are never made to sum to the total size (#1348); and in the
-  constant-capacity form Stage 3 never changes the fixpoint (and under
-  `PerCall` never infers), yet the default builds and sweeps its diagrams
-  and writes their flags at `Top` (same trees as `BC`, 2.6 to 3.3 times its
-  instructions, and 9.5 times its checking time on a bench enumeration;
-  #1349). `Upfront` carries `Knapsack`'s quadratic interior-value pass
+  constant-capacity form Stage 3 could never change the fixpoint, yet the
+  default built and swept its diagrams and wrote their flags at `Top` (2.6
+  to 3.3 times `BC`'s instructions, and 9.5 times its checking time on a
+  bench enumeration), until #1349 stopped installing it there. `Upfront` carries `Knapsack`'s quadratic interior-value pass
   (commented on #1340; 60 s in one root call for a size of 10^8), strands
   its temporary level on failure, and its proofs are 4.5 to 20.8 times
   `PerCall`'s and 3.7 to 6 times slower to check on the bench. Gecode's Shaw
@@ -874,13 +870,13 @@ variant](TEMPLATE.md#the-presolver-variant).
   proved restarting run (1,185) verifies at `Off`, as does Langford 11's
   35,584-solution enumeration, and three mutations of the learned-clause
   derivation are refused. Filed:
-  under optimisation the refined store arms a pass's nogoods late whenever the
-  next root is seeded by an improved bound (#1390); a restart scale of 0 never
+  under optimisation the refined store armed a pass's nogoods late whenever the
+  next root was seeded by an improved bound (#1390, now fixed); a restart scale of 0 never
   terminated, through the own `--timeout` of XCSP3, the examples and the
   MiniCP benchmarks, and `luby()` now refuses it (#1391); the refined
-  propagator never adopted #506's `scope_only`, so under dom/wdeg its
-  conflicts weight no variable, one cause of refined and scan diverging there
-  (#1392; with it fixed they still charge some failures to different
+  propagator had not adopted #506's `scope_only`, so under dom/wdeg its
+  conflicts weighted no variable, one cause of refined and scan diverging there
+  (#1392, now fixed; they still charge some failures to different
   constraints, which dom/wdeg reads); a store grown by user code mid-search was
   enforced on the refined path only at the next root propagation (so never,
   without restarts) and got a rejected proof on the scan path, so the store
@@ -1053,7 +1049,6 @@ variant](TEMPLATE.md#the-presolver-variant).
       - It took at most 1 ms on any challenge instance.
     - Installing its one propagator was quadratic in the node count (#1309,
       fixed by #1442).
-    - `glasgow_scp_solver` has no switch for it (#1374).
     - It raises the degree of every lifted variable, so `dom_then_deg` can
       search differently even where it propagates nothing.
   - **Order.** Its root fixings can change what `InferredCumulative`,
@@ -1082,9 +1077,9 @@ variant](TEMPLATE.md#the-presolver-variant).
     All 300 random proofs verify at `Off`, and the cake chain re-checks
     eight shapes by hand.
   - **Findings.**
-    - Its throwaway root search runs every propagator's first call below a
-      guess and then backtracks, stranding once-only state: the bug class
-      of #1106 (#1378). An incremental difference propagator,
+    - Its throwaway root search ran every propagator's first call below a
+      guess and then backtracked, stranding once-only state: the bug class
+      of #1106 (#1378, fixed since by propagating at the real root first). An incremental difference propagator,
       posted or installed by an earlier `DifferenceLogic`, throws
       `UnexpectedException`; removing `AutoTable`'s `TrueLiteral` guess
       turns that into lost propagation. `propagate_extensional`'s once-only
@@ -1093,9 +1088,9 @@ variant](TEMPLATE.md#the-presolver-variant).
       width 10⁵, and a tabulated `Power` over a wide variable goes from 4 ms
       to no answer in 60 s. A 485-lane sweep under an injected pseudo-root
       `AutoTable` found no other member.
-    - Its backtrack clauses carry every selector value found so far, so `T`
+    - Its backtrack clauses carried every selector value found so far, so `T`
       tuples cost at least `T(T+1)/2` selector literals: 238 MB at 4,032
-      tuples, against 2.2 MB with subtree-local clauses (#1379).
+      tuples, against 2.2 MB now that each names only its own subtree's (#1379).
     - The subproblem search ignores the abort flag: 4.8 s against a 200 ms
       abort, a case #816 already claims (commented there).
     - Above `Off`, an unsatisfiable subproblem that root propagation does

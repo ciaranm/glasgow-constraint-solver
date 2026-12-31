@@ -7,7 +7,7 @@
 > `bounds(Z)` on repeated or aliased variables). Already open and touching
 > this family: #833 (the large-domain policy, which names this family's walk
 > over the value variable), and #1128 (`SmartTable`'s per-call copies, which
-> `AtMostOneSmartTable` pays).
+> `AtMostOneSmartTable` paid; fixed).
 > **Fixed since the audit**: #1155 (every call walked the value variable's
 > domain while it was unfixed), by #1430; #1156 (the `on_change` triggers
 > declared every variable's holes relevant), by #1431; #1157 (every reason

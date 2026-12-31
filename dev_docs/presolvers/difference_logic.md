@@ -1,11 +1,12 @@
 # `difference_logic`: lift two-term difference rows into one global difference-logic propagator
 
 > **Maturity** production, opt-in: off unless added; reached from the C++ API,
-> `fzn-glasgow --difference-logic` and `xcsp_glasgow_constraint_solver
-> --difference-logic` · **Audited** 2026-10-19 at `86caad24` · **Open issues**
+> and `--difference-logic` on `fzn-glasgow`, `xcsp_glasgow_constraint_solver`
+> and `glasgow_scp_solver` · **Audited** 2026-10-19 at `86caad24` · **Open issues**
 > filed by this audit: #1373, fully reified donors are never lifted, which is
 > how MiniZinc delivers every conditional difference; #1374,
-> `glasgow_scp_solver` has no switch for the presolver. Shared with
+> `glasgow_scp_solver` had no switch for the presolver (it has one now, and
+> #1374 stays open for the other presolvers). Shared with
 > [`difference.md`](../constraints/difference.md), which owns the machinery,
 > and closed by decision since: #1371 and #1372, by #1403. In-range models
 > that the donors answer throw `IntegerOverflow` through this presolver, from
@@ -19,13 +20,13 @@
 > initialiser it installs does not observe `--timeout`), #983 (no `gcspy`
 > plumbing), #582 (no runtime
 > propagator priorities), #1072, #594 and #1210 (owned by `difference.md`), and
-> #868 (cross-solver). Filed since: #1378, added before an `AutoTable`, in
-> its default incremental mode, it throws `UnexpectedException` whenever it
-> installs a propagator. Also filed since, in the installed machinery and
+> #868 (cross-solver). Filed since, and fixed: #1378, added before an `AutoTable`, in
+> its default incremental mode, it threw `UnexpectedException` whenever it
+> installed a propagator. Also filed since, in the installed machinery and
 > owned by `difference.md`: #1384 (a negative cycle's or root witness's reason
 > deduplicated its conditions quadratically; fixed by #1448) and #1385 (root simplification
-> counts isolated nodes as removed, but the propagator still seeds, scans and
-> wakes on them). Tracked under #871.
+> counted isolated nodes as removed, but the propagator still seeded and
+> scanned them; fixed, though they still wake it). Tracked under #871.
 
 `DifferenceLogic` scans a posted `Problem` for two-term difference
 constraints, `x − y ≤ d`, written either as a two-term linear inequality or
@@ -101,7 +102,7 @@ Four things to know before touching it.
 
 **When it runs.** `run` comes after `create_propagators` and after the proof
 model is finalised. The posted constraints' initialisers have run by then
-(`solve.cc:391`), but nothing has propagated yet. If those initialisers
+(`solve.cc:398`), but nothing has propagated yet. If those initialisers
 already refuted the model, no presolver runs at all. After `run` returns,
 `solve_with` initialises what it installed before the next presolver runs
 (`:401–412`).
@@ -115,7 +116,7 @@ What it lifts, per donor row `positive − negative ≤ value` with an optional
 condition `cond`:
 
 - **Operands.** Each operand is reduced by `deview_difference_operand`
-  (`difference_graph.cc:1135`) to a bare variable plus an offset. An operand
+  (`difference_graph.cc:1152`) to a bare variable plus an offset. An operand
   `X + c` becomes `(X, c)`.
 - **Weight.** The edge `X → Y` gets weight `d = value − c₁ + c₂`
   (`difference_logic.cc:207`), the same arithmetic `DifferenceConstraints`
@@ -150,7 +151,7 @@ Degenerate cases:
 - **A condition on one of the edge's own operands** (`x ≥ 2 → x − y ≤ −2`) is
   lifted like any other condition. Its variable is then both a node and a
   condition variable, triggered on both, deliberately
-  (`difference_graph.cc:1183–1185`).
+  (`difference_graph.cc:1200–1202`).
 - **The same donor posted twice** gives two parallel edges. The root
   simplification keeps one of them. MiniZinc merges the duplicate before the
   presolver sees it.
@@ -161,7 +162,7 @@ This is the entry-point table, with one row because there is one class:
 
 | Entry point | MiniZinc / FlatZinc | XCSP3 | CPMpy | SCP `s_expr` | Notes |
 |---|---|---|---|---|---|
-| `DifferenceLogic` (presolver) | `--difference-logic` ✓¹ | `--difference-logic` ✓² | `frontend gap (#983)`³ | `frontend gap (#1374)`⁴ | C++ API; `examples/difference_chain --variant presolved`, `examples/rcpsp --variant presolved` |
+| `DifferenceLogic` (presolver) | `--difference-logic` ✓¹ | `--difference-logic` ✓² | `frontend gap (#983)`³ | `glasgow_scp_solver --difference-logic` ✓⁴ | C++ API; `examples/difference_chain --variant presolved`, `examples/rcpsp --variant presolved` |
 
 1. `fzn-glasgow --difference-logic [--difference-logic-simplify on|off]`
    (`fzn_glasgow.cc:381–386`, `:1297–1306`). Both are `extraFlags` in
@@ -199,11 +200,9 @@ This is the entry-point table, with one row because there is one class:
    walked operands (`:1565`, `:1842`), which is skipped.
 3. `gcspy` (`python/gcspy.cc`) has no presolver plumbing at all, so CPMpy,
    which drives gcs through it, cannot reach it.
-4. A `.scp` is a model and a presolver is a solve option, so this is a gap in
-   `glasgow_scp_solver` (no flag, checked by `--help` at `86caad24`), not in the
-   format. No issue records it: #983's table has no `.scp` column. There is no
-   environment variable or option that reaches it either. Since the binary is
-   in-tree, that is now filed as #1374.
+4. A `.scp` is a model and a presolver is a solve option, so the format cannot
+   ask for it, and `glasgow_scp_solver` takes the same two options as the
+   other two binaries instead (#1374). It had none at the audit.
 
 This is the only presolver in the tree that any front end can turn on (#983's
 table).
@@ -228,12 +227,12 @@ running.
   [root-condition-fixing rewrite](#rewrite-root-condition-fixing) here.
 - **`reporting_simplification_to(shared_ptr<DifferenceSimplificationStats>)`**:
   the stage's stats block. `install_difference_propagator` registers it
-  (`difference_graph.cc:1160`), so a front end prints it.
+  (`difference_graph.cc:1177`), so a front end prints it.
 - **`incrementally(bool = true)`** and
   **`auditing_incremental_propagation(bool = true)`**: these are passed
   through to the installed propagator, unchanged from `DifferenceConstraints`
   (`difference.md`). Neither front end sets them. The audit can also be
-  switched on from the environment (`difference_graph.cc:1162`).
+  switched on from the environment (`difference_graph.cc:1179`).
 
 There is no `with_consistency()`, and neither `consistency::Auto` nor
 `consistency::Dynamic` applies. What the installed propagator achieves is
@@ -395,7 +394,7 @@ reasons keep them out:
 - **What it installs.** It calls `install_difference_propagator` with no
   static bounds and no disallowed conditions: the presolver skips the shapes
   that would produce either. So the installed initialiser
-  (`difference_graph.cc:1261–1283`) runs only the root simplification. The
+  (`difference_graph.cc:1278–1300`) runs only the root simplification. The
   machinery is [`difference.md`](../constraints/difference.md)'s.
 - **Shared code.** The presolver shares these pieces with other code:
   - `deview_difference_operand` and `DifferenceGraph`, with
@@ -406,7 +405,7 @@ reasons keep them out:
     other's results;
   - `Propagators::disable_propagators_for_constraints` (`propagators.cc:864`).
     Its other caller is `parity_system_gathering`
-    (`parity_system_gathering.cc:239`).
+    (`parity_system_gathering.cc:265`).
 - **Other presolvers, and order.** It runs in the order the presolvers were
   added:
   - `examples/rcpsp` adds it before `InferredDisjunctive` and
@@ -439,7 +438,9 @@ reasons keep them out:
     disabling a propagator does not remove them. That settles the
     combination `inferred_disjunctive.md` reports as untested, on that
     probe.
-  - **Added before an `AutoTable`, it throws** `UnexpectedException`
+  - *Fixed since (#1378): `AutoTable` now propagates at the real root before
+    its own search, and either order solves.* **Added before an `AutoTable`, it
+    threw** `UnexpectedException`
     ("difference logic incremental state was initialised below a decision")
     in its default incremental mode, whenever it installs a propagator (two
     edges or more, `difference_logic.cc:336`). The `AutoTable`'s throwaway
@@ -488,12 +489,12 @@ off no label is looked up, and every right-shaped donor lifts.
 
 ### Cake conformity
 
-There are no rows to conform. A `.scp` has no notion of a presolver, and no SCP
-chain case runs one. None can, because the chain solves with
-`glasgow_scp_solver`, which has no switch for it (#1374). The chain's steps do
-work on a presolved proof, though, because cake labels the donor rows `@c[<id>]`
-too. The test is the steps of `verified_encodings/run_scp_chain.bash`, run by
-hand: `cake_pb_cp` re-derives the OPB from the `.scp`, `veripb --elaborate`
+There are no rows to conform. A `.scp` has no notion of a presolver, but the
+chain's steps work on a presolved proof, because cake labels the donor rows
+`@c[<id>]` too. `scp_chain_difference_presolved_sat` and `_unsat` run the chain
+with `--difference-logic`, over comparison and linear donors together (#1374).
+Before those, the test was the steps of `verified_encodings/run_scp_chain.bash`,
+run by hand: `cake_pb_cp` re-derives the OPB from the `.scp`, `veripb --elaborate`
 checks the solver's proof against it, and `cake_pb_cp` re-checks the core.
 
 - **Linear donors pass.** These were re-run here on `86caad24`:
@@ -517,7 +518,7 @@ and no marker. The proof has no line that says the presolver ran.
 
 **At the root, from the installed initialiser.** Each condition the root
 simplification fixes is one `JustifyExplicitly` at `ProofLevel::Temporary`
-(`difference_graph.cc:361`):
+(`difference_graph.cc:363`):
 
 1. a `pol` of the candidate edge's row and its witness path's rows, all cited
    by the donors' labels, in deview mode, closed by `s`;
@@ -630,7 +631,7 @@ process (the fact-check's rerun): nearly all of the 3.1 s pass.
 
 `install_difference_propagator` has a quadratic of its own:
 `find(condition_vars, c.var)` per conditional edge
-(`difference_graph.cc:1186–1190`) is `O(conditional edges × distinct condition
+(`difference_graph.cc:1203–1207`) is `O(conditional edges × distinct condition
 variables)`. No front end lifts a conditional edge today, so it does not show.
 It would matter after #1373: the prototype lifts 81,252 conditional edges on
 `aircraft-disassembly` 09.
@@ -760,7 +761,7 @@ trail.
 optional-interior-pruning pair.
 
 **What it observes.** Its pass runs before
-`choose_optional_interior_pruning()` (`solve.cc:424–425`), so what it installs
+`choose_optional_interior_pruning()` (`solve.cc:431–432`), so what it installs
 is counted.
 
 - **Nodes.** The installed propagator triggers on their bounds only, so it
@@ -769,11 +770,11 @@ is counted.
   definition: a bound that snaps past a hole does not count. A node that is
   also some edge's condition variable, as in `x ≥ 2 → x − y ≤ −2`, is
   declared hole-sensitive through that condition. The two trigger lists are
-  deliberately not deduplicated (`difference_graph.cc:1183–1185`).
+  deliberately not deduplicated (`difference_graph.cc:1200–1202`).
 - **Condition variables.** It triggers `on_change` on these whatever the
   operator, so holes in them count. That is accurate only for `!=` and
   `not_in_range`, whose entailment an interior removal can decide. The comment
-  at `difference_graph.cc:1172` names `!=`; `not_in_range` is the same case over
+  at `difference_graph.cc:1189` names `!=`; `not_in_range` is the same case over
   a range. It over-reports for the rest:
   - `==` is entailed only once the domain is a singleton, which removing
     interior values never produces;
@@ -1141,13 +1142,12 @@ These facts hold for every entry:
 
   This needs a half-reified donor, so from a front end it never fires.
 - **Posts.** `¬b`, inferred at the root by the installed initialiser
-  (`difference_graph.cc:361`). That is permanent, since it is a root fact. The
+  (`difference_graph.cc:363`). That is permanent, since it is a root fact. The
   same stage also drops redundant and dead edges from the propagator's
   internal graph, and lowers the from-scratch passes' round bound to the
-  number of nodes that still have an edge. It reports the others as
-  `isolated_nodes_removed`, but they are not removed: the propagator still
-  seeds them (on the incremental route's first call, and on every call from
-  scratch), scans them on every wake and is woken by their bounds (#1385).
+  number of nodes that still have an edge. The other
+  nodes are dropped from the graph too, and reported as
+  `isolated_nodes_removed`; their bounds still wake the propagator (#1385).
   That is a decision about what to propagate, with no trace in the OPB or the
   proof, and it is `difference.md`'s.
 - **Derived mode.** Yes: an inference, certified in the proof.
@@ -1419,7 +1419,7 @@ presolver on and off, under the default heuristic, measures this as well as
 the propagation. Their tables compare cleanly for different reasons:
 - `examples/rcpsp` branches in order by default (`--branch in-order`);
 - `difference_chain` uses the default `dom_then_deg`
-  (`difference_chain.cc:438–449`, `solve.cc:444`), but every variable there is
+  (`difference_chain.cc:438–449`, `solve.cc:451`), but every variable there is
   a node, so every degree goes up by the same one.
 
 **The wrong line, soundly derived.** There is no `ia` pin, because the
@@ -1717,15 +1717,12 @@ These are phrased as a user meets them:
   machinery's shortest-path arithmetic (#1371). In the shapes measured here,
   `--difference-logic-simplify off` avoids it while the donors are kept. It does
   not avoid the drift of conditional edges, which only C++ reaches today.
-- **"It threw `UnexpectedException` when I added an `AutoTable` as well."**
-  Only C++ can add both. Added before the `AutoTable`, in the default
-  incremental mode, with two or more edges lifted, the solve throws before
-  search (#1378). Add it after the `AutoTable`, or use `incrementally(false)`.
 - **"The search tree changed though nothing was lifted that could
   propagate."** The installed propagator raises the degree of its
   variables, and that changes `dom_then_deg`'s tie-breaks.
-- **"I can't turn it on from Python or a `.scp`."** Neither has a switch:
-  `gcspy` is #983's, and `glasgow_scp_solver`'s is #1374.
+- **"I can't turn it on from Python."** `gcspy` has no switch (#983). A `.scp`
+  file cannot ask for it either, but `glasgow_scp_solver --difference-logic`
+  can.
 
 ### Next steps
 
@@ -1927,7 +1924,7 @@ literature.
   - **The difference sources.**
     - `difference_graph.hh:146–148` cites "section 6.3" for 320.95 against
       312.94; that is Table 1 in section 6.4. Corrected by #1396.
-    - `difference_graph.cc:249–253` says "let the from-scratch pass below
+    - `difference_graph.cc:251–254` says "let the from-scratch pass below
       refute it"; the stage now runs in an initialiser. Corrected by #1396.
   - **The presolver's test.** `difference_logic_test.cc:16–17` names a
     "`differential` mode"; the differential runs inside `detection`. Corrected

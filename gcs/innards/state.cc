@@ -154,7 +154,6 @@ struct State::Imp
 
     list<vector<function<auto()->void>>> on_backtracks{};
     vector<Literal> guesses{};
-    vector<Literal> extra_proof_conditions{};
 
     // Called immediately before the first mutation of a domain, including one that
     // will leave it empty: the search backtracks out of a contradiction, so the
@@ -519,11 +518,6 @@ auto State::guess(const Literal & lit) -> void
     }
 }
 
-auto State::add_extra_proof_condition(const Literal & lit) -> void
-{
-    _imp->extra_proof_conditions.push_back(lit);
-}
-
 auto State::lower_bound(const IntegerVariableID var) const -> Integer
 {
     // Fast path: the overwhelmingly common case is a plain
@@ -839,14 +833,13 @@ auto State::operator()(const IntegerVariableID & i) const -> Integer
     throw VariableDoesNotHaveUniqueValue{"Integer variable " + debug_string(i) + " does not have a unique value"};
 }
 
-auto State::new_epoch(bool subsearch) -> Timestamp
+auto State::new_epoch() -> Timestamp
 {
     _imp->current_serial = _imp->next_serial++;
     _imp->epochs.push_back(EpochMark{_imp->current_serial, _imp->domain_trail_size, _imp->constraint_state_trail.size()});
     _imp->on_backtracks.emplace_back();
 
-    return Timestamp{
-        _imp->epochs.size() - 1, _imp->guesses.size(), subsearch ? make_optional<unsigned long long>(_imp->extra_proof_conditions.size()) : nullopt};
+    return Timestamp{_imp->epochs.size() - 1, _imp->guesses.size()};
 }
 
 auto State::backtrack(Timestamp t) -> void
@@ -872,9 +865,6 @@ auto State::backtrack(Timestamp t) -> void
     }
 
     _imp->guesses.erase(_imp->guesses.begin() + t.how_many_guesses, _imp->guesses.end());
-    if (t.how_many_extra_proof_conditions)
-        _imp->extra_proof_conditions.erase(
-            _imp->extra_proof_conditions.begin() + *t.how_many_extra_proof_conditions, _imp->extra_proof_conditions.end());
 
     while (_imp->on_backtracks.size() > t.when) {
         for (auto & f : _imp->on_backtracks.back())
@@ -885,12 +875,10 @@ auto State::backtrack(Timestamp t) -> void
 
 auto State::guesses() const -> generator<Literal>
 {
-    return [](const auto & extra_proof_conditions, const auto & guesses) -> generator<Literal> {
-        for (auto & g : extra_proof_conditions)
-            co_yield g;
+    return [](const auto & guesses) -> generator<Literal> {
         for (auto & g : guesses)
             co_yield g;
-    }(_imp->extra_proof_conditions, _imp->guesses);
+    }(_imp->guesses);
 }
 
 auto State::test_literal(const Literal & lit) const -> LiteralIs

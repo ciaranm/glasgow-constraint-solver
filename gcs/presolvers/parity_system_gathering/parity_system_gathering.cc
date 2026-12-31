@@ -8,6 +8,7 @@
 #include <util/enumerate.hh>
 #include <util/overloaded.hh>
 
+#include <algorithm>
 #include <concepts>
 #include <map>
 #include <memory>
@@ -15,14 +16,17 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 using namespace gcs;
 using namespace gcs::innards;
 
+using std::get_if;
 using std::make_optional;
 using std::make_shared;
 using std::make_unique;
+using std::map;
 using std::move;
 using std::nullopt;
 using std::optional;
@@ -32,6 +36,7 @@ using std::string;
 using std::to_string;
 using std::unique_ptr;
 using std::vector;
+using std::ranges::sort;
 
 ParitySystemGathering::ParitySystemGathering(shared_ptr<ParitySystemGatheringStats> stats) :
     // Always a block, whether or not anyone asked for one, as
@@ -187,25 +192,46 @@ auto ParitySystemGathering::run(Problem & problem, Propagators & propagators, St
     // mentioning the same fact land in the same column and so in the same
     // component. A row whose atoms all cancelled --- `ParityOdd({x, x})` --- has
     // none, shares none, and so is alone by construction.
-    vector<Literals> all_literals;
-    for (const auto & candidate : candidates)
-        all_literals.push_back(candidate.row.literals);
-    auto system = build_gf2_system(all_literals);
+    //
+    // This wants only which atoms each row is over, and so not the bit matrix
+    // that build_gf2_system() makes, which is as wide as the whole model for
+    // every row of it (#1380). Each component gets one of those, of its own size,
+    // when it is installed.
+    map<IntegerVariableCondition, size_t> index_of_atom;
+    vector<vector<size_t>> atoms_of_row;
+    atoms_of_row.reserve(candidates.size());
+    for (const auto & candidate : candidates) {
+        vector<size_t> atoms;
+        for (const auto & lit : candidate.row.literals)
+            if (const auto * cond = get_if<IntegerVariableCondition>(&lit))
+                atoms.push_back(index_of_atom.emplace(canonical_atom(*cond).first, index_of_atom.size()).first->second);
 
-    Components components{system.atoms.size()};
-    for (const auto & row : system.rows) {
-        auto atoms = row.atoms.set_indices();
+        // An atom that appears twice cancels, so keep one of each that is there
+        // an odd number of times.
+        sort(atoms);
+        vector<size_t> surviving;
+        for (const auto & a : atoms)
+            if (! surviving.empty() && surviving.back() == a)
+                surviving.pop_back();
+            else
+                surviving.push_back(a);
+        atoms_of_row.push_back(move(surviving));
+    }
+
+    Components components{index_of_atom.size()};
+    for (const auto & atoms : atoms_of_row)
         for (size_t i = 1; i < atoms.size(); ++i)
             components.merge(atoms[0], atoms[i]);
-    }
+
+    vector<size_t> number_of_atoms(index_of_atom.size(), 0);
+    for (size_t a = 0; a != index_of_atom.size(); ++a)
+        ++number_of_atoms[components.find(a)];
 
     // Group the candidates by the component of their first atom. An atom-less
     // row gets a group of its own, which is then skipped by the size gate below.
-    std::map<std::optional<size_t>, vector<size_t>> grouped;
-    for (const auto & [r, row] : enumerate(system.rows)) {
-        auto first = row.atoms.first_set();
-        grouped[first ? make_optional(components.find(*first)) : nullopt].push_back(r);
-    }
+    map<optional<size_t>, vector<size_t>> grouped;
+    for (const auto & [r, atoms] : enumerate(atoms_of_row))
+        grouped[atoms.empty() ? nullopt : make_optional(components.find(atoms[0]))].push_back(r);
 
     vector<ConstraintID> gathered_donors;
     for (const auto & [component, members] : grouped) {
@@ -237,9 +263,7 @@ auto ParitySystemGathering::run(Problem & problem, Propagators & propagators, St
         // a reader comparing this against rows_gathered is asking how big the
         // systems being eliminated over are, and rows that were skipped are not
         // in one.
-        for (size_t a = 0; a != system.atoms.size(); ++a)
-            if (components.find(a) == *component)
-                ++stats.atoms;
+        stats.atoms += number_of_atoms[*component];
     }
 
     if (0 != stats.components_installed && ! _keep_donor_propagators)

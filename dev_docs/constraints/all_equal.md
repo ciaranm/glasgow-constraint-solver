@@ -3,10 +3,10 @@
 > **Maturity** production ·
 > **Audited** 2026-09-30 at `c9ceea25`; re-audited 2026-10-08 at `0a5b4ec6`
 > for #1153 ·
-> **Open issues** filed by this audit: #1154 (a repeat through an offset is
-> slow to fail, and one through an opposite-sign view is not `bounds(Z)`).
 > **Fixed since the audit**: #1153 (wrong answers: the propagator disabled
-> itself too early), by #1180; see [Re-audit, 2026-10-08](#re-audit-2026-10-08).
+> itself too early), by #1180; see [Re-audit, 2026-10-08](#re-audit-2026-10-08);
+> and #1154 (a repeat through an offset was slow to fail, and one through an
+> opposite-sign view was not `bounds(Z)`).
 > Already open and touching this family: #1160 (the state layer's interval
 > scans start from the front), #833 (the large-domain policy), #868
 > (cross-solver comparisons; this document gives one, by hand). Tracked under
@@ -19,9 +19,10 @@ with the fix at `0a5b4ec6`.
 
 | Issue | Fixed by | What changed here |
 |---|---|---|
-| #1153, `AllEqual` disabled itself when `vars[0]` was single-valued after a call | #1180 | the pass disables only when the entry bounds meet, `lo == hi` (`all_equal.cc:238–246`), the fix this document proposed; the class comment now says "stronger per call" and "At its fixpoint it is GAC on distinct variables" (`all_equal.hh:14–22`); `all_equal_test` gains `run_disable_test` and `run_search_holes_test`, and MiniZinc the `minizinc-allequal-search-holes` lane. The summary loses its bullet on the bug; [Cake conformity](#cake-conformity), the [propagator inventory](#propagator-inventory) and its self-disabling paragraph, [Robustness and limits](#robustness-and-limits), rule 1's **Strength**, [Tests](#tests), [Proof-logging gaps](#proof-logging-gaps), [Known limitations](#known-limitations) (the bug's record kept there as history) and [Next steps](#next-steps) items 1 and 4 follow |
+| #1153, `AllEqual` disabled itself when `vars[0]` was single-valued after a call | #1180 | the pass disables only when the entry bounds meet, `lo == hi` (`all_equal.cc:348–355`), the fix this document proposed; the class comment now says "stronger per call" and "At its fixpoint it is GAC on distinct variables" (`all_equal.hh:16–22`); `all_equal_test` gains `run_disable_test` and `run_search_holes_test`, and MiniZinc the `minizinc-allequal-search-holes` lane. The summary loses its bullet on the bug; [Cake conformity](#cake-conformity), the [propagator inventory](#propagator-inventory) and its self-disabling paragraph, [Robustness and limits](#robustness-and-limits), rule 1's **Strength**, [Tests](#tests), [Proof-logging gaps](#proof-logging-gaps), [Known limitations](#known-limitations) (the bug's record kept there as history) and [Next steps](#next-steps) items 1 and 4 follow |
 
-#1154's behaviour is unchanged: `{x, x + 1}` still takes W/2 calls to fail.
+#1154's behaviour was unchanged by that: `{x, x + 1}` still took W/2 calls to
+fail. It has been fixed since.
 
 **What was measured again**, at `0a5b4ec6` on fataepyc-10, pinned to cores
 32–39 with the malloc thresholds fixed, with the audit's probes rebuilt
@@ -53,19 +54,16 @@ bounds, then, if any domain has a hole, the values themselves.
 
 Three things to know before touching it.
 
-- **It is generalised arc consistent on distinct variables**, including
-  views, constants and holes, and on a same-sign repeat. The one exception
-  is an opposite-sign repeat, `{x, c − x}`, which is not even `bounds(Z)`. A
-  same-sign repeat with different offsets, as in `{x, x + 1}`, loses no
-  strength but is slow: it is unsatisfiable, and the propagator takes W/2
-  calls to notice.
+- **It is generalised arc consistent**, including on views, constants, holes
+  and repeated variables. An initialiser decides repeats at the root (#1154),
+  so that the propagator only sees one position over each variable.
 - **Its holes matter, and it says so.** It triggers `on_change` on every
   variable and reads every hole, so it keeps other constraints' interior
   pruning alive on its variables.
 - **It is no faster than `n − 1` `Equals`.** On an identical enumeration
   (holey domains, the same tree, no failures) it makes 4.0 to 15.0 times fewer
   propagator calls than the pairwise chain, yet takes from about the same time
-  to 7% *longer*. The class comment's "stronger per call" (`all_equal.hh:16`) is
+  to 7% *longer*. The class comment's "stronger per call" (`all_equal.hh:18`) is
   true of propagator calls, not of time. Gecode's `rel(x, IRT_EQ)` is 4.6 to 10.5
   times faster.
 
@@ -76,7 +74,7 @@ Three things to know before touching it.
 `AllEqual(vars)` holds exactly when `vars[i] = vars[0]` for every `i`.
 
 - **Empty array, or one variable:** trivially true. `prepare()` returns false
-  (`all_equal.cc:53`), so nothing is installed and no OPB row is written.
+  (`all_equal.cc:135`), so nothing is installed and no OPB row is written.
   MiniZinc's standard library drops such a call before the solver sees it: an
   `all_equal` over one variable and over an empty array flattens to nothing
   (`tmp/fd-small/all_equal/mzn/aeone.mzn`).
@@ -84,8 +82,9 @@ Three things to know before touching it.
   unequal constants make the bounds pass contradict. `all_equal_test` covers
   equal and unequal constants, and a mix of constants and a variable (#254).
 - **A repeated variable** is accepted. `{x, x}` is vacuous, `{x, y, x}` is
-  `x = y`, and `{x, x + 1}` is unsatisfiable. See [Robustness and
-  limits](#robustness-and-limits) for what each costs.
+  `x = y`, `{x, x + 1}` is unsatisfiable, and `{x, c − x}` fixes `x` to `c / 2`,
+  or is unsatisfiable if `c` is odd. See [Repeated
+  variables](#repeated-variables).
 
 ### Concrete constraints and frontend coverage
 
@@ -213,7 +212,8 @@ its proof against the solver's own OPB; the chain was not re-run.
 
 ### Proof-time state
 
-Nothing is emitted at the root, and there is no proof-only auxiliary.
+Nothing is emitted at the root unless a variable is repeated ([rule
+5](#rule-repeated-variable)), and there is no proof-only auxiliary.
 
 Everything the family writes is ordinary inference lines at the current
 level, deleted by the shared backtrack machinery. A range removal (rule 4) is
@@ -228,8 +228,19 @@ time an inference names them.
 
 ### Initialisation and global data
 
-`prepare()` declines to install anything for fewer than two variables. There is
-no initialiser, and nothing is computed once.
+`prepare()` declines to install anything for fewer than two variables.
+`install_propagators()` keeps the first position over each underlying variable
+for the propagator, along with every constant.
+
+#### Repeated variables
+
+Each later position over a variable that already has one becomes a `Repeat`, and
+an initialiser decides them all at the root (`decide_repeat()`, rule 5). Every
+position is `±u + c`, and equality settles any two over the same `u`: with the
+same sign the offsets agree and the repeat is vacuous, or they do not and there
+is no solution; with opposite signs, `2u` is the difference of the offsets. So
+dropping the later positions loses nothing. If only one position is left, there
+is no propagator. The OPB still has a row for every consecutive pair.
 
 ### Propagator inventory
 
@@ -247,16 +258,16 @@ bounds they land on. With `x ∈ {0, 2, 3}` and `y ∈ 1..3`, the first call
 pushes `x ≥ 1`. That lands on 2, but `y` keeps `1..3`: neither domain has a
 hole now, so the hole pass does not run. A second call pushes `y ≥ 2`
 (`probes/disable.cc`, case `f`; the `a` lines show the two pushes). Over
-interval domains, on distinct variables, one call does reach the fixpoint:
+interval domains, one call does reach the fixpoint:
 every variable ends at `[lo, hi]`. The engine calls it again anyway, since
 its own changes wake it. That is 1.38 to 1.45 of its calls per search node
 on the benchmark below.
 
 **Self-disabling.** The pass ends with
-`if (lo == hi) return DisableUntilBacktrack` (`all_equal.cc:245`). `lo` and
+`if (lo == hi) return DisableUntilBacktrack` (`all_equal.cc:354`). `lo` and
 `hi` are the bounds taken at entry, so the bounds pass has just pinned every
 position to `lo`, or contradicted, whatever the aliasing. The comment
-(`all_equal.cc:238–244`) says why the old test was wrong. Until #1180 the pass
+(`all_equal.cc:348–353`) says why the old test was wrong. Until #1180 the pass
 tested `state.has_single_value(vars[0])` after both passes, but either pass
 can fix `vars[0]` part-way through while another position is left unequal to
 it, and the constraint was then switched off with its variables unequal
@@ -301,8 +312,7 @@ answer from `on_change` is exact here, not an overstatement.
 
 ### Robustness and limits
 
-**Unbounded domains.** Fine on distinct variables: nothing walks values. Two
-repeated-variable shapes cost their width; see below.
+**Unbounded domains.** Fine: nothing walks values.
 
 **Negative values and zero.** Tested: the random shapes in `all_equal_test`
 start anywhere in `−3..5`, and the root probe's domains span `−3..4`.
@@ -314,40 +324,18 @@ start anywhere in `−3..5`, and the root probe's domains span `−3..4`.
   (`probes/aecheck.cc`, mode `alias`) finds GAC on all 6,000 random aliased
   instances, seeds 1 and 2, at `0a5b4ec6`. At `c9ceea25`, before #1180, 1 and
   8 of them stopped short of GAC, because of the bug.
-- ***A same-sign repeat with different offsets costs its width.*** `{x, x + 1}`
-  is unsatisfiable, and nothing notices at once. Each call moves both of `x`'s
-  bounds in by one, until the domain empties.
-  - Over `x ∈ 0..W`, `{x, x + 1}` and `{x, y, x + 1}` take W/2 + 1
-    propagations to fail (50,001 at W = 10⁵), and `{x, x + 2}` takes
-    W/4 + 1 (25,001) (`probes/aliaswide.cc`, at `0a5b4ec6`).
-  - **Before #1180 it was worse: at even W it gave wrong answers.** After
-    W/2 calls, `x` was fixed at W/2 mid-call, the propagator disabled itself,
-    and `{x, x + 1}` reported every value of the free `y` as a solution:
-    100,001 of them at W = 10⁵ on `c9ceea25`. At odd W the domain emptied
-    first, and the answer was right.
-  - The root probe's `aliasoffs` mode (repeats with `+1` views and offsets
-    in `−2..2`) finds GAC on all 6,000 instances at `0a5b4ec6`, with every
-    unsatisfiable one failed at the root.
-- ***An opposite-sign repeat is not `bounds(Z)`.*** `{x, c − x}` forces
-  `2x = c`, but the bounds pass sees two variables with the same bounds and
-  the hole pass sees two images of one domain.
-  - With `x ∈ 0..W`, `{x, W − x}` prunes nothing at the root, although only
-    W/2 is supported. Search then tries every value: 1,002 recursions at
-    W = 1,000 (2,003 in `probes/aliaswide.cc`, which also enumerates a free
-    `y`).
-  - The unsatisfiable `{x, W + 1 − x}` takes 100,001 recursions to refute at
-    W = 10⁵.
-  - The root probe's `aliasviews` mode (`±1` views over repeated variables)
-    finds `bounds(Z)` failing on 455 and 446 of 3,000 instances (seeds 1 and
-    2), and 293 and 318 unsatisfiable instances not failed at the root, at
-    `0a5b4ec6`. At `c9ceea25`, with the bug on top, it was 871 and 842, and
-    679 and 694.
-  - It stays sound: once `x` is fixed, `lo > hi` and the pass contradicts.
-    Before #1180 the two-position `{x, c − x}` was sound too, but a third
-    position gave wrong answers: `{x, y, 2 − x}` over `x ∈ 0..3`, `y ∈ 1..5`
-    reported `(1, 1)` and `(1, 2)` on `c9ceea25`, where only the first is a
-    solution; at `0a5b4ec6` it reports `(1, 1)` alone (`probes/disable.cc`,
-    case `j`).
+- *A repeat through a view* is decided at the root since #1154: over
+  `x ∈ 0..W` with W = 10⁵, `{x, x + 1}`, `{x, y, x + 1}` and `{x, x + 2}` fail
+  before the first propagation, where they took 50,001, 50,001 and 25,001
+  (`probes/aliaswide.cc`), and the unsatisfiable `{x, W + 1 − x}` fails there
+  too, where it took 100,001 recursions.
+  - The root probe's `aliasoffs` and `aliasviews` modes (repeats with offsets in
+    `−2..2`, and with `±1` views) find GAC on all 3,000 instances each at seed 1,
+    with every unsatisfiable one failed at the root. Before, `aliasviews` had
+    `bounds(Z)` failing on 455 of them, and 293 unsatisfiable ones not failed at
+    the root.
+  - Before #1180 such repeats also gave wrong answers, as recorded under [Known
+    limitations](#known-limitations).
 - *Front ends:* MiniZinc cannot produce a view, so `all_equal([x, x + 1])`
   arrives with an auxiliary variable and an `int_lin_eq`. It fails correctly,
   in 1,001 propagations over `0..1000`, as the two constraints hand the bound
@@ -361,7 +349,8 @@ start anywhere in `−3..5`, and the root probe's domains span `−3..4`.
 
 **Overflow.** `hi + 1_i` in the upper-bound push goes through
 `Integer::operator+`, which throws `IntegerOverflow` rather than wrap. A bound
-at `±2⁶¹` plus one is still in range. Nothing else here does arithmetic.
+at `±2⁶¹` plus one is still in range. So is the difference of two view offsets,
+each within `±(2⁶⁰ − 1)`, that rule 5 takes. Nothing else here does arithmetic.
 
 ### Interval efficiency
 
@@ -387,7 +376,7 @@ per-value iterators.
      `in_domain`, also 5,150, 20,300 and 80,600 iterations
      (`tmp/fd-codex-1005/small/probes/cmpcount.cc`: verbatim copies of the
      helpers, counting only the scans of `A`). The real one-value loop
-     (`all_equal.cc:179–183`) does not skip the variable being pruned, so with
+     (`all_equal.cc:289–293`) does not skip the variable being pruned, so with
      `vars = {B, A}` it also scans `B`'s live domain first, which gains a hole
      per removal: about double those counts. The whole root call grows the same
      way: on the two-value-run shape the family's own propagation time is 29,
@@ -400,9 +389,6 @@ per-value iterators.
      `contains_any_of` would shorten the two-value-run scans; `contains`,
      behind `in_domain`, is not in that patch, so measuring #1160 should
      include this consumer and the one-value path.
-
-   The width hazard is not a walk but a call count: a same-sign repeat with
-   offsets makes about W/2 calls (above).
 2. **The reason side.** One literal per inference: an order literal, an
    equality literal or a range literal, never one per value. The witness search
    is per interval (above). Reasons are `ExplicitReason`s built at the
@@ -426,9 +412,9 @@ per-value iterators.
      so one range removal of the whole middle.
 
    Neither varies the number of variables past three, a view, a mixed witness
-   (the split path) or a repeat. The width-proportional repeat is invisible to
-   the per-call guard, which counts values walked per call, as it is for
-   `increasing`.
+   (the split path) or a repeat. A repeat that costs calls rather than work
+   per call is invisible to the per-call guard, so `all_equal_test` counts
+   propagations for those instead (`run_wide_repeats_test`).
 
    The `AllEqual/holes` row's comment was stale until #1396 corrected it. It
    said the pass "then walks each interval a value at a time" and that the row
@@ -437,7 +423,9 @@ per-value iterators.
 
 ## Inference catalogue
 
-Four rules. A conflict is not a fifth rule. It arises in two ways:
+Four propagator rules, and a fifth that runs once at the root if a variable is
+repeated. A conflict in the propagator is not a rule of its own. It arises in two
+ways:
 - when `lo > hi`, a bounds push fails on some variable;
 - when the intersection is empty, the removals empty a domain.
 
@@ -447,7 +435,7 @@ as for a successful inference. Measured at `Inferences` on `x ∈ 0..2`,
 two lines: a plain `a >= 1;` under `% asserting contradiction`, and
 `a >= 1::backtrack:;` under `% backtracking`.
 
-Three facts hold for every rule.
+Three facts hold for the four propagator rules, and the first for the fifth too.
 
 **One wire form.** `hints::AllEqual`, `(constraint_id <id>)`, with no subhint
 and no payload. Every `a` line from the family in every probe has that form.
@@ -480,7 +468,7 @@ literal in the clause names.
 - **Infers** — `v[i] ≥ lo` for every `v[i]` below it, where `lo` is the
   largest lower bound at entry.
 - **Fires when** — any variable changes, in the bounds pass.
-- **Strength** — `GAC` on distinct variables, together with rules 2 to 4,
+- **Strength** — `GAC`, together with rules 2 to 4, and rule 5 if a variable is repeated,
   since #1180 fixed the entailment test. At `0a5b4ec6` the root probe
   (`probes/aecheck.cc`) finds GAC on every instance:
   - 6,000 each (seeds 1 and 2) with distinct plain variables, with constant
@@ -490,12 +478,11 @@ literal in the clause names.
 
   At `c9ceea25`, before #1180, the same probe found GAC failing on 9 and 12
   distinct-variable instances and on 97 and 96 with views, every one
-  through the bug. An opposite-sign repeat is not `bounds(Z)`; see
-  [Robustness](#robustness-and-limits). `all_equal_test` also checks GAC at
+  through the bug. `all_equal_test` also checks GAC at
   every node. Its initial domains are intervals, apart from five fixed holey
   shapes (`run_holes_test`, `run_mixed_witness_test`, and since #1180
   `run_disable_test`'s `holey_first_unsat`, `holey_first_sat` and
-  `holey_first_three`, `all_equal_test.cc:492–494`), but its brancher makes
+  `holey_first_three`, `all_equal_test.cc:540–542`), but its brancher makes
   holes: `reject_random_interval` rejects an
   interior interval, so later nodes see holey domains. A probe with the same
   branching pair (`variable_order::random(p, s)`,
@@ -622,6 +609,32 @@ literal in the clause names.
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.`
 
+### Rule: repeated-variable
+
+(Rule 5, in an initialiser, once per later position over a variable.)
+
+- **Infers** — for positions `i < j` over one underlying `u`, with offsets `cᵢ`
+  and `cⱼ`: a contradiction, if the signs agree and the offsets do not, or if the
+  signs differ and `cⱼ − cᵢ` is odd; otherwise, if the signs differ,
+  `u = ±(cⱼ − cᵢ) / 2`. Nothing for a plain repeat.
+- **Fires when** — at the root.
+- **Strength** — decides the pair outright.
+- **Algorithm** — constant time per repeat.
+- **Why it is true** — `u + cᵢ = u + cⱼ` needs equal offsets, and
+  `u + cᵢ = −u + cⱼ` is `2u = cⱼ − cᵢ`.
+- **Proof technique** — `pol`: the sum of the pair equalities' halves from `i` to
+  `j − 1`, each in its deview form, in which every position between cancels. With
+  the same sign, one direction's sum is `0 ≥ 1`. With opposite signs, each
+  direction's sum is divided by 2 and added to the definition of the order atom
+  it bounds `u` by, giving a unit clause; the conclusion is RUP from the two.
+- **Reason** — none.
+- **Hint** — `hints::AllEqual`: `originator`.
+- **Offline reconstructibility** — `offline`.
+- **Proof size** — at most two `pol`s of `j − i` rows and one RUP.
+- **Gaps** — `None.`
+- **Tightness** — by hand: summing the wrong direction, or leaving out the
+  division, makes VeriPB reject `all_equal_test`'s repeated shapes.
+
 ## Evidence
 
 ### Tests
@@ -642,16 +655,19 @@ literal in the clause names.
     under plain `solve_for_tests`, so enumeration and the proof but no
     consistency check;
   - since #1180, bare lane only, `run_disable_test`
-    (`all_equal_test.cc:330`, called at 492–507): brute-forced shapes whose
+    (`all_equal_test.cc:332`, called at 540–566): brute-forced shapes whose
     positions are `±var + offset` over listed domains. `holey_first_unsat`,
-    `holey_first_sat` and `holey_first_three` (`vars[0]` holey at the root)
-    run under `solve_for_tests_checking_gac`; `offset_repeat` and
+    `holey_first_sat` and `holey_first_three` have `vars[0]` holey at the root,
+    over distinct variables; `offset_repeat` and
     `offset_repeat_holey` (`{x, y, x + 1}` over intervals and with
     `x ∈ {−1, 0, 1, 2, 4, 5}`), `negated_repeat` (`{x, y, 2 − x}`) and
     `{x, x + 1}` with a free `y` over `0..W` at W = 2, 10 and 11 (11 is the
-    control the old code passed) run as enumeration and proof only;
-  - since #1180, bare lane only, `run_search_holes_test` (`:368`, called at
-    509–513): the audit's search-fuzz trials 437 and 933 and the MiniZinc
+    control the old code passed) repeat a variable. Since #1154 every shape is
+    GAC-checked, and there are seven more repeats and 20 random ones per run;
+  - since #1154, bare lane only, `run_wide_repeats_test`: four repeats over
+    `0..100000`, which must take no more than 10 propagations;
+  - since #1180, bare lane only, `run_search_holes_test` (`:416`, called at
+    576–580): the audit's search-fuzz trials 437 and 933 and the MiniZinc
     model, with `NotEquals` and `LinearLessThanEqual` beside the `AllEqual`,
     under a fixed `in_order` / `smallest_first` branching, since the harness's
     random brancher may not reach the bug. It calls `solve_with` directly, so
@@ -699,11 +715,6 @@ check the same thing.
 - **A far witness over a wide domain,** which is where a multi-hop RUP would
   fail if it were going to. The test's chains are at most four variables
   long, and its widest domain is 21 values (`run_mixed_witness_test`).
-- **Any repeat over a wide domain.** Since #1180, offset and opposite-sign
-  repeats are posted (`x + 1`, `2 − x`), over at most 12 values; the
-  duplicate shapes are plain variables over `1..7`.
-- **The consistency of the repeated shapes**, deliberately: the duplicate runs
-  and the repeated `run_disable_test` shapes check no level.
 - **Real instances:** none ported.
 
 ### Benchmarks and examples
@@ -853,10 +864,6 @@ where VeriPB answered `The given solution is conflicting with constraint …`.
 
 ### Known limitations
 
-- **A repeated variable through offsets or an opposite-sign view** is either
-  slow to fail (`{x, x + 1}`: W/2 calls) or not `bounds(Z)` (`{x, c − x}`: no
-  root pruning, and W search nodes to refute when unsatisfiable). Only the C++
-  API can post one.
 - **No faster than `n − 1` `Equals`** on the one benchmark measured, despite
   far fewer calls.
 - **A reified `all_equal` from MiniZinc** is decomposed pairwise by the
@@ -954,18 +961,7 @@ every shape below gives the right answer at `0a5b4ec6` (see [Re-audit,
    Also correct the class comment's "achieves GAC in a single propagator
    pass" (not over holes, and not on repeats) and the code comment on the
    test. Trivial. Filed as #1153 (bug, wrong answers).
-2. **Decide repeated variables at install.** Every position is `s·u + c` for
-   an underlying `u`, and two positions over one `u` fix everything between
-   them:
-   - with the same sign, the offsets must agree, or the constraint is
-     unsatisfiable, so contradict at once; if they agree, drop the duplicate;
-   - with opposite signs, `2u = c₂ − c₁` fixes `u`, or is unsatisfiable when
-     odd, so post the unary constraint.
-
-   After that, every position is a distinct variable, and the propagator is
-   GAC. This is the same fix `increasing` needs (#1144), and simpler here
-   because equality decides every repeat outright. Untested. Small; it buys
-   robustness on shapes only the C++ API reaches. Filed as #1154.
+2. **Decide repeated variables at the root** (#1154). **Done**, as rule 5.
 3. **Find out why the class is not faster than the chain.** The profile points
    at copying and intersecting every domain on every call once any has a hole,
    even when one value changed. Maintaining the intersection, or skipping the
@@ -983,9 +979,7 @@ every shape below gives the right answer at `0a5b4ec6` (see [Re-audit,
      is removed "one value at a time", and cites `all_equal.cc:95` for the
      bounds pass.
 5. **Widen the audit lane.** Add rows with more than three variables, a mixed
-   witness, a view, and a same-sign repeat over the full width. The repeat
-   would pass, since the guard counts values walked per call; it wants a
-   propagation-count check instead, which `increasing`'s row would want too.
+   witness, and a view.
 6. **XCSP3 `allEqual` over expressions.** Post each tree through the existing
    intension path to an auxiliary or a view, then `AllEqual`. Small; no corpus
    evidence that it is needed.

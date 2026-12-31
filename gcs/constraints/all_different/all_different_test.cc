@@ -51,6 +51,7 @@ using namespace gcs::test_innards;
 enum class Level
 {
     GAC,
+    StagedGAC,
     BC,
     VC
 };
@@ -59,10 +60,31 @@ auto level_label(Level level) -> string
 {
     switch (level) {
     case Level::GAC: return "";
+    case Level::StagedGAC: return "staged";
     case Level::BC: return "bc";
     case Level::VC: return "vc";
     }
     throw NonExhaustiveSwitch{};
+}
+
+// GAC AllDifferent only runs its staged propagator when variables times values is
+// at least 256, and the reference solutions here come from brute force, which
+// cannot cope with a scope that big. So make a small scope big by adding more
+// variables, each fixed to a value that nothing else can take. They change no
+// solution and take no search, but they are in the scope, as constants and as
+// variables that are fixed before the constraint is posted (#1023).
+//
+// Fourteen is enough even for a scope that is otherwise six copies of one value.
+constexpr int n_padding_for_staging = 14;
+
+auto padding_for_staging(Problem & p) -> vector<IntegerVariableID>
+{
+    vector<IntegerVariableID> result;
+    for (int i = 0; i < n_padding_for_staging; ++i) {
+        auto value = Integer{100 + i};
+        result.push_back(0 == i % 2 ? constant_variable(value) : p.create_integer_variable(value, value));
+    }
+    return result;
 }
 
 auto run_all_different_test(bool proofs, Level level, const ViewWrapConfig & view_cfg, variant<int, pair<int, int>> v1_range,
@@ -134,11 +156,40 @@ auto run_all_different_test(bool proofs, Level level, const ViewWrapConfig & vie
             });
     }
     else {
-        p.post(AllDifferent{vector<IntegerVariableID>{v1, v2, v3, v4, v5, v6}});
+        vector<IntegerVariableID> vars{v1, v2, v3, v4, v5, v6};
+        if (level == Level::StagedGAC)
+            for (const auto & v : padding_for_staging(p))
+                vars.push_back(v);
+        p.post(AllDifferent{vars});
         solve_for_tests_checking_gac(p, proof_name, expected, actual, tuple{v1, v2, v3, v4, v5, v6});
     }
 
     check_results(proof_name, expected, actual);
+}
+
+// Nothing above can tell whether the padding really does switch staging on, and
+// it would stop doing so if the threshold went up. A staged propagator whose first
+// stage removes something asks to be run again before it does the rest, but one
+// that is not staged does everything at once, so count how often it runs.
+auto run_staging_happens_test() -> void
+{
+    auto propagations_at_root = [](bool padded) {
+        Problem p;
+        vector<IntegerVariableID> vars{constant_variable(3_i)};
+        for (int i = 0; i < 5; ++i)
+            vars.push_back(p.create_integer_variable(1_i, 6_i));
+        if (padded)
+            for (const auto & v : padding_for_staging(p))
+                vars.push_back(v);
+        p.post(AllDifferent{vars});
+        return solve_with(p, SolveCallbacks{.trace = [](const CurrentState &) -> bool { return false; }}).propagations;
+    };
+
+    auto without = propagations_at_root(false), with = propagations_at_root(true);
+    println(cerr, "all_different staging: {} propagations without padding, {} with", without, with);
+    if (without != 1 || with != 2)
+        throw UnexpectedException{"all_different staging: expected one propagation without padding and two with. Either the padding no longer "
+                                  "switches on staged GAC, so that nothing in this lane tests it, or its first stage no longer asks to be run again"};
 }
 
 // AllDifferent with the same variable in two positions is unsatisfiable
@@ -242,12 +293,15 @@ auto main(int argc, char * argv[]) -> int
     establish_and_announce_seed(argc, argv);
 
     // The consistency level is the first non-flag argument, "gac" (the default),
-    // "bc" or "vc"; --view-* flags may follow.
+    // "staged" (which is GAC on a scope big enough to be staged), "bc" or "vc";
+    // --view-* flags may follow.
     auto level = Level::GAC;
     for (int i = 1; i < argc; ++i) {
         string a = argv[i];
         if (! a.starts_with("--")) {
-            if (a == "bc")
+            if (a == "staged")
+                level = Level::StagedGAC;
+            else if (a == "bc")
                 level = Level::BC;
             else if (a == "vc")
                 level = Level::VC;
@@ -330,6 +384,9 @@ auto main(int argc, char * argv[]) -> int
             run_alldiff_aliased_views_test(proofs);
         }
     }
+
+    if (level == Level::StagedGAC)
+        run_staging_happens_test();
 
     return EXIT_SUCCESS;
 }

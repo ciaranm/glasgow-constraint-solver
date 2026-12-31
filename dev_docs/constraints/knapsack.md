@@ -8,8 +8,8 @@
 > declared them from 0 in `fzn_knapsack.mzn`, and negative items, which XCSP3
 > allows, an abort from XCSP3; a negative weight or profit was an abort too
 > until #1447 made it `s UNSUPPORTED`), #1340
-> (the interior-value pass walks every value of each total and scans every
-> terminal state for it: quadratic in a wide item), #1334 (`PerCall` dropped
+> (the interior-value pass walked every value of each total and scanned every
+> terminal state for it; fixed since), #1334 (`PerCall` dropped
 > coefficients past the end of the item list without a word; fixed by
 > #1447), #1341 (the
 > MiniZinc Challenge's `multi-knapsack` models spend 43 to 125 s and up to 25 GB
@@ -64,10 +64,8 @@ Four things to know before touching it.
   optimum, above 10,000) spend 125 s and 43 s in the root with proofs off, at a
   peak of 25 GB and 8.7 GB, and with proofs on wrote 41 GB and 48 GB of proof
   before being killed (#1341). Gecode, by the linear decomposition, proves the
-  2019 instance optimal in 0.86 s. Within one call, the totals' interior-value
-  pass costs the width of the total times the number of terminal states
-  (#1340), and a capacity declared near the top of the range makes even a
-  one-item model unusable.
+  2019 instance optimal in 0.86 s. The totals' interior-value
+  pass no longer depends upon how wide a total is declared (#1340).
 - **The two strategies trade proof size against checking time, and neither
   dominates.** On `knapsack_bench`'s four instances `Upfront`'s proofs are 3.0
   to 5.9 times smaller in bytes and are written 2.0 to 3.3 times faster, but take 1.10 to
@@ -109,11 +107,11 @@ row has one coefficient per item, that every coefficient is non-negative, and
 that every item and every total has a non-negative initial lower bound. Each
 failure throws `InvalidProblemDefinitionException`. The constructor checks the
 shape and the signs of the coefficients (`check_knapsack_arguments`,
-`knapsack.cc:69-82`, called at `:90` and `:97`, since #1447), and that every
+`knapsack.cc:68-81`, called at `:90` and `:97`, since #1447), and that every
 coefficient lies in `±(2⁶⁰ − 1)` (`innards::require_bounded`, `:89`, `:96`),
 throwing `IntegerOverflow` for that; `prepare()` checks the items' and totals'
 lower bounds (`knapsack.cc:632`, `:636`). `Upfront` also repeats every check in
-`knapsack_upfront_prepare` (`knapsack_upfront.cc:862–888`). The
+`knapsack_upfront_prepare` (`knapsack_upfront.cc:871–897`). The
 two-total constructor is `Knapsack({weights, profits}, vars, {weight,
 profit})`.
 
@@ -124,7 +122,7 @@ profit})`.
   malformed `.scp` is refused as the reader posts it, as `cake_pb_cp` refuses
   it. The checks on the initial domains stay in `prepare()`. Until then
   `Upfront` required each row to have exactly `n` entries
-  (`knapsack_upfront.cc:871–873`), and `PerCall` did not check: a longer
+  (`knapsack_upfront.cc:880–882`), and `PerCall` did not check: a longer
   row's extra coefficients were silently ignored, and a shorter row threw
   `std::out_of_range` from an `.at()` read that nothing catches
   (`knapsack.cc:652`, in `define_proof_model`, with proofs on; `:140`, in the
@@ -254,7 +252,7 @@ status and solution set together.
   aborts on a negative weight (32) or a negative domain value (24); a negative
   profit aborted the same way, since `prepare()`'s coefficient check covered
   every row. Since #1447 the coefficient check is in the constructor
-  (`knapsack.cc:79-82`), so a negative weight or profit is now `s UNSUPPORTED`
+  (`knapsack.cc:78-81`), so a negative weight or profit is now `s UNSUPPORTED`
   (exit 1) and a negative domain value still aborts, each checked on a
   two-item probe at `fffade10`; the sweep was not re-run. Every instance posts plain `<knapsack>`
   elements; none is inside a `<group>`, which crashed the parser when this
@@ -308,7 +306,7 @@ and what `--prove` gives, a constant or a view total threw
 `UnimplementedException`** the first time a cap-exceeded or lower-bound `pol`
 named its bound. #1229, filed 2026-10-03, said "with proofs on" without the
 level. The helpers that name that bound (`add_bound_p_term_to`,
-`knapsack.cc:127`; `add_bound_p_term`, `knapsack_upfront.cc:517`; both are
+`knapsack.cc:126`; `add_bound_p_term`, `knapsack_upfront.cc:516`; both are
 reached only from the `Off` paths) now add a view's bound literal through
 `PolBuilder::add_for_literal`, as for a plain variable, and skip a constant,
 whose term the row folded into its degree. (The bound term turns out not to be
@@ -340,10 +338,10 @@ not wanted until a model needs one.
   a `k = 1` copy of `Upfront`'s, adapted rather than called (its comments say
   "mirrors Knapsack"); see [`bin_packing.md`](bin_packing.md), which owns the
   copy, and the design note [`bin-packing.md`](../bin-packing.md). That copy
-  has this family's interior-value pass shape (`bin_packing.cc:778–781` walks
-  every value of a load and scans the terminal states for those inside its
-  bounds, as in #1340; `bin_packing.md` measures it) and its stranded
-  temporary level on failure (`bin_packing.cc:762–764` calls
+  calls the same `values_left_by_reaching()` (`innards/reached_values.hh`) for
+  the values of a load that no terminal reaches (#1340), and has this family's
+  stranded
+  temporary level on failure (`bin_packing.cc:753–755` calls
   `contradiction()` before `forget_proof_level`). The
   `proof_strategy` tags are shared with `Regular` and `BinPacking`.
   `subset_sum_strengthening` is **not** this family's: nothing here calls it.
@@ -374,7 +372,7 @@ For each row `x`:
 ```
 
 written by `model.add_labelled_constraint(…, sum == totals[x])`
-(`knapsack.cc:658–660`; `knapsack_upfront.cc:937–938`, identical). It is
+(`knapsack.cc:658–660`; `knapsack_upfront.cc:946–947`, identical). It is
 **definitional**: nothing but the equalities. Neither strategy adds anything to
 the OPB; every flag lives in the proof. (A view item or total brings the
 shared view rows described under Size below, some written alongside these
@@ -480,7 +478,7 @@ interior-value and terminal `pol`s (rules 3 to 6). The labels are cake's, by
 ### Cake conformity
 
 Two chain cases, `knapsack_sat` and `knapsack_unsat`, both `none`
-(`verified_encodings/scp_cases/CMakeLists.txt:806–807`); both pass the full
+(`verified_encodings/scp_cases/CMakeLists.txt:800–801`); both pass the full
 workflow-2 chain at `86caad24` (`tmp/fd-dd/knapsack/chain/`). The family's four
 rows are label for label and term for term the rows cake writes (in a different
 term order); `opbdiff --match-labels` differs only on the shared 0/1 variable
@@ -506,7 +504,7 @@ neither the solver nor cake writes. Both corrected by #1396.
   under the reason. Layer numbers count unfixed items only, so the same name
   means a different prefix at another node; the tracker's `f[<id>]` keeps the
   flags apart. Nothing a later step needs is deleted.
-- **`Upfront`, at the root** (the initialiser, `knapsack_upfront.cc:968–972`,
+- **`Upfront`, at the root** (the initialiser, `knapsack_upfront.cc:977–981`,
   only at `AssertionLevel::Off`): for every state of the static diagram and
   every phantom, flags `kpup_<i>_<x>_<w>`, `kpdn_<i>_<x>_<w>` (shared by the
   states of layer `i` with coordinate `w`) and `kpat_<i>_<w…>` or
@@ -516,7 +514,7 @@ neither the solver nor cake writes. Both corrected by #1396.
   ([`knapsack.md`](../knapsack.md), "Top-level scaffolding"). **During
   search**, each call writes `¬kpat` lemmas for states it finds dead, and
   `¬kpdn` lemmas for last-layer coordinates below a total's lower bound
-  (`DeadCache::dead_g_dn`, `knapsack_upfront.cc:702–706`), at
+  (`DeadCache::dead_g_dn`, `knapsack_upfront.cc:701–705`), at
   `ProofLevel::Current`, recorded in the backtrackable `DeadCache` so that a
   subtree writes each at most once, plus its `pol`s and terminal lines at
   `ProofLevel::Temporary`. The cache and the `Current` lines are undone by the
@@ -534,8 +532,8 @@ neither the solver nor cake writes. Both corrected by #1396.
 - **A failure strands the call's temporary lines.** Both strategies take
   `t = temporary_proof_level()` on entry and call `forget_proof_level(t)` on
   the way out, but an `infer` that fails, or `contradiction()`, unwinds past
-  the forget (`knapsack.cc:471`, `:603–604`; `knapsack_upfront.cc:753–755`,
-  `:836–837`). Not unsound: the lines are swept by the next forget of that
+  the forget (`knapsack.cc:470`, `:603–604`; `knapsack_upfront.cc:752–754`,
+  `:845–846`). Not unsound: the lines are swept by the next forget of that
   level. It breaks the rule `inference_tracker.hh:782–794` states, that the
   code which opens a temporary level closes it, and leaves a failing call's
   diagram live until then, which costs checking time (by code reading; not
@@ -552,7 +550,7 @@ the sum of every item's largest contribution (`compute_caps`, through
 `WideSum::narrow_or_throw`), and builds the static diagram by forward
 reachability from the zero vector over the **initial** item domains, capped but
 not intersected with the totals' initial bounds (`build_static_dag`,
-`knapsack_upfront.cc:139–167`). That costs `Σ_i |DAG[i]| · |dom(vars[i])|`
+`knapsack_upfront.cc:138–166`). That costs `Σ_i |DAG[i]| · |dom(vars[i])|`
 steps of `k` additions and a `std::set` insertion each, and the diagram is held
 for the whole search, with or without a proof. The not-intersected choice is
 deliberate: the per-call cap-exceeded `pol` needs a flag for the over-bound
@@ -621,12 +619,9 @@ work of #966 did not touch it.
 bounded by `Π_x (reachable range of row x's partial sum + 1)`, the reachable
 range at layer `L` being at most `min(ub(totals[x]) − committed_x, Σ_{i ≤ L}
 c_xi · ub(vars[i]))`, the sum running over the items up to and including that
-layer's. A wide item or a wide reachable sum is a wide layer. A wide total
-whose reachable range is small costs only the per-value pass in [Interval
-efficiency](#interval-efficiency), but that pass is per value of the declared
-domain: one 0/1 item against a total in `0..2⁶⁰ − 1` never finished its root
-call in 120 s with proofs off, under either strategy, where a total in `0..10⁹`
-takes 15 to 16 s (the fact-check's `edge.cc`, cases 8 and 9).
+layer's. A wide item or a wide reachable sum is a wide layer. The declared
+width of a total costs nothing by itself since #1340: until then, one 0/1 item
+against a total in `0..2⁶⁰ − 1` did not finish its root call in 120 s.
 
 **Negative values and zero.** Zero is ordinary everywhere (a zero coefficient,
 an item or total at 0, `n = 0`). Negatives are refused: a negative coefficient
@@ -672,7 +667,7 @@ though `x = 0` is the answer (`robust/ovf.cc`). Without a proof `Upfront` falls
 back to `PerCall` here, so that is the per-call DP either way. With a proof,
 `PerCall` stops writing the model (the OPB row cannot be written), and
 `Upfront` throws the same product overflow earlier, in `compute_caps`
-(`knapsack_upfront.cc:119`). `Upfront`'s caps go through `WideSum`, and its
+(`knapsack_upfront.cc:118`). `Upfront`'s caps go through `WideSum`, and its
 fallback is described under [Options](#options).
 
 ### Interval efficiency
@@ -684,32 +679,27 @@ costs anything.
 
 1. **The propagation side.**
    - *Forward pass, per state of the previous layer, per value of the item*
-     (`each_value_mutable`, `knapsack.cc:168`, `knapsack_upfront.cc:594`): the
+     (`each_value_mutable`, `knapsack.cc:167`, `knapsack_upfront.cc:593`): the
      DP's edges. A genuine per-value support scan, with no interval structure
      to exploit; its cost is the item's width times the layer's states.
-   - *Unsupported-value scans, per value of the item* (`knapsack.cc:358`,
-     `:548`; `knapsack_upfront.cc:676`, `:830`): one pass each, bounded by the
+   - *Unsupported-value scans, per value of the item* (`knapsack.cc:357`,
+     `:548`; `knapsack_upfront.cc:675`, `:839`): one pass each, bounded by the
      forward pass.
-   - *The interior-value pass, per value of each total, with a scan of the
-     terminal states for each value inside the new bounds* (`knapsack.cc:488–493`,
-     `knapsack_upfront.cc:772–775`): it walks every value of `totals[x]`'s
-     domain and runs `none_of` over every terminal state for those in
-     `[lo, hi]` (`PerCall`) or `(lo, hi]` (`Upfront`, whose test is `v > lo`),
-     so `|dom(totals[x])| + |dom(totals[x]) ∩ [lo, hi]| ·
-     |terminal|` per row. The first term is the width of the **declared** total
-     at the root, before the call's own bounds narrow it (one-off per call:
-     0.30 s at a width of 10⁷ for three 0/1 items, linear in the width, under
-     both strategies; `size/kwide.cc`); at a capacity of `2⁶⁰ − 1` the root
-     call does not finish. The second is quadratic when the terminal states are
-     as many as the total's values: one
-     item in `0..W` against a total in `0..W` takes 4.1 s at `W = 10⁴` under
-     `PerCall` and 5.9 s under `Upfront`, and did not finish in 300 s at `10⁵`.
-     With the total fixed instead, the same item is linear (1.05 s and 1.75 s
-     at `W = 10⁶`). Collecting each row's reachable values once and walking the
-     domain by intervals would make it one step per terminal state (#1340).
+   - *The interior-value pass, per terminal state* (`values_left_by_reaching()`
+     in `innards/reached_values.hh`, under both strategies): it sorts the
+     terminal states' coordinates for the row, and subtracts them from the
+     total's domain an interval at a time. Each run that is left between the new
+     bounds is one `not_in_range`. So it costs one step per terminal state and
+     per interval of the domain, whatever the width: a capacity of `2⁶⁰ − 1`
+     takes 0.2 ms at the root for three 0/1 items. Until #1340 it walked every
+     value of the total's declared domain and scanned every terminal state for
+     each value inside the bounds. One item in `0..W` against a total in `0..W`
+     took 4.2 s at `W = 10⁴` under `PerCall` and 5.9 s under `Upfront`, where it
+     now takes 0.011 s and 0.019 s; at `10⁵` it did not finish in 300 s, and now
+     takes 0.14 s and 0.22 s (`size/kwide.cc`).
    - *`Upfront`'s static diagram,* per value of each **initial** item domain,
      once, in `prepare()`.
-   Nothing here uses an interval primitive.
+   Only the interior-value pass uses an interval primitive.
 2. **The reason side.** Rules 3 to 7 use `generic_reason` over every item and
    total: each variable's bounds, or its value if fixed, plus one
    `not_in_range` per hole, so **one literal per run**, and found by walking
@@ -726,42 +716,26 @@ costs anything.
    a flag per partial-sum value, a transition per edge, a must-pick per
    state, a dead lemma per state, the terminal `pol`s per row and terminal
    state, and a conclusion per removed item value, of which there are no
-   more than the item's edges. The exception is rule 6, which writes one RUP
-   per value it removes from a total, and those values are per value of the
-   total's domain inside its new bounds, not per state: one 0/1 item with
-   coefficient `W` against a total in `0..W` has two terminal states and
-   removes `W − 1` values. Measured at `86caad24` on fataepyc-09,
-   2026-10-16 (`tmp/fd-codex-1015/knapsack/holes-proof/kholes.cc`,
-   enumerating): 331, 1,771 and 16,171 proof lines at `W` = 10, 100 and
-   1,000 under `PerCall` and 336, 1,776 and 16,176 under `Upfront`, all
-   verifying. That is 16 file lines per removed value under both, by line
-   type between `W` = 10 and 100:
-   - **rule 6's own:** 1, the RUP `totals[x] ≠ v ∨ ¬reason`;
-   - **the literal machinery, introducing the atoms it names:** 4 for the
-     equality atom `totals[x] = v` (2 `red`, 2 `core id`) and 8 for a new
-     order atom `totals[x] ≥ v + 1` (2 `red`, 2 `core id`, and its 2 chain
-     `pol`s to its neighbours, `names_and_ids_tracker.cc:1448`, with 2 more
-     `core id`);
-   - **the reason machinery:** 2, a RUP `totals[x] ≠ v ∨ totals[x] ∈ 1..W−1`
-     and its `core id`, which ties the value to the range literal that a
-     later reason uses to name the hole run;
-   - 1 `del` when the enumeration backtracks.
-
-   So 8 of the 16 are `core id` or `del` lines. [`bin_packing.md`](bin_packing.md)
-   counts the same 15 lines for its copy of this pass (4 `red`, 2 `pol`, 2
-   `rup`, 7 `core id`), and has no `del` because its fixture stops at the
-   root. So the proof is as wide as the diagram, which is as
-   wide as the items and the reachable sums, plus, under rule 6, as wide as
-   the totals' domains between their new bounds; every RUP line carries the
-   whole reason. There is no width gate, and no interval form to gate to:
+   more than the item's edges. Rule 6 writes one conclusion per run of
+   values it removes, and, when some run is longer than one value, two lines
+   per row per terminal state to put that state's bounds in order atoms. One
+   0/1 item with coefficient `W` against a total in `0..W` has two terminal
+   states and removes a run of `W − 1` values: enumerating it takes 192 proof
+   lines under `PerCall` and 187 under `Upfront` at each of `W` = 10, 100 and
+   1,000, all verifying. Before #1340 rule 6 removed one value at a time, at 16
+   lines each: 16,163 and 16,160 lines at `W` = 1,000. So the proof is as wide
+   as the diagram, which is as wide as the items and the reachable sums; every
+   RUP line carries the whole reason. There is no width gate, and no interval form to gate to:
    the per-value ban does not extend to what a proof emits, and here the
    proof follows the algorithm.
-4. **The audit lane.** One row, `Knapsack`, pinned `KnownTrip`
-   (`large_domain_audit_test.cc:783–787`): three 0/1 items and two totals in
-   `0..10⁹`, `PerCall`, proofs off. What trips is the interior-value pass
-   above. It does not vary the strategy, a wide item, a holey total, or proofs,
-   and the family has no row in `"Large domain proof sizes"`. A wide item is the
-   costlier hazard and is unprobed.
+4. **The audit lane.** Two rows, `Knapsack` and `Knapsack/upfront`, both
+   pinned `Clean`: three 0/1 items, two totals in `0..10⁹`, and one row of
+   coefficients with a value near the top of that range, so that the totals'
+   declared width and a run of unreached values inside the new bounds are both
+   wide. The first was a `KnownTrip` until #1340. Neither has a wide item, a
+   holey total or proofs, and the family has no row in `"Large domain proof
+   sizes"`. A wide item is a hazard the lane does not show: the diagram has an
+   edge for each of its values.
 
 ## Inference catalogue
 
@@ -888,7 +862,7 @@ assertions are 62 to 72% of all the proof's assertions under either strategy
 - **Fires when** — in the forward pass at item `i`'s layer, when every edge
   labelled `v` from every live state of the previous layer lands on a state
   whose partial sum exceeds some total's current upper bound
-  (`knapsack.cc:357–371`; `knapsack_upfront.cc:673–679`).
+  (`knapsack.cc:356–370`; `knapsack_upfront.cc:672–678`).
 - **Strength** — `partial` alone: the forward half of GAC on the items. With
   rule 7 it is GAC on the items (see rule 7).
 - **Algorithm** — the forward pass: per state, per value of the item, `k`
@@ -936,8 +910,8 @@ assertions are 62 to 72% of all the proof's assertions under either strategy
 
 - **Infers** — a contradiction.
 - **Fires when** — after the terminal filters (rule 5's lower bounds and rule
-  6's holes), no terminal state is left (`knapsack.cc:464–472`;
-  `knapsack_upfront.cc:750–756`).
+  6's holes), no terminal state is left (`knapsack.cc:463–471`;
+  `knapsack_upfront.cc:749–755`).
 - **Strength** — `partial`: it detects that no terminal state survives; if it
   fires the constraint has no solution in the current domains. Not every failure
   arrives here: when the forward pass
@@ -974,8 +948,8 @@ assertions are 62 to 72% of all the proof's assertions under either strategy
 
 - **Infers** — `totals[x] ≥ committed_x + min_w w[x]` and `totals[x] ≤
   committed_x + max_w w[x]`, over the surviving terminal states `w`, for every
-  row, in one `infer_all` with rule 6 (`knapsack.cc:474–518`;
-  `knapsack_upfront.cc:762–800`; `committed` is 0 under `Upfront`).
+  row, in one `infer_all` with rule 6 (`knapsack.cc:473–518`;
+  `knapsack_upfront.cc:761–809`; `committed` is 0 under `Upfront`).
 - **Fires when** — the terminal set is non-empty and some bound moves.
 - **Strength** — `bounds(D)` on the totals alone: each new bound is the
   coordinate of a surviving terminal state, which is a support in the current
@@ -1020,35 +994,35 @@ assertions are 62 to 72% of all the proof's assertions under either strategy
 
 ### Rule: total-holes
 
-- **Infers** — `totals[x] ≠ v` for each value `v` strictly inside the new
-  bounds that no surviving terminal state reaches, in the same `infer_all`.
+- **Infers** — `totals[x] ∉ [lo, hi]` for each run of values strictly inside the
+  new bounds that is in the total's domain and that no surviving terminal state
+  reaches, in the same `infer_all`. A run of one value is `totals[x] ≠ v`.
 - **Fires when** — as rule 5.
 - **Strength** — `partial` alone: it removes every unsupported value strictly
   inside the totals' new bounds. With rule 5, `GAC` on the totals.
-- **Algorithm** — **a walk of every value of the total's current domain, and
-  for each value inside the new bounds a scan of every terminal state**
-  (`none_of`): `|dom(totals[x])| + |dom(totals[x]) ∩ [lo, hi]| · |terminal|`
-  per row, so `O(|dom(totals[x])| · |terminal|)` at worst.
-  See [Interval efficiency](#interval-efficiency) and #1340.
+- **Algorithm** — sort the terminal states' coordinates, and subtract them from
+  the domain by intervals: `O(|terminal| log |terminal| + intervals)` per row.
+  See [Interval efficiency](#interval-efficiency).
 - **Why it is true** — as rule 5.
-- **Proof technique** — `RUP`, after rule 5's terminal `pol`s: with the
-  negated conclusion fixing the total at `v`, each surviving terminal state's
-  `≥` or `≤` line is falsified unless its coordinate is `v`, and none is.
+- **Proof technique** — `RUP`, after rule 5's terminal `pol`s. For one value,
+  the negated conclusion fixes the total's bits at `v`, and each surviving
+  terminal state's `≥` or `≤` line is falsified unless its coordinate is `v`,
+  and none is. For a longer run it fixes only order atoms, which those lines do
+  not mention. So when any run is longer than one value, each terminal state
+  also gets `¬flag ∨ totals[x] ≥ w` and `¬flag ∨ totals[x] < w + 1`: by `RUP`
+  under the reason in `PerCall`, whose partial sums leave out the fixed items,
+  and by `pol` in `Upfront`, whose sums do not.
 - **Reason** — `generic_reason`.
-- **Assertion** — `totals[x] ≠ v ∨ ¬reason`. Measured, the same instance:
+- **Assertion** — `totals[x] ∉ [lo, hi] ∨ ¬reason`. Measured, the same instance:
   ```
   a 1 ~i[t][eq4] 1 ~i[x][ge0] 1 i[x][ge2] 1 ~i[y][ge0] 1 i[y][ge2] 1 ~i[t][ge1] 1 i[t][ge10] >= 1::knapsack:((constraint_id _1));
   ```
 - **Hint** — as rule 3.
 - **Offline reconstructibility** — `offline`.
-- **Proof size** — one RUP of `O(n + k + h)` literals per removed value, on
-  top of rule 5's lines. Around it, the first use of each `totals[x] ≠ v`
-  introduces its equality atom and an order atom (12 lines with their
-  `core id`s), and the reason machinery links the value to a hole-run range
-  literal (2 lines). That makes 16 file lines per removed value in the
-  probe's run of consecutive removals, a `del` included; it is per value of
-  the total's domain rather than per state ([Interval
-  efficiency](#interval-efficiency), item 3).
+- **Proof size** — one RUP of `O(n + k + h)` literals per run removed, on top of
+  rule 5's lines and the definitions of the atoms it names, plus the two lines
+  per terminal state when a run is longer than one value ([Interval
+  efficiency](#interval-efficiency)).
 - **Gaps** — `None.`
 - **Tightness** — `Not shown.`
 
@@ -1057,7 +1031,7 @@ assertions are 62 to 72% of all the proof's assertions under either strategy
 - **Infers** — `vars[i] ≠ v`.
 - **Fires when** — in the backward pass after the `infer_all`, when no edge
   labelled `v` into item `i + 1`'s layer reaches a state that can still reach a
-  surviving terminal (`knapsack.cc:520–553`; `knapsack_upfront.cc:802–834`).
+  surviving terminal (`knapsack.cc:520–553`; `knapsack_upfront.cc:811–843`).
 - **Strength** — `partial` alone: the backward half of GAC on the items,
   removing values whose every edge leads to no surviving terminal. With rule 3,
   `GAC` on the items, on distinct variables, and on the decomposition with a
@@ -1361,10 +1335,6 @@ not produced in practice, a filed issue rather than a gap in a derivation
 - **Large partial-sum ranges make every call slow**, and a two-row knapsack
   whose second row has a large range (a profit) can stall the root: the
   `multi-knapsack` models spend their whole time limit in it. #1341.
-- **A total with a wide declared domain, or an item whose values reach many
-  sums, costs time proportional to the total's width times the reachable
-  sums**, and with proofs on, rule 6 writes one removal per value in a gap.
-  #1340.
 - **A repeated variable propagates less than it could.**
 - **`Upfront` proofs are smaller but slower to check**, and `Upfront` is slower
   than `PerCall` with proofs off.
@@ -1389,11 +1359,8 @@ not produced in practice, a filed issue rather than a gap in a derivation
    the same rows written out) and `xcsp_knapsack_group_matches_written_out`,
    which checks that the two have the same solutions. The step keeps its number because other documents
    cite the later ones by theirs.
-4. **Make the interior-value pass per terminal state** (#1340): collect each
-   row's reachable sums once, then remove the gaps from the total's domain by
-   intervals. Small; removes the quadratic case and the audit lane's trip at
-   the root. With proofs on, removing a gap as one range literal would also
-   make rule 6's lines per gap rather than per value; not tried.
+4. **Make the interior-value pass per terminal state** (#1340). **Done**, with
+   one range literal per run in the proof.
 5. **Do something about large partial-sum ranges** (#1341). The
    `multi-knapsack` models show the exact DP is the wrong tool when a row's
    range is in the tens of thousands; the relaxation and approximation
@@ -1423,7 +1390,7 @@ not produced in practice, a filed issue rather than a gap in a derivation
     posting "the general k-total constructor" (it posts the two-row one), and
     its benchmark table predates this one; `bin-packing.md` cites CP 2024 "§4"
     for §3.3 and still names a `KnapsackUpfront` variant; the `Dag` comment at
-    `knapsack_upfront.cc:75–76` says the cap is intersected with the totals,
+    `knapsack_upfront.cc:74–75` says the cap is intersected with the totals,
     which `compute_caps` deliberately does not do; `knapsack.hh:25–26` and
     `knapsack_upfront.hh:25` repeat the superseded 3.6–18× and 3–6× figures.
     #1396 corrected all of these (the benchmark table by marking it as
@@ -1468,8 +1435,8 @@ solver's upfront strategy, landed for `Regular`, `MDD`, `Knapsack` and
 §3.3's. What is this family's own is the synthesised diagram over the initial
 domains, `k`-dimensional and not intersected with the totals, with its phantom
 states and their closing rules. `BinPacking`'s `k = 1` copy keeps the phantom
-states and the per-coordinate closing rule (`bin_packing.cc:71–86`, `:552–557`)
-but cannot need the joint-only closing case (`knapsack_upfront.cc:470–477`). As
+states and the per-coordinate closing rule (`bin_packing.cc:70–85`, `:550–555`)
+but cannot need the joint-only closing case (`knapsack_upfront.cc:469–476`). As
 far as this audit knows they are unpublished; they are described in
 `dev_docs/knapsack.md`.
 

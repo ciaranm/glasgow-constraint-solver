@@ -4,10 +4,9 @@
 > **Audited** 2026-10-09 at `86caad24` ·
 > **Fixed since the audit**: #1303 (the four-argument MiniZinc spelling over
 > an empty node set was reported unsatisfiable; one issue with the same line
-> in `fzn_dag.mzn`), by #1363 ·
-> **Open issues** filed by this audit: #1311 (every call rescans
-> every edge, so the
-> class is slower than the two clauses per edge it replaces). Also touching
+> in `fzn_dag.mzn`), by #1363; #1311 (every call rescanned every edge, so the
+> class was slower than the two clauses per edge it replaces) ·
+> **Open issues** filed by this audit: none. Also touching
 > this family: #1309 (the engine's propagator install was quadratic in the
 > trigger count; fixed by #1442). Already open and touching this family: #868 (cross-solver
 > comparisons; this document gives one, by hand). Tracked under #871.
@@ -15,7 +14,7 @@
 `Subgraph(edges, ns, es)` is MiniZinc's `subgraph`: over a fixed edge list, 0/1
 node and edge variables, and the single condition that a selected edge has both
 endpoints selected. It is two binary clauses per edge, encoded as exactly those
-two rows, and one propagator runs both directions of each clause, with every
+two rows, and one propagator per edge runs both directions of its two clauses, with every
 inference a one-line RUP against the row for that edge and endpoint. The header
 says what it is for: the constraint "exists for the sake of the C++ and `.scp`
 interfaces rather than because it infers anything a decomposition would not".
@@ -31,14 +30,12 @@ Three things to know before touching it.
   opposite signs, fewer on larger graphs), which only the C++ API can build:
   MiniZinc's `not x` arrives as a second variable, and the `.scp` reader takes
   no views at all.
-- **It costs more than the decomposition it stands in for.** Each call walks
-  every edge, whatever woke it, where the clauses wake only on their own two
-  variables. On a 5×5 grid model through MiniZinc the override takes 11.0 s
-  against the stdlib decomposition's 6.9 s, on the same 1,461,275 nodes; on a
-  path of 10,000 edges with 12 of them undecided it is 9.4 times slower. A
-  candidate with one propagator per edge, which disables itself once its edge is
-  decided or entailed, is as fast as the decomposition or slightly faster, with
-  fewer calls (#1311).
+- **It costs what the decomposition it stands in for costs.** Until #1311 one
+  propagator walked every edge on each call, whatever woke it, which was 1.6
+  times slower than the stdlib's clauses on a 5×5 grid model through MiniZinc,
+  and 9.4 times slower on a path of 10,000 edges with 12 of them undecided. Now
+  there is one propagator per edge, which disables itself once its edge is
+  decided or entailed.
 - **Its rows and its propagation loop are copied, not shared.** `Reachable`
   (and so `Tree`, `DTree`, `Path` and `DPath`) and `Dag` each write the same
   `sgf`/`sgt` rows under their own constraint ID and run the same two rules in
@@ -173,13 +170,14 @@ wanted.
 - **Child constraints:** none.
 - **Shares code:** none. **It shares an encoding, by copy.**
   `ReachableBase::define_proof_model` (`reachable.cc:140–148`) and
-  `Dag::define_proof_model` (`dag.cc:189–197`) write the same two rows per edge,
+  `Dag::define_proof_model` (`dag.cc:206–214`) write the same two rows per edge,
   with the same labels `sgf<e>` and `sgt<e>`, under their own constraint IDs, and
   both propagators run the same two rules with the same one-literal reasons,
   under `hints::Reachable` and `hints::Dag` (`reachable.cc:227–243`,
-  `dag.cc:285–309`). `Tree`, `DTree`, `Path` and `DPath` get them through their
+  `dag.cc:327–351`). `Tree`, `DTree`, `Path` and `DPath` get them through their
   `Reachable` child. `Dag`'s copy guards its reasons on `want_reasons()` and has
-  a mutation lane on them; this class's does neither. Those copies are
+  a mutation lane on them; this class's guards them too (#1311), but has no
+  mutation lane. Those copies are
   documented in their own families' documents; this one covers the
   `Subgraph` class only. The front end's `edges_from_endpoints`
   (`fzn_glasgow.cc:183`) is shared with all of them.
@@ -189,7 +187,7 @@ wanted.
   [Benchmarks and examples](#benchmarks-and-examples)).
 - **The merge question.** The family list gives `subgraph` its own row. It
   stays separate: a merge into `reachable` would document one class inside
-  another that does not call it. The candidate fix in #1311 makes the
+  another that does not call it. One propagator per edge (#1311) makes the
   question sharper, since `Reachable` and `Dag` could post a `Subgraph` child
   instead of carrying copies, but that is a design change for those families,
   not a documentation one.
@@ -252,45 +250,40 @@ the family is not exposed to #1193's rejections.
 ### Initialisation and global data
 
 `prepare` does the three checks above, `O(n + E)`, and returns `false` with no
-edges. There is no initialiser and no constraint state. Installing the one
-propagator is not linear, though: `Propagators::install` deduplicates the scope
+edges. There is no initialiser and no constraint state. One propagator is
+installed per edge, which is linear in `E`. At the audit there was one
+propagator, and installing it was not linear: `Propagators::install` deduplicated the scope
 with a linear `contains` per trigger (`propagators.cc:724–748`), and then
-builds the constraint's scope union the same way (`:765–769`), so with `n + E`
-triggers it is quadratic in `n + E`, with proofs off as well, and fixing the
-first loop alone leaves it quadratic (#1309). That engine cost was measured on
+built the constraint's scope union the same way (`:765–769`), so with `n + E`
+triggers it was quadratic in `n + E`, with proofs off as well, and fixing the
+first loop alone left it quadratic (#1309). That engine cost was measured on
 `Dag`; it was not measured here. Both loops are linear since #1442.
 
 ### Propagator inventory
 
 | Propagator | Triggers | Holes affect | Rule(s) | Enabled by | Idempotent? | Self-disables? |
 |---|---|---|---|---|---|---|
-| the subgraph propagator | `on_change`, every `ns` and `es` | derived: every `ns` and `es`, **vacuously** | 1, 2 | at least one edge | never claims | never |
+| one per edge `e = (u, w)` | `on_change`, `es[e]`, `ns[u]` and `ns[w]` | derived: the same three, **vacuously** | 1, 2 | always | never claims | until backtrack, once `es[e]` is decided or both endpoints are fixed 1 |
 
 **Holes affect.** The declaration is the derived one, and it is exact in the
 only sense available: every variable here has bounds inside `0..1`, so it has no
 interior, and no other family's interior pruning can be kept alive by it. The
 family's whole vocabulary is whether a 0/1 variable is fixed, and to what.
 
-**Idempotence.** Not claimed (`PropagatorState::Enable` on every return,
-`subgraph.cc:134`). On distinct variables a call is idempotent in effect: rule 1
-sets a node to 1 and rule 2 sets an edge to 0, and neither can enable another
-inference. Under sharing it is not: an edge set to 0 that is also some node
-variable can enable rule 2 at an edge the loop has already passed, which the
-next call picks up.
+**Idempotence.** Not claimed, and it does not matter: a call that infers anything
+decides its edge, so it disables itself. Under sharing, an edge set to 0 that is
+also some node variable can enable rule 2 at another edge, whose own propagator
+that change wakes.
 
-**Self-disabling.** Never, even when every edge is decided.
+**Self-disabling.** Each edge's propagator, until backtrack, once its edge is
+decided or both its endpoints are fixed 1. At the audit, never.
 
 ### Mutable state and incrementality
 
-None. Every call walks the whole edge list from the start, reading two or three
-fixed values per edge, `subgraph.cc:118–133`: `Θ(E)` per call, whatever changed.
-That is the cost in [CPU performance](#cpu-performance). A backtrackable list
-of open edges would cut a call to the open edges. One propagator per edge, woken
-by its own three variables and disabled once its edge is decided, comes within
-about 10% of the decomposition's time but makes 12 times as many calls on the
-paths and 96 times on the grid, because it stays awake on an edge that is
-already entailed; disabling it there too makes it as fast as the
-decomposition or slightly faster, with fewer calls (#1311).
+None. Each edge's propagator reads at most its own three variables, and is woken
+by nothing else. At the audit one propagator walked the whole edge list on every
+call, `Θ(E)` whatever changed, which was the cost in
+[CPU performance](#cpu-performance) (#1311).
 
 ### Interior values and optional pruning
 
@@ -354,12 +347,10 @@ offset of `±2⁴⁰` verifies (`proofs/constopb/big.cc`).
 
 **Fine at any width**, since the width is two.
 
-1. **The propagation side.** One loop over the edges, `O(E)` per call, reading
-   `optional_single_value`. It reaches for `State`'s per-value iterators nowhere.
-   The cost that matters is the per-call edge count, not a width.
+1. **The propagation side.** A constant number of `optional_single_value` reads
+   per call. It reaches for `State`'s per-value iterators nowhere.
 2. **The reason side.** One literal per inference, never per value. Built
-   unconditionally, not guarded on `want_reasons()`, but per inference rather
-   than per call: 753 inferences over 44,044 calls on the 3×3 grid enumeration.
+   only when `want_reasons()` says something will read it.
 3. **The proof side.** One RUP line of two literals per inference. No width
    gate is needed.
 4. **The audit lane.** One row, `Subgraph`, pinned `NoWidePosition`: a path of
@@ -374,7 +365,7 @@ offset of `±2⁴⁰` verifies (`proofs/constopb/big.cc`).
 
 ## Inference catalogue
 
-Two rules, run by the one propagator in one loop over the edges. For each edge
+Two rules, run by one propagator per edge. For an edge
 `e = (u, w)`: if `es[e]` is fixed 1, rule 1 for each endpoint not already fixed
 1; otherwise, if `es[e]` is not fixed 0, rule 2 at the first endpoint fixed 0.
 
@@ -403,8 +394,8 @@ assertion clause and nothing else.
 
 - **Infers** — `ns[u] = 1` for an endpoint `u` of an edge `e` whose `es[e]` is
   fixed 1; for both endpoints, one at a time.
-- **Fires when** — any node or edge variable changes, and the loop reaches an
-  edge fixed in with an endpoint not fixed in. If the endpoint is fixed 0, the
+- **Fires when** — an edge's variable or an endpoint of it changes, and the
+  edge is fixed in with an endpoint not fixed in. If the endpoint is fixed 0, the
   inference fails, and this is how the constraint's only conflicts arise.
 - **Strength** — `GAC` on the node and edge variables, with rule 2, when no
   variable appears in two positions with opposite signs. Checked by brute force
@@ -431,10 +422,10 @@ assertion clause and nothing else.
   edge `(2, 0)`, `ns = [1 − x, x, x]`, `es = [x]`, where `x = 1` would select
   the edge and so need `1 − x = 1`; `x` keeps both values. Only the C++ API can
   build it.
-- **Algorithm** — the loop above, `O(E)` per call, `O(1)` per edge.
+- **Algorithm** — a constant amount of work on one edge.
 - **Why it is true** — a selected edge has both endpoints selected.
 - **Proof technique** — `RUP` against `sgf<e>` or `sgt<e>`; see the preamble.
-- **Reason** — `{es[e] = 1}`. Not guarded on `want_reasons()`.
+- **Reason** — `{es[e] = 1}`. Guarded on `want_reasons()`.
 - **Assertion** — `ns[u] = 1 ∨ ¬(es[e] = 1)`, for a success and for a conflict
   alike: the conflict is an ordinary inference whose literal is already false,
   so it asserts the attempted literal, and the backtrack closes it. Measured at
@@ -465,7 +456,7 @@ assertion clause and nothing else.
 
 - **Infers** — `es[e] = 0` for an edge `e` not yet decided, one of whose
   endpoints is fixed 0.
-- **Fires when** — as rule 1, at an edge whose `es[e]` is undecided; the loop
+- **Fires when** — as rule 1, at an edge whose `es[e]` is undecided; it
   stops at the first endpoint fixed 0. It never conflicts, since `es[e]` is not
   fixed when it runs.
 - **Strength** — `GAC`, with rule 1; see rule 1.
@@ -473,8 +464,8 @@ assertion clause and nothing else.
 - **Why it is true** — a selected edge would need the unselected endpoint
   selected.
 - **Proof technique** — `RUP` against `sgf<e>` or `sgt<e>`.
-- **Reason** — `{ns[u] = 0}`, the first endpoint found fixed 0. Minimal. Not
-  guarded on `want_reasons()`.
+- **Reason** — `{ns[u] = 0}`, the first endpoint found fixed 0. Minimal.
+  Guarded on `want_reasons()`.
 - **Assertion** — `es[e] = 0 ∨ ¬(ns[u] = 0)`. Measured at `Inferences`, the same
   path with `ns[1]` over `{0}`:
   ```
@@ -635,7 +626,7 @@ the two fact-checks' runs it was 7–14% on the grid (the second's median of fiv
 that it returns `Enable` while its edge is undecided and both endpoints are
 fixed 1, so it stays awake on an edge that is already entailed, where each of
 the decomposition's comparisons disables itself once entailed
-(`comparison.cc:204`).
+(`comparison.cc:208`).
 
 **The same candidate with an entailment disable**, measured by the second
 fact-check (`tmp/fd-graph/factcheck2/subgraph/pe/edge_subgraph_ent.cc`: one
@@ -658,7 +649,20 @@ quadratic in the number of edges, through the engine's constraint-scope union
 80,000 edges. Its proofs of
 the 2×3 and 3×3 grid enumerations verify (491 and 21,799 solutions). Three
 runs of this audit's own on the grid agree (median 1.458 s against 1.537 s,
-core 135). #1311 proposes this version.
+core 135).
+
+**Landed since (#1311):** that version, with the reasons guarded on
+`want_reasons()`. One run each, pinned, malloc thresholds fixed, fataepyc-05,
+2026-12-30, against `785760ed`; the counts agree on every row:
+
+| Model | before | after | decomposition |
+|---|---|---|---|
+| 5×5 grid through MiniZinc | 10.8 s, 48.6·10⁹ | 6.5 s, 37.0·10⁹ | 6.7 s, 39.0·10⁹ |
+| path of 100, 12 free | 1.41 s, 4.30·10⁹ | 0.150 s, 1.07·10⁹ | 0.152 s, 1.08·10⁹ |
+| path of 1,000, 12 free | 12.9 s, 34.1·10⁹ | 0.151 s, 1.07·10⁹ | 0.149 s, 1.08·10⁹ |
+
+Proofs of the 3×3 grid and of a path of 40 with 8 free are byte-identical to
+the old propagator's.
 
 **What the benchmarks do not exercise.** Conflicts: an enumeration of a
 constraint alone never fails, so rule 1's failing form appears only on the
@@ -720,9 +724,6 @@ the propagator infers the same with proofs on and off.
 
 ### Known limitations
 
-- **It is slower than posting the two implications per edge**, by 1.6 times on a
-  MiniZinc model and by a factor that grows with the graph when most of it is
-  decided (#1311).
 - **A variable in two positions with opposite signs**, through a view, loses
   generalised arc consistency, though not solutions. Only the C++ API can post
   it.
@@ -739,12 +740,8 @@ the propagator infers the same with proofs on and off.
    an accidentally right `UNSATISFIABLE` into a wrong satisfiable answer. Their
    empty case wants `then false`, or a fix in `prepare()`, which is #1305;
    #1006 added the `then false` guards, to the int overrides as well.
-2. **One propagator per edge**, disabled until backtrack once its edge is
-   decided or entailed (both endpoints fixed 1), as the candidate with the
-   entailment disable above: as fast as the decomposition or slightly faster,
-   with fewer calls, and the same rules, rows and hint. Small; its install
-   is linear since #1309 (#1442). Guard the reason on `want_reasons()`
-   while there. #1311. The same structure
+2. **Done** (#1311): one propagator per edge, disabled until backtrack once its
+   edge is decided or entailed, with its reasons guarded. The same structure
    would let `Reachable` and `Dag` post a `Subgraph` child in place of their
    copies. Whether their copies of the scan cost them anything was not
    measured, and that is their documents' call.

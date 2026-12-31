@@ -246,7 +246,7 @@ registered at `none` and cover exactly this; the reified forms, whose `(C = 1)`
 condition variable is `{0,1}`, chain for the same reason.
 
 Adding a constraint to the harness is: drop a `.scp` in `scp_cases/` and add one
-`add_scp_chain_test(<case> <mode>)` line.
+`add_scp_chain_test(<case> <mode>)` line, with any solver options after the mode.
 
 ## Part A — three-way proof check in the data-driven tests (sketch)
 

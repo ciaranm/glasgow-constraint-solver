@@ -44,13 +44,15 @@ the bound may or may not weaken. With no linked task at all the energies do not
 depend on `M`, so a refuted `μ` refutes the root itself, and on a feasible model
 nothing is certified.
 
-`makespan_energy_bound` walks the integer candidates `μ` from `lo` up to the
-smaller of `ub(M)` and the end of the last task window. A candidate whose bound
-would not beat what the model already implies (`lb(M)`, and `lb(s) + b` over
-the linked tasks) is skipped without being summed; each of the rest sums every
-counted task's energy, and the largest refuted is returned. That is `O(n)` per
-summed candidate, with proofs on or off, so with a loose `ub(M)` it scans the
-whole horizon even when the bound is small (#1267). `derive_makespan_bound`
+`makespan_energy_bound` wants the largest refuted `μ` between what the model
+already implies (`lb(M)`, and `lb(s) + b` over the linked tasks) and the smaller
+of `ub(M)` and the end of the last task window. A refuted `μ` has a supply below
+the tasks' whole energy `Σ h_i d_i`, and supply never falls as `μ` grows, so a
+binary search finds the last `μ` that could be refuted. From there it walks
+down, summing every counted task's energy at each, and returns the first `μ`
+refuted. That is `O(n)` per candidate walked, with proofs on or off, and an
+unused end to the horizon adds only to the binary search. Until #1267 it walked
+every candidate up to `ub(M)`. `derive_makespan_bound`
 emits the argument for the bound found, per counted task in turn: for a linked
 task its own domain does not already confine, one confinement `pol` (next
 section); then the task's window-energy lemma, under the negated conclusion,

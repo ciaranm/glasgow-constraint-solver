@@ -1090,7 +1090,7 @@ time move apart here; see [Proof performance](#proof-performance).
 
 ### Tests
 
-- **`reachable_test`** (`reachable_constraint`, `gcs/CMakeLists.txt:1109`):
+- **`reachable_test`** (`reachable_constraint`, `gcs/CMakeLists.txt:1111`):
   twelve shapes per spelling (one node; a path; a triangle; a square; two
   pieces; a lollipop; a fixed root on a path and on a bowtie; nodes pinned in
   and out; a root over `−1..4`; edges pinned), all under
@@ -1098,7 +1098,7 @@ time move apart here; see [Proof performance](#proof-performance).
   aliased run (`dup`, two nodes sharing a variable) under plain
   `solve_for_tests`. With and without proofs; VeriPB runs when on the path. At
   most five nodes and 46 solutions. Seeded (`--seed`).
-- **Mutation lanes** (`gcs/CMakeLists.txt:1130–1145`), each run against
+- **Mutation lanes** (`gcs/CMakeLists.txt:1132–1147`), each run against
   `reachable_test --mutate=…` on a seven-node fixture, both spellings:
   `reachable_mutation_{undirected,directed}_{border,mandatory,rootdomain}` under
   `run_test_and_expect_verify_failure.bash`, and the control
@@ -1463,8 +1463,9 @@ counterpart here: every `reachable` assertion carries its reason.
    `O(c² · (|E| + 1) + c · n)` literal occurrences, quartic on a dense digraph
    (see [rule 9](#rule-directed-node-forcing)). Narrowing each lemma to its own
    candidate's border removes one factor of `c`. Filed as #1312, which covers
-   the narrowing only. Deduplicating the reason would also shorten the
-   closing line; that is not part of #1312, and is not filed (item 7).
+   the narrowing only, and is closed as overtaken: a forcing now writes its
+   reason once. Deduplicating that reason would shorten the line; that was not
+   part of #1312, and is not filed (item 7).
 3. **One dominator tree per candidate root for the directed forcing.** Exact,
    and near-linear per candidate: `O(|candidates| · (n + |E|))` per call (up to
    a factor `α`) instead of `O((n + |E|)² · |candidates|)`. With the root fixed
