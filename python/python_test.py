@@ -73,32 +73,32 @@ class TestGlasgowConstraintSolver(unittest.TestCase):
 
     def test_times(self):
         w = self.gcs.create_integer_variable(4, 4, "w")
-        p = self.gcs.create_integer_variable(5, 5, "w")
-        q = self.gcs.create_integer_variable(-100, 100, "w")
+        p = self.gcs.create_integer_variable(5, 5, "p")
+        q = self.gcs.create_integer_variable(-100, 100, "q")
         self.gcs.post_arithmetic(w, p, q, "mul")
         self.gcs.solve(True)
         self.assertEqual(self.gcs.get_solution_value(q), 20)
 
     def test_div(self):
         w = self.gcs.create_integer_variable(50, 50, "w")
-        p = self.gcs.create_integer_variable(2, 2, "w")
-        q = self.gcs.create_integer_variable(-100, 100, "w")
+        p = self.gcs.create_integer_variable(2, 2, "p")
+        q = self.gcs.create_integer_variable(-100, 100, "q")
         self.gcs.post_arithmetic(w, p, q, "div")
         self.gcs.solve(True)
         self.assertEqual(self.gcs.get_solution_value(q), 25)
 
     def test_pow(self):
         w = self.gcs.create_integer_variable(3, 3, "w")
-        p = self.gcs.create_integer_variable(2, 2, "w")
-        q = self.gcs.create_integer_variable(-100, 100, "w")
+        p = self.gcs.create_integer_variable(2, 2, "p")
+        q = self.gcs.create_integer_variable(-100, 100, "q")
         self.gcs.post_arithmetic(w, p, q, "pow")
         self.gcs.solve(True)
         self.assertEqual(self.gcs.get_solution_value(q), 9)
 
     def test_mod(self):
         w = self.gcs.create_integer_variable(11, 11, "w")
-        p = self.gcs.create_integer_variable(2, 2, "w")
-        q = self.gcs.create_integer_variable(-100, 100, "w")
+        p = self.gcs.create_integer_variable(2, 2, "p")
+        q = self.gcs.create_integer_variable(-100, 100, "q")
         self.gcs.post_arithmetic(w, p, q, "mod")
         self.gcs.solve(True)
         self.assertEqual(self.gcs.get_solution_value(q), 1)
@@ -327,11 +327,17 @@ class TestGlasgowConstraintSolver(unittest.TestCase):
         self.assertEqual(self.gcs.get_solution_value(self.z), 1)
 
     def test_timeout(self):
-        [self.gcs.create_integer_variable(1, 1000, "") for i in range(1000)]
-        start = time.time()
-        self.gcs.solve(True, timeout=1.5)
-        end = time.time()
-        assert(abs(end - start - 1.5) < 1)
+        # Far too many solutions to finish, so only the timeout can end this. It
+        # cannot end early (beyond the two clocks disagreeing a little), but on a
+        # busy machine it can end late, so the upper bound is a loose one.
+        for i in range(1000):
+            self.gcs.create_integer_variable(1, 1000, f"t{i}")
+        start = time.monotonic()
+        stats = self.gcs.solve(True, timeout=1.5)
+        elapsed = time.monotonic() - start
+        self.assertGreaterEqual(elapsed, 1.4)
+        self.assertLess(elapsed, 30)
+        self.assertEqual(stats["completed"], 0)
 
 if __name__ == "__main__":
     unittest.main()

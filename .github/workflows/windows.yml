@@ -74,9 +74,8 @@ jobs:
     runs-on: windows-2022
     # Builds the three modelling frontends with MSVC and runs their tests: the
     # cached XCSP3 cases (which veripb-verify their proofs), the two hand-written
-    # FlatZinc-JSON cases, and the differential MiniZinc suite (MiniZinc is
-    # installed below). The Python module has no ctest, so for it the job proves the
-    # binding compiles and links on MSVC. libxml2 (needed by the XCSP3 parser) comes
+    # FlatZinc-JSON cases, the differential MiniZinc suite (MiniZinc is
+    # installed below), and the Python bindings' own tests. libxml2 (needed by the XCSP3 parser) comes
     # from vcpkg. Kept separate from the library job so a vcpkg or Python-toolchain
     # hiccup can't mask the main 382/382 baseline.
 
@@ -153,12 +152,12 @@ jobs:
         Copy-Item "$vcpkg/installed/x64-windows/bin/*.dll" -Destination build
 
     - name: Test the frontends
-      # The XCSP3 cases, the two FlatZinc-JSON cases, and the differential MiniZinc
-      # suite (minizinc is now on PATH). bash is Git for Windows; veripb and minizinc
+      # The XCSP3 cases, the two FlatZinc-JSON cases, the Python bindings' tests,
+      # and the differential MiniZinc suite (minizinc is now on PATH). bash is Git for Windows; veripb and minizinc
       # are on PATH.
       working-directory: build
       shell: bash
-      run: ctest --output-on-failure --timeout 300 -j 4 -R 'xcsp_|minizinc-'
+      run: ctest --output-on-failure --timeout 300 -j 4 -R 'xcsp_|minizinc-|python_bindings'
 
   veripb:
     name: windows-2022 / VeriPB
