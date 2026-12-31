@@ -602,9 +602,9 @@ variant](TEMPLATE.md#the-presolver-variant).
   solutions. The audit's findings: through MiniZinc, an **empty node set was
   unsatisfiable**, because `fzn_dag.mzn` took `min` of an empty index set,
   which its sibling files guard (#1303, and the four-argument `subgraph`
-  had the same defect; both fixed by #1363). The propagator rebuilds everything on every call and
-  searches edges that cannot close a cycle; two changes that keep every
-  inference cut 29% of the instructions on `maximum-dag` `25_04` (#1310).
+  had the same defect; both fixed by #1363). The propagator rebuilt everything on every call and
+  searched edges that cannot close a cycle; stopping that kept every
+  inference and cut 32% of the instructions on `maximum-dag` `25_04` (#1310).
   Installing any one-propagator constraint was quadratic in its trigger count,
   about 11 s at the root of a 100,000-node path, until #1309 (engine; fixed by
   #1442, now 1.9 s). The encoding costs
