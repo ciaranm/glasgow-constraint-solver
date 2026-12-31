@@ -20,9 +20,9 @@
 > Stage 3 changed the fixpoint, yet `GAC` built the diagrams, swept them and
 > wrote their flags at `Top`; fixed by installing no Stage 3 there), #1348 (no cross-bin load reasoning: the loads
 > are never made to sum to the total size). Commented on by this audit: #1340
-> (`Upfront`'s interior-value pass is `Knapsack`'s, linear in a large size and
-> quadratic in the terminals, and with proofs writes one removal per value in
-> a gap) and #1210 (the `Links` rejections of
+> (`Upfront`'s interior-value pass was `Knapsack`'s, linear in a large size and
+> quadratic in the terminals, and with proofs wrote one removal per value in
+> a gap; fixed since) and #1210 (the `Links` rejections of
 > range-declared variables, which this family's proofs meet too).
 > Already open and touching this family: #497 (an open draft PR, a
 > prototype that hints the `pol`-based dead-state RUPs of `Knapsack` and of
@@ -94,13 +94,7 @@ Five things to know before touching it.
 - **`Upfront` is bigger, slower to check and, with a large size, much slower
   to run.** On the bench its proofs are 4.5 to 20.8 times `PerCall`'s in
   bytes and 3.7 to 6.0 times slower to check, and with proofs off it runs 1.6
-  to 3.5 times the instructions on the same trees. Its copy of `Knapsack`'s
-  interior-value pass walks every value of the load after Stage 2: two items
-  of sizes 1 and 10⁸ take 60 s in the root call under `Upfront` and about
-  0.1 ms under `PerCall` (#1340, commented on). With proofs on, the same
-  pass writes one removal per load value in a gap, where `PerCall` writes one
-  range literal per gap, so a large size makes `Upfront`'s proof wide too.
-  The declared width of a load costs nothing under either, because
+  to 3.5 times the instructions on the same trees. The declared width of a load costs nothing under either, because
   Stage 2 cuts the load to the reachable range first.
 - **XCSP3 refuses shapes its definition allows.** An item domain reaching
   outside the bins, or a load with a negative lower bound, throws
@@ -127,8 +121,8 @@ every `items[i]` is in `0..m−1` and `Σ_{i : items[i] = b} sizes[i] ≤
 capacities[b]`.
 
 The constructors check only that every size, and every capacity, lies in
-`±(2⁶⁰ − 1)` (`innards::require_bounded`, `bin_packing.cc:1698–1709`), and
-throw `IntegerOverflow` otherwise. `prepare()` (`bin_packing.cc:1749–1778`)
+`±(2⁶⁰ − 1)` (`innards::require_bounded`, `bin_packing.cc:1710–1721`), and
+throw `IntegerOverflow` otherwise. `prepare()` (`bin_packing.cc:1761–1790`)
 throws `InvalidProblemDefinitionException` when `|items| ≠ |sizes|`, a size is
 negative, there are no bins, an item's initial domain leaves `0..m−1`, a load's
 initial lower bound is negative, or a capacity is negative.
@@ -281,7 +275,7 @@ status and solution set together. Harnesses and reproducers are in
 - **`.scp`:** the reader (`scp_reader.cc:947–970`) posts the default
   constraint, with `consistency::GAC`, `PerCall` and no Shaw: none of the
   three choices is part of the `.scp`, and `constraint_type()` is
-  `binpacking` whatever they are (`bin_packing.cc:2064–2065`).
+  `binpacking` whatever they are (`bin_packing.cc:2076–2077`).
   `scp_reader_test` enumerates both forms (`:1622`) and round-trips them
   (`:1723`). Proofs through `glasgow_scp_solver` verify (workflow 1), and
   `cake_pb_cp` encodes both forms. See [Cake conformity](#cake-conformity).
@@ -359,13 +353,13 @@ tracker spells over the view. MiniZinc hands every item over as a view
 without proofs, at every assertion level except where #1210's generic
 `Links` defect applies (see [Proof performance](#proof-performance)):
 
-- `add_bound_p_term` (`bin_packing.cc:331–336`) cites a view load's bound over
+- `add_bound_p_term` (`bin_packing.cc:330–335`) cites a view load's bound over
   the view's own bits and skips a constant, whose row has folded it into its
   degree (#1195);
 - `define_proof_model` registers every view load before writing any row, so
   an item that is the same view as a later bin's load is spelled one way
   throughout (#1195, as #1197 did for `GlobalCardinality`;
-  `bin_packing.cc:1885–1900`). A view first registered by a
+  `bin_packing.cc:1897–1912`). A view first registered by a
   constraint posted after this one is #1200's case, which the
   `view_mixed_late` lane covers;
 - Stage 4 counts a bin's ceiling only when its load is a plain variable (or in
@@ -396,8 +390,9 @@ model needs one.
   called: one partial-sum coordinate, the two branches "in bin `b`" and "not
   in bin `b`" instead of an item's values, and the load as the total.
   [`knapsack.md`](knapsack.md) owns the original; this document owns the copy
-  and cites `knapsack.md` for what is identical. Two of `Knapsack`'s defects
-  are in the copy: the interior-value pass (#1340) and the stranded
+  and cites `knapsack.md` for what is identical. It calls
+  the same `values_left_by_reaching()` for the values of a load that no terminal
+  reaches (#1340), and one of `Knapsack`'s defects is in the copy: the stranded
   temporary level on failure ([Proof-time state](#proof-time-state)). The
   `proof_strategy` tags are shared with `Regular` and `Knapsack`. `PerCall`
   is this family's own and shares nothing with `Knapsack`'s `PerCall`.
@@ -434,7 +429,7 @@ and in the constant-capacity form:
 Σ_i sizes[i] · [items[i] = b] ≤ capacities[b]           @c[id][<b>_le]
 ```
 
-written by `model.add_labelled_constraint` (`bin_packing.cc:1902–1922`). The
+written by `model.add_labelled_constraint` (`bin_packing.cc:1914–1934`). The
 term for item `i` is its equality literal at `b`, so a row has one term per
 item, not one per bit. A constant item's term is a constant and is folded into
 the degree; a zero size leaves the term out; an item whose declared bounds
@@ -501,7 +496,7 @@ are checked against the solver's own OPB (workflow 1), where they verify. The
 ### Proof-time state
 
 - **At the root, with `consistency::GAC`** (the initialiser,
-  `bin_packing.cc:1960–1982`, only at `AssertionLevel::Off`): for every node
+  `bin_packing.cc:1972–1994`, only at `AssertionLevel::Off`): for every node
   `(b, i, w)` of every bin's static diagram, three flags at `ProofLevel::Top`,
   `bpup_<b>_<i>_<w>` and `bpdn_<b>_<i>_<w>` reifying that the sizes of the
   first `i` items in bin `b` sum to at least, or at most, `w`, and
@@ -726,14 +721,13 @@ Shaw: all verify). Under `GAC` they throw from Stage 3: the "star" from
 proof at `AssertionLevel::Off`, from the `Top` flags' reification
 (`names_and_ids_tracker.cc:3011`, "cannot size the reification constant for
 a half-reified row"), since above `Off` the initialiser writes no flags and
-the re-check's runs at every assertion level answer its two solutions; except
-that under `Upfront` in the load form "pinned" does not finish at all, with
-or without a proof (600 s, twice; the interior-value pass of #1340 over
-loads that Stage 2 leaves at `0..2⁶⁰ − 1`). `bin_packing_test`'s edge-of-range
+the re-check's runs at every assertion level answer its two solutions. (Under
+`Upfront` in the load form, "pinned" did not finish without a proof until
+#1340.) `bin_packing_test`'s edge-of-range
 cases pin Stage 2's saturation, and, with Shaw, Stage 4's skip on the two
 items; they run "star" only in the capacity form under `BC` with proofs off,
 and skip "pinned" and "star" whenever proofs are on, so neither `GAC` throw is
-exercised. The test's comment (`bin_packing_test.cc:163–167`) gets the
+exercised. The test's comment (`bin_packing_test.cc:165–169`) gets the
 mechanism wrong: it says the two shapes' rows cannot be written, but the rows
 are written and verify (under `BC`); what throws is `GAC`'s Stage 3, its
 diagram for "star" and its `Top` flags at `Off` for "pinned" (corrected by
@@ -759,23 +753,15 @@ a node is a reachable partial sum.
      terminals that the domain reaches into is removed with one
      `domain_intersects_with` test and one `not_in_range` literal
      (`:1171–1188`). One step per terminal plus one per run.
-   - *`Upfront`'s interior-value pass* (`propagate_bin`, `:769–773`): every
-     value of the load's domain (`each_value_immutable`), and for each value in
-     `(lo, hi]` a `none_of` over every surviving terminal: `|dom(loads[b])| +
-     |dom(loads[b]) ∩ (lo, hi]| × |terminal|` per bin per call. Stage 2 has
-     already cut the load to `[floor, ceiling]`, so the first term is the
-     reachable range, which is wide only when a size is large: two items of
-     sizes 1 and `W` over two bins take 0.57 s, 6.4 s and 60.2 s in the root
-     call at `W = 10⁶, 10⁷, 10⁸` under `Upfront` and about 0.1 ms under
-     `PerCall` (one cold first run took about 4 ms). The second term is
-     quadratic: `k` items of sizes `1, 2, 4, …,
-     2^(k−1)` (every value a terminal) take 0.035, 0.48 and 7.76 s at `k = 10,
-     12, 14` under `Upfront`, against 0.0066, 0.031 and 0.165 s under
-     `PerCall` (`size/bpwide.cc`, one core, proofs off). This is #1340's loop,
-     confirmed for the copy (commented on #1340). Its lambdas also take `pair<long long,
-     LiveNode>` by `const &` where the map holds `pair<const long long,
-     LiveNode>`, so each comparison copies an entry and its predecessor vector
-     (`:762`, `:771`).
+   - *`Upfront`'s interior-value pass* (`propagate_bin`, `values_left_by_reaching()`
+     in `innards/reached_values.hh`): as `Knapsack`'s, it subtracts the surviving
+     terminals from the load's domain by intervals, so it costs one step per
+     terminal and per interval. Until #1340 it walked every value of the load
+     and scanned every terminal for each: two items of sizes 1 and `W` over two
+     bins took 0.53 s, 6.1 s and 57 s in the root call at `W = 10⁶, 10⁷, 10⁸`,
+     and now take 0.2 ms at each, and `k` items of sizes `1, 2, 4, …, 2^(k−1)`
+     (every value a terminal) took 7.7 s at `k = 14`, and now take 0.19 s
+     against `PerCall`'s 0.16 s (`size/bpwide.cc`, proofs off).
    - *Stage 4,* per item per bin to read the domains, per item per threshold,
      and per bin per shaving candidate: bounded by `n`, `m` and the number of
      distinct sizes.
@@ -797,38 +783,23 @@ a node is a reachable partial sum.
    what a proof emits, and here the proof follows the algorithm. The load
    cuts are where the strategies part, and the form is chosen by the strategy,
    not by a width test. `PerCall` writes one range literal per gap
-   (`i[l][in4_5]`), so its cuts are bounded by the terminals. `Upfront`
-   removes one value at a time (`i[l][eq4]`, `i[l][eq5]`): one RUP carrying
-   the full reason per removed value, after the definitions of that value's
-   equality literal and of the order atom above it. Its cuts are bounded by
-   the gaps' **total cardinality**, up to the reachable range `ceiling −
-   floor`, and not by the terminals: that every removed value lies between two
-   reachable sums says where the values are, not how many. Two items of sizes
-   1 and `W`, each allowed in either of two bins, loads in `0..W+1`, have
-   four terminals per bin (`0, 1, W, W+1`); `PerCall` cuts the gap `2..W−1`
-   with one range literal per bin, `Upfront` with `W − 2` removals per bin.
-   The root-only proofs are 292 lines under `PerCall` at `W = 10, 100, 1000`
-   and `10⁴` (15.6 to 20.0 KB, growing only with the load's bit width), and
-   821, 3,521, 30,521 and 300,521 lines under `Upfront` (45 KB to 20.4 MB;
-   15 lines per removed value per bin: four `red` literal definitions, two
-   `pol`s, two RUPs and seven `core id` lines); all
-   eight verify (`size/bpwide.cc`'s `bigsize` case, re-run at `86caad24` in
-   `tmp/fd-codex-1015/bin_packing/gapproof/` on fataepyc-09, 2026-10-15, VeriPB
-   3.0.2 with `--force-checked-deletion`).
-   This is the proof side of the pass #1340 tracks for its CPU cost.
-4. **The audit lane.** One row, `BinPacking`, pinned `Clean`
-   (`large_domain_audit_test.cc:779–782`): three 0/1 items of size 1 and two
-   loads in `0..10⁹`, default `GAC` and `PerCall`, proofs off. It is `Clean`
-   because the sizes are unit, so Stage 2 cuts the loads to `0..3` before
-   Stage 3 runs, and it would be `Clean` under `Upfront` too (0.1 ms; not run
-   with the guard build), not because it runs `PerCall` (#1340's body says
-   otherwise; this audit's comment there corrects it). It does not vary the strategy, the sizes
-   (a large size is what makes `Upfront` wide),
-   the capacity form, Shaw, holes, or proofs, and the family has no row in
-   `"Large domain proof sizes"`. The `Upfront` hazard above is unprobed by the
-   lane. (#1302 added wide-declaration rows for index-valued positions;
-   `BinPacking`'s items are refused if declared wide, which it records, so
-   this row is unchanged.)
+   (`i[l][in4_5]`), so its cuts are bounded by the terminals. `Upfront` does
+   the same since #1340, after two `pol`s per terminal that put its bounds on
+   the load in order atoms, written only when some gap holds more than one
+   value. Two items of sizes 1 and `W`, each allowed in either of two bins,
+   loads in `0..W+1`, have four terminals per bin (`0, 1, W, W+1`). At `W` =
+   1,000 the root-only proof is 292 lines under `PerCall` and 611 under
+   `Upfront`, both verifying; removing one value at a time took `Upfront`
+   30,489 (`size/bpwide.cc`'s `bigsize` case).
+4. **The audit lane.** Two rows, both pinned `Clean`, proofs off. `BinPacking`
+   is three 0/1 items of size 1 and two loads in `0..10⁹` under the default
+   `GAC` and `PerCall`: the sizes are unit, so Stage 2 cuts the loads to `0..3`
+   before Stage 3 runs. `BinPacking/upfront` has two items, of sizes 1 and
+   nearly `10⁹`, so that Stage 3 has a wide gap to remove under `Upfront`
+   (#1340). Neither varies the capacity form, Shaw, holes, or proofs, and the
+   family has no row in `"Large domain proof sizes"`. (#1302 added
+   wide-declaration rows for index-valued positions; `BinPacking`'s items are
+   refused if declared wide, which it records.)
 
 ## Inference catalogue
 
@@ -922,7 +893,7 @@ procedures in turn, and one is guaranteed to succeed.
 - **Infers** — `loads[b] ≥ floor_b`, the sum of the sizes of the items fixed
   in bin `b`.
 - **Fires when** — the load form, every call, for each bin whose lower bound is
-  below the floor (`bin_packing.cc:1250–1253`).
+  below the floor (`bin_packing.cc:1262–1265`).
 - **Strength** — `partial` alone: the load's lower bound. With rules 2 to 4,
   `bounds(R)` on each bin's row, over the load and each item's membership in
   the bin as a 0/1 term: all 8,377 root fixpoints of 16,000 random load-form
@@ -1220,39 +1191,34 @@ procedures in turn, and one is guaranteed to succeed.
 (Rule 9, Stage 3.)
 
 - **Infers** — that `loads[b]` is not in a gap between two accepted terminals.
-  `PerCall`: one `not_in_range` per gap the domain reaches into
-  (`:1179–1184`). `Upfront`: one `loads[b] ≠ v` per value in `(lo, hi]` that no
-  surviving terminal reaches (`:769–773`).
+  One `not_in_range` per gap the domain reaches into. `PerCall` (`:1191–1196`)
+  names the whole gap; `Upfront` (`propagate_bin`) names each run of it that is
+  still in the load's domain.
 - **Fires when** — as rule 8.
 - **Strength** — `partial` alone; with rule 8, `GAC` on the load per bin.
 - **Algorithm** — `PerCall`: one step per terminal and one interval test per
-  gap. `Upfront`: per value of the load's domain, with a scan of the terminals
-  per value inside the bounds, `O(|dom(loads[b])| · |terminal|)`: see
-  [Interval efficiency](#interval-efficiency) and #1340.
+  gap. `Upfront`: one step per terminal and per interval of the load's domain
+  (`values_left_by_reaching()`, [Interval efficiency](#interval-efficiency)).
 - **Why it is true** — no packing reaches a value strictly between two
   consecutive reachable sums.
 - **Proof technique** — `PerCall`: as rule 7. `Upfront`: `RUP` after rule 8's
-  terminal `pol`s, with the negated conclusion fixing the load, each surviving
-  terminal's bound line is falsified (`Knapsack`'s rule 6).
+  terminal `pol`s, and, when some gap holds more than one value, two more per
+  terminal that put its bounds on the load in order atoms: under the negated
+  conclusion each surviving terminal's bound line is falsified (`Knapsack`'s
+  rule 6).
 - **Reason** — as rule 7.
-- **Assertion** — **two forms, chosen by the strategy and not by width.**
-  `PerCall`, a range literal per gap (`r8_bounds_pc`, bin 1 over `0..9`):
+- **Assertion** — a range literal per gap (`r8_bounds_pc`, bin 1 over `0..9`):
   ```
   a 1 ~i[l1][in1_2] 1 ~i[l1][ge0] 1 i[l1][ge10] >= 1::binpacking:((constraint_id _1));
   ```
-  `Upfront`, one line per value (`r8_bounds_up`): `a 1 ~i[l1][eq1] …`, `a 1
-  ~i[l1][eq2] …`, each with the full reason. A one-value gap is `~i[l][eqv]`
-  in both.
+  A one-value gap is `~i[l][eqv]`. Until #1340 `Upfront` wrote one line per
+  value.
 - **Hint** — `hints::BinPacking`.
 - **Offline reconstructibility** — `offline`.
 - **Proof size** — `PerCall`: one conclusion per gap, so at most one per
-  terminal. `Upfront`: one RUP per removed value, each of `O(n + m + h)`
-  literals, plus a second RUP linking the value to a hole-run literal and the
-  value's equality-literal and order-atom definitions (four `red`s and two
-  `pol`s), 15 lines per removed value counting seven `core id` lines: as
-  many sets as the gaps' total cardinality, up to the reachable range, and
-  not bounded by the terminals ([Interval efficiency](#interval-efficiency),
-  #1340).
+  terminal. `Upfront`: one per run removed, of `O(n + m + h)` literals, and two
+  `pol`s per terminal when a gap holds more than one value ([Interval
+  efficiency](#interval-efficiency)).
 - **Gaps** — `None.`
 - **Tightness** — `Not shown` (rule 7's hand-run lanes include a gap cut).
 
@@ -1534,7 +1500,7 @@ procedures in turn, and one is guaranteed to succeed.
 ### Tests
 
 - **`bin_packing_test`**: 13 curated capacity cases and 16 load cases
-  (`bin_packing_test.cc:628–670`, `:673–727`), each under both strategies and with and
+  (`bin_packing_test.cc:634–676`, `:679–733`), each under both strategies and with and
   without Shaw, with and without proofs, and their recursion counts compared
   (`check_strategies_agree`, which #995 added); the capacity cases under `BC`
   too, required to search `GAC`'s tree, and no capacity proof may contain a
@@ -1609,7 +1575,7 @@ scratch `tmp/fd-bp/bin_packing/`):
 - **Strength.** No test checks GAC, per bin or otherwise, at any node, which is
   how the missing commitment (#1346) went unseen, nor Stage 4 against its
   bound's other thresholds (#1355); the comment at
-  `bin_packing_test.cc:233–238` defers a per-bin GAC checker "if regressions
+  `bin_packing_test.cc:239–244` defers a per-bin GAC checker "if regressions
   appear".
 - **Holey item domains, views on loads beyond the degenerate cases, and
   repeated variables**, outside the audit's sweeps.
@@ -1908,10 +1874,8 @@ since the mistranslation is in the `.scp` it starts from.
   to 19 times the instructions ([Next steps](#next-steps)).
 - **Stage 4's shaving wastes most of its time** on candidates that pass its
   necessary condition at `DELTA = 0` and almost never prune (#1358).
-- **`Upfront` is slow with a large size or many reachable sums** (#1340),
-  its proof grows with the total width of the load's gaps, one removal per
-  value where `PerCall` writes one per gap,
-  and it is bigger and slower to check than `PerCall` on every instance measured
+- **`Upfront`'s proof is bigger and slower to check than `PerCall`'s** on every
+  instance measured
   ([Proof performance](#proof-performance)).
 - **A repeated variable propagates less than it could.**
 - **Large reachable sums make the diagrams, and with proofs the `Top` flags,
@@ -1993,13 +1957,11 @@ independent check `CHECK.txt`).
 4. (Done: #1349, no Stage 3 in the constant-capacity form.)
 5. **Shaw's load coherence** (#1348): one `O(m)` pass in Stage 2 with a
    one-`pol` proof. Small.
-6. **Fix `Upfront`'s interior-value pass** (#1340) by sharing
-   `PerCall`'s interval loop, which could also write each gap as one range
-   literal as `PerCall` does (not tried), and close its temporary level on
-   failure (a scope guard, as `Knapsack`'s next step 7; not filed). Small; or
-   retire `Upfront`, which
-   is worse on every axis measured and is kept for A/B measurement and for
-   #200 (its design note's reason).
+6. (Done: #1340, `Upfront`'s interior-value pass, by intervals.) Still open:
+   close its temporary level on failure (a scope guard, as `Knapsack`'s next
+   step 7; not filed). Small; or retire `Upfront`, which is worse on every axis
+   measured and is kept for A/B measurement and for #200 (its design note's
+   reason).
 7. **Stop Stage 4's shaving from wasting its time** (#1358). `DELTA` is
    exactly 0 for most of the free items outside `S(α)` that pass the
    necessary condition, and each pays `O(m)` and almost never prunes (rule
@@ -2059,13 +2021,13 @@ independent check `CHECK.txt`).
       condition passes nearly every free item where `DELTA` is 0, #1358);
     - `dev_docs/xcsp.md:249–252` ("Honest gaps") says `binPacking` has no
       propagator and is reported unsupported (#1369, filed 2026-10-19);
-    - `bin_packing.cc:797–800` says the item-commitment direction "needs a
+    - `bin_packing.cc:809–812` says the item-commitment direction "needs a
       separate argument involving all OTHER bins" (it does not; #1346);
       `:980–981` calls the per-call sweep per-bin GAC, and `:981–983` says the
       two strategies draw the same inferences and differ only in the proof;
       `:368–369` says
       `emit_bin_scaffolding` "Mirrors knapsack.cc", where the function now
-      lives in `knapsack_upfront.cc:177` (all corrected by #1396; the
+      lives in `knapsack_upfront.cc:176` (all corrected by #1396; the
       Stage 4 comments at `:1821–1826` and `:1594–1597` are corrected by #1359,
       which also added #1358's caveat to the shave's necessary condition
       at `:1645–1650`);
@@ -2078,7 +2040,7 @@ independent check `CHECK.txt`).
       never changes the inferences (it changes them within a call, not the
       fixpoint), all corrected by #1396; `:124–125` speaks of "joint
       chains", which `k = 1` does not have;
-    - `bin_packing_test.cc:228–233` says Stage 3 achieves per-bin GAC and
+    - `bin_packing_test.cc:234–239` says Stage 3 achieves per-bin GAC and
       strengthens only the load form's load pruning (it prunes items' value
       `b` too), and `:160–164` says the edge-of-range shapes' rows cannot be
       written with a proof, where the rows are written and verify and the

@@ -883,10 +883,25 @@ namespace
             auto items = narrow(p, 3, 0_i, 1_i);
             p.post(BinPacking{items, vector<Integer>{1_i, 1_i, 1_i}, wide(p, 2)});
         });
-        add("Knapsack", Expect::KnownTrip, [](Problem & p) {
-            auto v = narrow(p, 3, 0_i, 1_i);
+        // Two sizes a long way apart leave the loads a run of values as wide as
+        // the probe that no packing reaches, inside the bounds Stage 2 gives.
+        add("BinPacking/upfront", Expect::Clean, [](Problem & p) {
+            auto items = narrow(p, 2, 0_i, 1_i);
+            p.post(BinPacking{items, vector<Integer>{1_i, probe_width - 1_i}, wide(p, 2)}.with_proof_strategy(proof_strategy::Upfront{}));
+        });
+        // The declared width of the totals, and the same run inside the bounds
+        // the items give them, under each strategy (#1340). A wide item is not
+        // here: the diagram has a state for each of its values.
+        add("Knapsack", Expect::Clean, [](Problem & p) {
             auto totals = wide(p, 2);
-            p.post(Knapsack{vector<Integer>{1_i, 2_i, 3_i}, vector<Integer>{1_i, 2_i, 3_i}, v, totals[0], totals[1]});
+            p.post(
+                Knapsack{vector<Integer>{1_i, 2_i, 3_i}, vector<Integer>{1_i, 2_i, probe_width - 3_i}, narrow(p, 3, 0_i, 1_i), totals[0], totals[1]});
+        });
+        add("Knapsack/upfront", Expect::Clean, [](Problem & p) {
+            auto totals = wide(p, 2);
+            p.post(
+                Knapsack{vector<Integer>{1_i, 2_i, 3_i}, vector<Integer>{1_i, 2_i, probe_width - 3_i}, narrow(p, 3, 0_i, 1_i), totals[0], totals[1]}
+                    .with_proof_strategy(proof_strategy::Upfront{}));
         });
 
         // --- Graph and permutation constraints. Every successor, root,

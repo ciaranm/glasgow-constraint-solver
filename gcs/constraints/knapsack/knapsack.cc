@@ -1,3 +1,4 @@
+#include <gcs/constraints/innards/reached_values.hh>
 #include <gcs/constraints/innards/require_bounded.hh>
 #include <gcs/constraints/knapsack/hints.hh>
 #include <gcs/constraints/knapsack/knapsack.hh>
@@ -49,8 +50,6 @@ using std::string;
 using std::stringstream;
 using std::unique_ptr;
 using std::vector;
-using std::ranges::minmax_element;
-using std::ranges::none_of;
 
 #if defined(__cpp_lib_print) && defined(__cpp_lib_format)
 using std::print;
@@ -474,44 +473,45 @@ namespace
             vector<Literal> inferences;
             for (const auto & [the_x, _] : enumerate(totals)) {
                 auto x = the_x; // clang
-                auto [lowest_iter, highest_iter] = minmax_element(completed_layers.back(),
-                    [&](const pair<vector<Integer>, optional<FullNodeData>> & a, const pair<vector<Integer>, optional<FullNodeData>> & b) {
-                        return a.first.at(x) < b.first.at(x);
-                    });
+                vector<Integer> reached;
+                for (const auto & [sums, _] : completed_layers.back())
+                    reached.push_back(committed.at(x) + sums.at(x));
+                auto left = values_left_by_reaching(state.copy_of_values(totals.at(x)), move(reached));
 
-                auto lowest = lowest_iter->first.at(x);
-                inferences.emplace_back(totals.at(x) >= committed.at(x) + lowest);
-
-                auto highest = highest_iter->first.at(x);
-                inferences.emplace_back(totals.at(x) < committed.at(x) + highest + 1_i);
-
-                for (auto v : state.each_value_immutable(totals.at(x))) {
-                    if (v >= committed.at(x) + lowest && v < committed.at(x) + highest + 1_i)
-                        if (none_of(completed_layers.back(),
-                                [&](const pair<vector<Integer>, optional<FullNodeData>> & a) { return a.first.at(x) + committed.at(x) == v; }))
-                            inferences.emplace_back(totals.at(x) != v);
-                }
+                inferences.emplace_back(totals.at(x) >= left.lowest);
+                inferences.emplace_back(totals.at(x) < left.highest + 1_i);
+                for (const auto & [lo, hi] : left.unreached)
+                    inferences.emplace_back(not_in_range(totals.at(x), lo, hi));
 
                 if constexpr (doing_proof_) {
                     // Each feasible terminal state's total bounds the total from
                     // that side, so the overall bounds are by cases on which
                     // terminal state is reached.
                     logger->emit_proof_comment("select from feasible terminal states");
+                    // A run of unreached values needs them as order atoms too,
+                    // under the reason because the sums leave out the fixed items.
                     vector<ProofFlag> ge_flags, le_flags;
-                    for (auto & [_, data] : completed_layers.back()) {
+                    for (auto & [sums, data] : completed_layers.back()) {
                         if (! data.has_value())
                             continue;
                         PolBuilder{}.add(opb_lines->at(x).first).add(data->ges.at(x).forward_reif_line).emit(*logger, ProofLevel::Temporary);
                         PolBuilder{}.add(opb_lines->at(x).second).add(data->les.at(x).forward_reif_line).emit(*logger, ProofLevel::Temporary);
+                        if (left.has_run_longer_than_one()) {
+                            auto total = committed.at(x) + sums.at(x);
+                            logger->emit_rup_proof_line_under_reason(eager_reason(generic_reason(reason_variables), state),
+                                WPBSum{} + 1_i * ! data->ges.at(x).reif_flag + 1_i * (totals.at(x) >= total) >= 1_i, ProofLevel::Temporary);
+                            logger->emit_rup_proof_line_under_reason(eager_reason(generic_reason(reason_variables), state),
+                                WPBSum{} + 1_i * ! data->les.at(x).reif_flag + 1_i * (totals.at(x) < total + 1_i) >= 1_i, ProofLevel::Temporary);
+                        }
                         ge_flags.push_back(data->ges.at(x).reif_flag);
                         le_flags.push_back(data->les.at(x).reif_flag);
                     }
 
                     logger->emit_proof_comment("deduce overall conclusions");
                     logger->emit_cases_proof_line_under_reason(eager_reason(generic_reason(reason_variables), state),
-                        WPBSum{} + 1_i * (totals.at(x) >= committed.at(x) + lowest) >= 1_i, ge_flags, ProofLevel::Temporary);
+                        WPBSum{} + 1_i * (totals.at(x) >= left.lowest) >= 1_i, ge_flags, ProofLevel::Temporary);
                     logger->emit_cases_proof_line_under_reason(eager_reason(generic_reason(reason_variables), state),
-                        WPBSum{} + 1_i * (totals.at(x) <= committed.at(x) + highest) >= 1_i, le_flags, ProofLevel::Temporary);
+                        WPBSum{} + 1_i * (totals.at(x) <= left.highest) >= 1_i, le_flags, ProofLevel::Temporary);
                 }
             }
 

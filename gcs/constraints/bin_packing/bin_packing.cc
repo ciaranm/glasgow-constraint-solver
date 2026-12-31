@@ -1,5 +1,6 @@
 #include <gcs/constraints/bin_packing/bin_packing.hh>
 #include <gcs/constraints/bin_packing/hints.hh>
+#include <gcs/constraints/innards/reached_values.hh>
 #include <gcs/constraints/innards/require_bounded.hh>
 #include <gcs/exception.hh>
 #include <gcs/innards/inference_tracker.hh>
@@ -57,8 +58,6 @@ using std::unique_ptr;
 using std::unordered_map;
 using std::unordered_set;
 using std::vector;
-using std::ranges::minmax_element;
-using std::ranges::none_of;
 
 #if defined(__cpp_lib_print) && defined(__cpp_lib_format)
 using std::format;
@@ -758,35 +757,48 @@ namespace
         }
 
         // Terminal bound inferences for loads[b].
-        auto [lo_it, hi_it] = minmax_element(
-            completed_layers.back(), [](const pair<long long, LiveNode> & a, const pair<long long, LiveNode> & b) { return a.first < b.first; });
-        auto lo = lo_it->first;
-        auto hi = hi_it->first;
-        vector<Literal> inferences;
-        inferences.emplace_back(loads[b] >= Integer{lo});
-        inferences.emplace_back(loads[b] < Integer{hi} + 1_i);
+        vector<Integer> reached;
+        for (const auto & [w, _] : completed_layers.back())
+            reached.push_back(Integer{w});
+        auto left = values_left_by_reaching(state.copy_of_values(loads[b]), move(reached));
 
-        for (auto v : state.each_value_immutable(loads[b])) {
-            if (v.raw_value > lo && v.raw_value < hi + 1 &&
-                none_of(completed_layers.back(), [&](const pair<long long, LiveNode> & a) { return a.first == v.raw_value; }))
-                inferences.emplace_back(loads[b] != v);
-        }
+        vector<Literal> inferences;
+        inferences.emplace_back(loads[b] >= left.lowest);
+        inferences.emplace_back(loads[b] < left.highest + 1_i);
+        for (const auto & [lo, hi] : left.unreached)
+            inferences.emplace_back(not_in_range(loads[b], lo, hi));
 
         if (emitting && opb_lines.first.has_value() && opb_lines.second.has_value()) {
             // By cases on the terminal load reached, each bounding the
-            // bin's load from its side.
+            // bin's load from its side. A run of unreached values needs those
+            // bounds as order atoms too.
             vector<ProofFlag> up_flags, down_flags;
             for (const auto & [w, _] : completed_layers.back()) {
                 const auto & cf = flags.coord[n].at(w);
                 PolBuilder{}.add(*opb_lines.first).add(cf.g_up_fwd).emit(*logger, ProofLevel::Temporary);
                 PolBuilder{}.add(*opb_lines.second).add(cf.g_dn_fwd).emit(*logger, ProofLevel::Temporary);
+                if (left.has_run_longer_than_one()) {
+                    auto & names = logger->names_and_ids_tracker();
+                    PolBuilder{}
+                        .add(*opb_lines.first)
+                        .add(cf.g_up_fwd)
+                        .add_for_literal(names, loads[b] < Integer{w})
+                        .saturate()
+                        .emit(*logger, ProofLevel::Temporary);
+                    PolBuilder{}
+                        .add(*opb_lines.second)
+                        .add(cf.g_dn_fwd)
+                        .add_for_literal(names, loads[b] >= Integer{w} + 1_i)
+                        .saturate()
+                        .emit(*logger, ProofLevel::Temporary);
+                }
                 up_flags.push_back(cf.g_up);
                 down_flags.push_back(cf.g_dn);
             }
             logger->emit_cases_proof_line_under_reason(
-                eager_reason(reason, state), WPBSum{} + 1_i * (loads[b] >= Integer{lo}) >= 1_i, up_flags, ProofLevel::Temporary);
+                eager_reason(reason, state), WPBSum{} + 1_i * (loads[b] >= left.lowest) >= 1_i, up_flags, ProofLevel::Temporary);
             logger->emit_cases_proof_line_under_reason(
-                eager_reason(reason, state), WPBSum{} + 1_i * (loads[b] <= Integer{hi}) >= 1_i, down_flags, ProofLevel::Temporary);
+                eager_reason(reason, state), WPBSum{} + 1_i * (loads[b] <= left.highest) >= 1_i, down_flags, ProofLevel::Temporary);
         }
 
         inference.infer_all(logger, inferences, JustifyUsingRUP{hints::BinPacking{owner}}, reason);
