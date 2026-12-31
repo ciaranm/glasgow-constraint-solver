@@ -1092,9 +1092,9 @@ variant](TEMPLATE.md#the-presolver-variant).
       width 10⁵, and a tabulated `Power` over a wide variable goes from 4 ms
       to no answer in 60 s. A 485-lane sweep under an injected pseudo-root
       `AutoTable` found no other member.
-    - Its backtrack clauses carry every selector value found so far, so `T`
+    - Its backtrack clauses carried every selector value found so far, so `T`
       tuples cost at least `T(T+1)/2` selector literals: 238 MB at 4,032
-      tuples, against 2.2 MB with subtree-local clauses (#1379).
+      tuples, against 2.2 MB now that each names only its own subtree's (#1379).
     - The subproblem search ignores the abort flag: 4.8 s against a 200 ms
       abort, a case #816 already claims (commented there).
     - Above `Off`, an unsatisfiable subproblem that root propagation does

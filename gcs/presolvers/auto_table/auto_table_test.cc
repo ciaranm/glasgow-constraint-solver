@@ -171,6 +171,32 @@ TEST_CASE("A proof of a tabulation past the threshold verifies")
     CHECK(verify_proof_and_dispose(proof_name));
 }
 
+TEST_CASE("Each tuple is named only by the backtrack clauses above it")
+{
+    // A clause that also named the tuples found before its node was still
+    // correct, so no proof check would notice, but the proof then grew with the
+    // square of the number of tuples (#1379).
+    const auto proof_name = "auto_table_presolver_clause_size_test";
+    auto tabulated = enumerate(big, true, proof_name);
+
+    unsigned long long selector_literals = 0;
+    {
+        std::ifstream proof{string{proof_name} + ".pbp"};
+        REQUIRE(proof);
+        const string selector = "intr_autotable]";
+        for (string line; getline(proof, line);)
+            if (line.starts_with("rup "))
+                for (auto pos = line.find(selector); pos != string::npos; pos = line.find(selector, pos + 1))
+                    ++selector_literals;
+    }
+
+    // At most one clause per level of the subproblem's search, which decides at
+    // most three variables and so has at most four levels.
+    CHECK(selector_literals >= tabulated.block->tuples);
+    CHECK(selector_literals <= 4 * tabulated.block->tuples);
+    CHECK(verify_proof_and_dispose(proof_name));
+}
+
 TEST_CASE("A reused stats block describes the latest run, even one that finds no tuple")
 {
     // #1387: a run that finds no tuple returned before deciding compact_table,

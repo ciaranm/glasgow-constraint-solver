@@ -1808,7 +1808,7 @@ namespace gcs::test_innards
         [[nodiscard]] virtual auto run(Problem &, innards::Propagators & propagators, innards::State & state, innards::ProofLogger * const logger)
             -> bool override
         {
-            auto timestamp = state.new_epoch(true);
+            auto timestamp = state.new_epoch();
             if (logger)
                 logger->enter_proof_level(1);
             // A refutation here is left for the real root to find again.

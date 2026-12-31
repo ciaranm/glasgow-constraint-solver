@@ -276,7 +276,7 @@ arrives that way: 21 of `parity-learning`'s donors and 1,536 of
   earlier presolver that narrows an operand to `{0, 1}` at the root would
   change what it gathers. `AutoTable` cannot: it backtracks the epoch its
   subproblem search opened and installs no initialiser, so it leaves the
-  domains as it found them (`auto_table.cc:136`, `:149`).
+  domains as it found them (`auto_table.cc:141`, `:154`).
   **`DifferenceLogic` can.** Its installed initialiser fixes conditions
   ([`difference_logic.md`](difference_logic.md)), and a condition can be a
   bound literal on one of this presolver's operands. With `x ∈ 0..3`,
