@@ -96,42 +96,46 @@ auto Subgraph::define_proof_model(ProofModel & model, const State &) -> void
 
 auto Subgraph::install_propagators(Propagators & propagators) -> void
 {
-    Triggers triggers;
-    for (const auto & v : _ns)
-        triggers.on_change.push_back(v);
-    for (const auto & v : _es)
-        triggers.on_change.push_back(v);
+    // One propagator per edge, because an edge's two implications concern only
+    // its own three variables. One propagator over the whole graph would have to
+    // look at every edge each time any variable changed (#1311).
+    for (size_t e = 0; e != _edges.size(); ++e) {
+        auto edge = _es[e], from = _ns[_edges[e].first], to = _ns[_edges[e].second];
 
-    propagators.install(
-        constraint_id(),
-        [edges = _edges, ns = _ns, es = _es, owner = constraint_id()](
-            const State & state, auto & inference, ProofLogger * const logger) -> PropagatorState {
-            auto justify = JustifyUsingRUP{hints::Subgraph{owner}};
-            auto fixed_to = [&](IntegerVariableID v, Integer x) {
-                auto value = state.optional_single_value(v);
-                return value && *value == x;
-            };
+        propagators.install(
+            constraint_id(),
+            [edge, from, to, owner = constraint_id()](const State & state, auto & inference, ProofLogger * const logger) -> PropagatorState {
+                auto justify = JustifyUsingRUP{hints::Subgraph{owner}};
+                auto fixed_to = [&](IntegerVariableID v, Integer x) {
+                    auto value = state.optional_single_value(v);
+                    return value && *value == x;
+                };
+                auto reason_of = [&](const IntegerVariableCondition & lit) {
+                    return inference.want_reasons() ? Reason{ExplicitReason{ReasonLiterals{lit}}} : Reason{};
+                };
 
-            // Both directions of the same implication: a selected edge selects its
-            // endpoints, and an edge with an unselected endpoint is not selected.
-            // Each is RUP against the row for that edge and endpoint.
-            for (size_t e = 0; e != edges.size(); ++e) {
-                auto [u, w] = edges[e];
-                if (fixed_to(es[e], 1_i)) {
-                    for (auto & endpoint : {u, w})
-                        if (! fixed_to(ns[endpoint], 1_i))
-                            inference.infer(logger, ns[endpoint] == 1_i, justify, ExplicitReason{ReasonLiterals{es[e] == 1_i}});
+                // Both directions of the same implication: a selected edge selects
+                // its endpoints, and an edge with an unselected endpoint is not
+                // selected. Each is RUP against the row for that edge and endpoint.
+                // Once either has fired, or could no longer, both rows are entailed.
+                if (fixed_to(edge, 1_i)) {
+                    for (const auto & endpoint : {from, to})
+                        if (! fixed_to(endpoint, 1_i))
+                            inference.infer(logger, endpoint == 1_i, justify, reason_of(edge == 1_i));
+                    return PropagatorState::DisableUntilBacktrack;
                 }
-                else if (! fixed_to(es[e], 0_i)) {
-                    for (auto & endpoint : {u, w})
-                        if (fixed_to(ns[endpoint], 0_i)) {
-                            inference.infer(logger, es[e] == 0_i, justify, ExplicitReason{ReasonLiterals{ns[endpoint] == 0_i}});
-                            break;
-                        }
-                }
-            }
 
-            return PropagatorState::Enable;
-        },
-        triggers);
+                if (fixed_to(edge, 0_i))
+                    return PropagatorState::DisableUntilBacktrack;
+
+                for (const auto & endpoint : {from, to})
+                    if (fixed_to(endpoint, 0_i)) {
+                        inference.infer(logger, edge == 0_i, justify, reason_of(endpoint == 0_i));
+                        return PropagatorState::DisableUntilBacktrack;
+                    }
+
+                return fixed_to(from, 1_i) && fixed_to(to, 1_i) ? PropagatorState::DisableUntilBacktrack : PropagatorState::Enable;
+            },
+            Triggers{.on_change = {edge, from, to}});
+    }
 }

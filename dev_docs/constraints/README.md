@@ -621,12 +621,9 @@ variant](TEMPLATE.md#the-presolver-variant).
   model posts it. The audit found a wrong answer in the front end: the
   four-argument MiniZinc spelling over an empty node array computed the
   minimum of an empty index set and came out unsatisfiable, as `fzn_dag.mzn`
-  did (#1303, fixed by #1363). And the class costs more than the decomposition it stands in for:
-  every call rescans every edge, so a 5×5 grid model through MiniZinc takes
-  11.0 s against the stdlib clauses' 6.9 s on the same nodes, and a path of
-  10,000 edges with 12 undecided is 9.4 times slower; a candidate with one
-  propagator per edge, disabled once its edge is decided or entailed, is as fast as
-  the decomposition or slightly faster, with fewer calls (#1311).
+  did (#1303, fixed by #1363). And the class cost more than the decomposition it stands in for,
+  because every call rescanned every edge; with one propagator per edge it now
+  costs the same (#1311).
 - [`tree.md`](tree.md) — `Tree` and `DTree`, MiniZinc's `tree` and `dtree`, and
   through the standard library's wrappers `steiner`, `dsteiner` and both
   `weighted_spanning_tree` spellings: a delegating family that posts a
