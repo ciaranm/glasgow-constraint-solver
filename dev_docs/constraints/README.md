@@ -1082,9 +1082,9 @@ variant](TEMPLATE.md#the-presolver-variant).
     All 300 random proofs verify at `Off`, and the cake chain re-checks
     eight shapes by hand.
   - **Findings.**
-    - Its throwaway root search runs every propagator's first call below a
-      guess and then backtracks, stranding once-only state: the bug class
-      of #1106 (#1378). An incremental difference propagator,
+    - Its throwaway root search ran every propagator's first call below a
+      guess and then backtracked, stranding once-only state: the bug class
+      of #1106 (#1378, fixed since by propagating at the real root first). An incremental difference propagator,
       posted or installed by an earlier `DifferenceLogic`, throws
       `UnexpectedException`; removing `AutoTable`'s `TrueLiteral` guess
       turns that into lost propagation. `propagate_extensional`'s once-only

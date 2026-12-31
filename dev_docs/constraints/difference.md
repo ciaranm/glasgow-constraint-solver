@@ -26,9 +26,10 @@
 > simplification's included, do not observe `--timeout`). The sibling #1298
 > (reified linear inequalities, the same class of overflow) has since been
 > fixed by #1400, which sums them in `WideSum`. Filed since: #1378, reaching in
-> from a presolver (an `AutoTable`'s throwaway root search makes the
+> from a presolver (an `AutoTable`'s throwaway root search made the
 > incremental route's first call below a guess, so the default incremental
-> mode throws `UnexpectedException`); and, from the review of this document,
+> mode threw `UnexpectedException`; fixed by propagating at the root first);
+> and, from the review of this document,
 > #1384 (a negative cycle's or a root witness's reason deduplicated its
 > conditions by linear search, `k(k−1)/2` comparisons for `k` distinct
 > conditions, proofs on or off; fixed by #1448) and #1385 (root simplification counts
@@ -450,11 +451,8 @@ Four costs, kept apart.
    the active arcs (`difference_graph.cc:903-933`). It throws
    `UnexpectedException` if it ever finds itself below a decision on that
    call. Search never puts it there, since it propagates the root before any
-   guess, but an `AutoTable` presolver's throwaway root search does: it
-   guesses `TrueLiteral` before its first `propagate()`. So a posted
-   `DifferenceConstraints`, or a `DifferenceLogic` added before the
-   `AutoTable` that installs a propagator (two edges or more), throws in its
-   default incremental mode (#1378). The from-scratch route builds neither.
+   guess, and since #1378 neither does an `AutoTable` presolver, which used to
+   guess `TrueLiteral` before its first `propagate()`. The from-scratch route builds neither.
 
 All four are paid with proofs off too.
 

@@ -701,8 +701,8 @@ Facts that hold for rules 1 and 2:
 - **`nogoods_constraint`** (`nogoods_test`, `run_test_only.bash`): ten
   hand-picked fixed-nogood instances (equalities, the diagonal, a cascade, a
   unit order literal, mixed operators, `≠` literals, a root contradiction,
-  entailment by a bound that overshoots the literal), each with and without an
-  `AutoTable` pseudo-root presolver (#1106), on both paths, against a
+  entailment by a bound that overshoots the literal), each with and without a
+  pseudo-root presolver (#1106), on both paths, against a
   brute-force oracle and a per-node unit-propagation check; with proofs, 40
   VeriPB runs. Then a scan-versus-refined differential on recursions and
   solutions over the hand-picked instances and 300 random ones (two to four

@@ -3,6 +3,7 @@
 
 #include <gcs/current_state.hh>
 #include <gcs/exception.hh>
+#include <gcs/presolver.hh>
 #include <gcs/problem.hh>
 #include <gcs/scp_reader.hh>
 #include <gcs/search_heuristics.hh>
@@ -12,7 +13,9 @@
 #include <gcs/constraints/innards/cake_probe.hh>
 #include <gcs/constraints/linear.hh>
 
+#include <gcs/innards/proofs/proof_logger.hh>
 #include <gcs/innards/propagators.hh>
+#include <gcs/innards/state.hh>
 #include <gcs/innards/variable_id_utils.hh>
 
 #include <util/enumerate.hh>
@@ -26,6 +29,7 @@
 #include <functional>
 #include <iostream>
 #include <map>
+#include <memory>
 #include <optional>
 #include <random>
 #include <set>
@@ -1786,6 +1790,42 @@ namespace gcs::test_innards
             return true;
         return false;
     }
+
+    /**
+     * \brief A presolver that propagates every constraint at the root of an epoch
+     * of its own, and then backtracks out of it, before the real root propagation.
+     *
+     * It changes nothing about the problem. But a propagator that takes that
+     * propagation for the real root, and records outside backtrackable state that
+     * its root work is done, never does it again: one that arms its watches on
+     * its first call is dead for the whole search (issue #1106). AutoTable did
+     * this until it was made to propagate at the real root first (#1378), and
+     * this keeps the hazard under test.
+     */
+    class PseudoRootPresolver : public Presolver
+    {
+    public:
+        [[nodiscard]] virtual auto run(Problem &, innards::Propagators & propagators, innards::State & state, innards::ProofLogger * const logger)
+            -> bool override
+        {
+            auto timestamp = state.new_epoch(true);
+            if (logger)
+                logger->enter_proof_level(1);
+            // A refutation here is left for the real root to find again.
+            static_cast<void>(propagators.propagate({}, state, logger));
+            if (logger) {
+                logger->enter_proof_level(0);
+                logger->forget_proof_level(1);
+            }
+            state.backtrack(timestamp);
+            return true;
+        }
+
+        [[nodiscard]] virtual auto clone() const -> std::unique_ptr<Presolver> override
+        {
+            return std::make_unique<PseudoRootPresolver>();
+        }
+    };
 }
 
 #endif

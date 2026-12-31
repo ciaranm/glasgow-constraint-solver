@@ -1398,7 +1398,8 @@ auto gcs::innards::install_difference_propagator(Propagators & propagators, Stat
             // potential function, the Do arrays --- is never reset, so a first
             // call below a decision would leave it holding values that only that
             // decision justifies. Search propagates everything before it guesses
-            // anything, so this cannot happen; say so rather than assume it.
+            // anything, and so does the AutoTable presolver before its own search
+            // (#1378), so this cannot happen; say so rather than assume it.
             // Only asked on the call that would be misled by the answer.
             bool at_root = true;
             if (first_call)

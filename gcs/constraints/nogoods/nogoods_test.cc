@@ -2,7 +2,6 @@
 #include <gcs/constraints/nogoods/nogoods.hh>
 #include <gcs/current_state.hh>
 #include <gcs/exception.hh>
-#include <gcs/presolvers/auto_table.hh>
 #include <gcs/problem.hh>
 #include <gcs/search_heuristics.hh>
 #include <gcs/solve.hh>
@@ -139,16 +138,12 @@ namespace
         return Holds::Undecided;
     }
 
-    // An AutoTable presolver propagates every constraint at the root of a
-    // search of its own, then backtracks out of it, before the real root
-    // propagation. One over a variable of its own, which nothing else
-    // mentions, changes nothing about the problem, but a propagator that took
-    // that propagation for the real root and did not arm its watches again
-    // is dead for the whole search (issue #1106).
+    // A propagator that takes this presolver's propagation for the real root,
+    // and does not arm its watches again, is dead for the whole search (issue
+    // #1106).
     auto add_pseudo_root_presolver(Problem & p) -> void
     {
-        auto z = p.create_integer_variable(0_i, 0_i);
-        p.add_presolver(AutoTable{{z}});
+        p.add_presolver(PseudoRootPresolver{});
     }
 
     auto run_nogoods_test(bool refined, bool proofs, bool presolve, const vector<pair<int, int>> & domains, const vector<TestNogood> & nogoods)
