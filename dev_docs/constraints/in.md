@@ -449,7 +449,7 @@ when the variable or view is made.
     of `x`, and the propagator is woken again by its own change. That is W/2
     calls on a domain of width W: 50,001 propagations at 10⁵, and 500,001
     (0.36 s, one run) at 10⁶ (`inwide selfplus`). The same shape as
-    `increasing`'s #1144.
+    `increasing`'s #1144, since fixed.
   - `In{x, {−x}}` over `±10⁶` has one solution, `x = 0`, and the root leaves
     all 2,000,001 values (`inwide selfneg`). Not `bounds(Z)`.
   - A guard build of `c9ceea25` (`tmp/fd-table/build-guard`) runs

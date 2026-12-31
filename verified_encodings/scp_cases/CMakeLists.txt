@@ -596,24 +596,18 @@ add_scp_chain_test(cumulative_optional_unsat none)
 # increasing / decreasing / strictly_*: the sequence of variables is (strictly)
 # monotone. cake encodes the family as the chain of consecutive comparisons
 # vars[i] (</<=/>/>=) vars[i+1], labelled @c[id][i]; the solver's IncreasingChain
-# emits exactly those comparison constraints, so the ascending forms byte-match
-# (strict) -- they ride the #274/#275 comparison conform, no #358 ladder, and the
-# propagator prunes by RUP (it never cites the chain steps by line/label), so the
-# proof verifies against cake's OPB directly. SAT enumerates the monotone
-# sequences; UNSAT is a pigeonhole (more strictly-increasing positions than the
-# domain holds). The descending forms reverse the variable list internally, so a
-# multi-step descending chain emits its pairwise comparisons in the reverse order
-# to cake (and the solver leaves them unlabelled), which defeats opbdiff's ordered
-# fallback -- hence strictly_decreasing_unsat is chain-only (none). It still
-# chain-verifies (order-independent, since the proof is pure RUP). A single-step
-# descending case (decreasing_sat, two variables) has only one comparison, so the
-# order is trivially the same and it byte-matches (strict).
+# emits exactly those comparison constraints under the same labels, so all of them
+# byte-match (strict). The propagator prunes by RUP, and only a repeated variable's
+# initialiser cites the rows, so the proof verifies against cake's OPB directly. SAT
+# enumerates the monotone sequences; UNSAT is a pigeonhole (more strictly-increasing
+# positions than the domain holds). The solver reverses a descending chain
+# internally, but labels and writes its rows in the posted order, as cake does.
 add_scp_chain_test(increasing_sat              strict)
 add_scp_chain_test(increasing_unsat            strict)
 add_scp_chain_test(strictly_increasing_sat     strict)
 add_scp_chain_test(strictly_increasing_unsat   strict)
 add_scp_chain_test(decreasing_sat              strict)
-add_scp_chain_test(strictly_decreasing_unsat   none)
+add_scp_chain_test(strictly_decreasing_unsat   strict)
 
 # none (chain-only): table (the variables take one of the listed allowed tuples)
 # and negative_table (they take none of the listed forbidden tuples). A tuple

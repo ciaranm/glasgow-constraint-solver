@@ -304,11 +304,10 @@ variant](TEMPLATE.md#the-presolver-variant).
   own enumeration proofs. Enumerating the same solutions under a different
   branching scheme, it takes 2.5 to 2.7 times Gecode's chain propagator's
   time, and about 10% less than the `n − 1`
-  `LessThan`s it replaces. Findings: a chain that repeats a variable in an
-  impossible order, such as `StrictlyIncreasing{x, x}`, is noticed only after
-  up to W/2 calls on a domain of width W, where `LessThan(x, x)` has
-  contradicted at once since #1088; and a repeat through an opposite-sign view
-  is not even `bounds(Z)`. MiniZinc's int `decreasing` and
+  `LessThan`s it replaces. What two positions over one variable say
+  between themselves is settled at the root since #1144: before, a chain such as
+  `StrictlyIncreasing{x, x}` took W/2 calls to fail on a domain of width W, and a
+  repeat through an opposite-sign view was not even `bounds(Z)`. MiniZinc's int `decreasing` and
   `strictly_decreasing` never reached it, and all three `fzn_*decreasing*`
   files were dead, until #1178 routed them through `increasing` over the
   reversed array. Not merged with `comparison`: the same row and theorem, but
