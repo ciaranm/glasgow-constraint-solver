@@ -166,12 +166,12 @@ Degenerate cases:
 
 For `.scp` the gap is in the solver, not the format. A `.scp` file is a model,
 and a presolver is a solve option, so `glasgow_scp_solver`
-(`scp/glasgow_scp_solver.cc`) would need a flag, and it adds no presolver
+(`scp/glasgow_scp_solver.cc`) would need a flag, and its only one is `DifferenceLogic`'s
 (#1374, which a comment now asks to broaden from `DifferenceLogic` to every
 presolver; #983's table has no `.scp` column). At
 `7e1c4178`, `--help` on `fzn-glasgow` and
 `xcsp_glasgow_constraint_solver` mentions only the `--difference-logic`
-presolver, and on `glasgow_scp_solver` it mentions no presolver. Both
+presolver, and on `glasgow_scp_solver` it mentioned no presolver. Both
 `fzn-glasgow` and the XCSP3 reader already post `Cumulative` for `cumulative`
 (`fzn_glasgow.cc:1018`, `xcsp_glasgow_constraint_solver.cc:617`), so wiring a
 switch would hand the presolver the right donors. MiniZinc's `disjunctive` and

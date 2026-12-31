@@ -1049,7 +1049,6 @@ variant](TEMPLATE.md#the-presolver-variant).
       - It took at most 1 ms on any challenge instance.
     - Installing its one propagator was quadratic in the node count (#1309,
       fixed by #1442).
-    - `glasgow_scp_solver` has no switch for it (#1374).
     - It raises the degree of every lifted variable, so `dom_then_deg` can
       search differently even where it propagates nothing.
   - **Order.** Its root fixings can change what `InferredCumulative`,

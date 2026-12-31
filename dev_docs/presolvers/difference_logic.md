@@ -1,11 +1,12 @@
 # `difference_logic`: lift two-term difference rows into one global difference-logic propagator
 
 > **Maturity** production, opt-in: off unless added; reached from the C++ API,
-> `fzn-glasgow --difference-logic` and `xcsp_glasgow_constraint_solver
-> --difference-logic` · **Audited** 2026-10-19 at `86caad24` · **Open issues**
+> and `--difference-logic` on `fzn-glasgow`, `xcsp_glasgow_constraint_solver`
+> and `glasgow_scp_solver` · **Audited** 2026-10-19 at `86caad24` · **Open issues**
 > filed by this audit: #1373, fully reified donors are never lifted, which is
 > how MiniZinc delivers every conditional difference; #1374,
-> `glasgow_scp_solver` has no switch for the presolver. Shared with
+> `glasgow_scp_solver` had no switch for the presolver (it has one now, and
+> #1374 stays open for the other presolvers). Shared with
 > [`difference.md`](../constraints/difference.md), which owns the machinery,
 > and closed by decision since: #1371 and #1372, by #1403. In-range models
 > that the donors answer throw `IntegerOverflow` through this presolver, from
@@ -161,7 +162,7 @@ This is the entry-point table, with one row because there is one class:
 
 | Entry point | MiniZinc / FlatZinc | XCSP3 | CPMpy | SCP `s_expr` | Notes |
 |---|---|---|---|---|---|
-| `DifferenceLogic` (presolver) | `--difference-logic` ✓¹ | `--difference-logic` ✓² | `frontend gap (#983)`³ | `frontend gap (#1374)`⁴ | C++ API; `examples/difference_chain --variant presolved`, `examples/rcpsp --variant presolved` |
+| `DifferenceLogic` (presolver) | `--difference-logic` ✓¹ | `--difference-logic` ✓² | `frontend gap (#983)`³ | `glasgow_scp_solver --difference-logic` ✓⁴ | C++ API; `examples/difference_chain --variant presolved`, `examples/rcpsp --variant presolved` |
 
 1. `fzn-glasgow --difference-logic [--difference-logic-simplify on|off]`
    (`fzn_glasgow.cc:381–386`, `:1297–1306`). Both are `extraFlags` in
@@ -199,11 +200,9 @@ This is the entry-point table, with one row because there is one class:
    walked operands (`:1565`, `:1842`), which is skipped.
 3. `gcspy` (`python/gcspy.cc`) has no presolver plumbing at all, so CPMpy,
    which drives gcs through it, cannot reach it.
-4. A `.scp` is a model and a presolver is a solve option, so this is a gap in
-   `glasgow_scp_solver` (no flag, checked by `--help` at `86caad24`), not in the
-   format. No issue records it: #983's table has no `.scp` column. There is no
-   environment variable or option that reaches it either. Since the binary is
-   in-tree, that is now filed as #1374.
+4. A `.scp` is a model and a presolver is a solve option, so the format cannot
+   ask for it, and `glasgow_scp_solver` takes the same two options as the
+   other two binaries instead (#1374). It had none at the audit.
 
 This is the only presolver in the tree that any front end can turn on (#983's
 table).
@@ -490,12 +489,12 @@ off no label is looked up, and every right-shaped donor lifts.
 
 ### Cake conformity
 
-There are no rows to conform. A `.scp` has no notion of a presolver, and no SCP
-chain case runs one. None can, because the chain solves with
-`glasgow_scp_solver`, which has no switch for it (#1374). The chain's steps do
-work on a presolved proof, though, because cake labels the donor rows `@c[<id>]`
-too. The test is the steps of `verified_encodings/run_scp_chain.bash`, run by
-hand: `cake_pb_cp` re-derives the OPB from the `.scp`, `veripb --elaborate`
+There are no rows to conform. A `.scp` has no notion of a presolver, but the
+chain's steps work on a presolved proof, because cake labels the donor rows
+`@c[<id>]` too. `scp_chain_difference_presolved_sat` and `_unsat` run the chain
+with `--difference-logic`, over comparison and linear donors together (#1374).
+Before those, the test was the steps of `verified_encodings/run_scp_chain.bash`,
+run by hand: `cake_pb_cp` re-derives the OPB from the `.scp`, `veripb --elaborate`
 checks the solver's proof against it, and `cake_pb_cp` re-checks the core.
 
 - **Linear donors pass.** These were re-run here on `86caad24`:
@@ -1721,8 +1720,9 @@ These are phrased as a user meets them:
 - **"The search tree changed though nothing was lifted that could
   propagate."** The installed propagator raises the degree of its
   variables, and that changes `dom_then_deg`'s tie-breaks.
-- **"I can't turn it on from Python or a `.scp`."** Neither has a switch:
-  `gcspy` is #983's, and `glasgow_scp_solver`'s is #1374.
+- **"I can't turn it on from Python."** `gcspy` has no switch (#983). A `.scp`
+  file cannot ask for it either, but `glasgow_scp_solver --difference-logic`
+  can.
 
 ### Next steps
 

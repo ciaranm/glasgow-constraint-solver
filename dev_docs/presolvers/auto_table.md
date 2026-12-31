@@ -15,7 +15,7 @@
 >
 > Commented on by this audit: #816 (the subproblem search ignores the abort
 > flag, a case #816 already claims), and #1374, now asked to cover every
-> presolver (`glasgow_scp_solver` can add none, this one included; the
+> presolver (`glasgow_scp_solver` can add only `DifferenceLogic`; the
 > comment was written with
 > [`parity_system_gathering.md`](parity_system_gathering.md)'s audit).
 > Already open and touching it: #983 (no front end can add it), #1210
@@ -78,7 +78,7 @@ Five things to know before touching it.
   `examples/auto_table`, and from three examples' `--autotable` or
   `--variant auto-table` flags. Since the `.scp` is a model and this is a
   solve option, `glasgow_scp_solver` cannot reach it either (#1374, which
-  asked for that binary's difference-logic switch and is now asked to cover
+  asked for that binary's difference-logic switch, now in, and is asked to cover
   every presolver).
 - **Its cost is a search, with no budget and no stop.** It is proportional
   to the subproblem's nodes, plus `T` tuples of storage. The subproblem's
@@ -203,7 +203,7 @@ The entry-point table, with one row because there is one class:
    `glasgow_scp_solver`'s gap, not the format's. #1374 records it: it asked
    for the difference-logic switch, and a comment now asks it to cover every
    presolver (#983's table has no `.scp` column). `glasgow_scp_solver.cc`
-   and `scp_reader.cc` never call `add_presolver`. A switch for this
+   adds `DifferenceLogic` only, and `scp_reader.cc` adds none. A switch for this
    presolver would also need
    a way to name the scope.
 
@@ -375,7 +375,7 @@ one tried:
 - an optimisation.
 
 No chain lane exists for it, and none can be added: `glasgow_scp_solver`
-has no presolver switch (#1374), and a switch for this presolver would
+has no switch for this presolver (#1374), and one would
 also need a way to name the scope.
 
 ### Proof-time state

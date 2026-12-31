@@ -1,5 +1,6 @@
 #include <gcs/current_state.hh>
 #include <gcs/exception.hh>
+#include <gcs/presolvers/difference_logic.hh>
 #include <gcs/problem.hh>
 #include <gcs/scp_reader.hh>
 #include <gcs/solve.hh>
@@ -8,6 +9,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <memory>
 #include <string>
 
 #include <cxxopts.hpp>
@@ -28,6 +30,7 @@ using std::cout;
 using std::ifstream;
 using std::istreambuf_iterator;
 using std::make_optional;
+using std::make_shared;
 using std::nullopt;
 using std::string;
 
@@ -62,9 +65,18 @@ auto main(int argc, char * argv[]) -> int
             ("parse-only",
                 "Read the file and post its constraints, but do "
                 "not search: a cheap check that the .scp is one "
-                "this solver can rebuild")                               //
-            ("stats", "Print solve statistics")                          //
-            ("file", "The .scp file to solve", cxxopts::value<string>()) //
+                "this solver can rebuild")      //
+            ("stats", "Print solve statistics") //
+            // The same two options as fzn-glasgow and the XCSP3 solver. A
+            // .scp file is a model, so it cannot ask for a presolver itself.
+            ("difference-logic",                                                                        //
+                "Lift difference-shaped constraints (x - y <= d) into one global difference-logic "     //
+                "propagator, alongside their own propagators")                                          //
+            ("difference-logic-simplify",                                                               //
+                "Run the difference-logic root simplification stage: on (the default) or off. Ignored " //
+                "without --difference-logic",                                                           //
+                cxxopts::value<string>()->default_value("on"))                                          //
+            ("file", "The .scp file to solve", cxxopts::value<string>())                                //
             ;
         options.parse_positional({"file"});
         options.positional_help("scp-file.scp");
@@ -80,6 +92,12 @@ auto main(int argc, char * argv[]) -> int
         println("Usage: {} [options] scp-file.scp", argv[0]);
         cout << options.help() << std::endl;
         return options_vars.contains("help") ? EXIT_SUCCESS : EXIT_FAILURE;
+    }
+
+    auto simplify = options_vars["difference-logic-simplify"].as<string>();
+    if (simplify != "on" && simplify != "off") {
+        println(cerr, "Error: unknown --difference-logic-simplify value {}, expected on or off", simplify);
+        return EXIT_FAILURE;
     }
 
     auto file_name = options_vars["file"].as<string>();
@@ -140,6 +158,12 @@ auto main(int argc, char * argv[]) -> int
             else
                 problem.maximise(model.objective->variable);
         }
+
+        // The counters reach --stats through the presolver's stats blocks.
+        if (options_vars.contains("difference-logic"))
+            problem.add_presolver(DifferenceLogic{make_shared<DifferenceLogicStats>()}
+                    .simplifying_at_root(simplify == "on")
+                    .reporting_simplification_to(make_shared<DifferenceSimplificationStats>()));
 
         // With an objective, every solution is just the next bound on the way to
         // the optimum, so the search must run to completion however --all is set;
