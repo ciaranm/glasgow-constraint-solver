@@ -3,6 +3,7 @@
 #include <gcs/constraints/in.hh>
 #include <gcs/constraints/innards/constraints_test_utils.hh>
 #include <gcs/constraints/linear.hh>
+#include <gcs/exception.hh>
 #include <gcs/problem.hh>
 #include <gcs/solve.hh>
 
@@ -12,6 +13,7 @@
 #include <optional>
 #include <random>
 #include <set>
+#include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -324,11 +326,10 @@ auto position_variable(const Position & pos, const vector<IntegerVariableID> & v
 // The propagator used to disable itself whenever vars[0] was single-valued
 // after a call, but either of its passes can fix vars[0] part-way through
 // while another position still holds a different value, or several. Every
-// shape the call site in main() passes here gave wrong answers that way,
-// except {x, x + 1} at an odd width: there the domain empties before x is
+// shape main() passes here for #1153 gave wrong answers that way, except
+// {x, x + 1} at an odd width: there the domain empties before x is
 // fixed, so that one is a control that passed on the old code too.
-auto run_disable_test(bool proofs, const string & label, const vector<vector<int>> & domains, const vector<Position> & positions, bool check_gac)
-    -> void
+auto run_disable_test(bool proofs, const string & label, const vector<vector<int>> & domains, const vector<Position> & positions) -> void
 {
     print(cerr, "all_equal disable [{}]{}", label, proofs ? " with proofs:" : ":");
     cerr << flush;
@@ -352,11 +353,58 @@ auto run_disable_test(bool proofs, const string & label, const vector<vector<int
 
     set<tuple<vector<int>>> actual;
     auto proof_name = proofs ? make_optional("all_equal_test_disable") : nullopt;
-    if (check_gac)
-        solve_for_tests_checking_gac(p, proof_name, expected, actual, tuple{vars});
-    else
-        solve_for_tests(p, proof_name, actual, tuple{vars});
+    solve_for_tests_checking_gac(p, proof_name, expected, actual, tuple{vars});
     check_results(proof_name, expected, actual);
+}
+
+// Random positions over fewer variables than positions, so that most instances
+// repeat one, checked for GAC.
+auto run_random_repeats_test(bool proofs, mt19937 & rand) -> void
+{
+    auto random_int = [&](int lo, int hi) { return std::uniform_int_distribution<int>{lo, hi}(rand); };
+    vector<vector<int>> domains;
+    for (int i = 0, n = random_int(1, 3); i < n; ++i) {
+        auto lo = random_int(-4, 2);
+        auto domain = int_range(lo, lo + random_int(0, 7));
+        if (random_int(0, 1))
+            std::erase_if(domain, [&](int) { return 0 == random_int(0, 3); });
+        if (domain.empty())
+            domain.push_back(lo);
+        domains.push_back(domain);
+    }
+    vector<Position> positions;
+    for (int i = 0, n = random_int(2, 5); i < n; ++i)
+        positions.push_back({random_int(0, static_cast<int>(domains.size()) - 1), random_int(0, 2) ? 1 : -1, random_int(-1, 1)});
+    run_disable_test(proofs, "random_repeats", domains, positions);
+}
+
+// The number of propagations a repeat takes must not grow with the domain.
+// This is a count rather than a row in the large domain audit lane, because no
+// one call did any walking for that to see.
+auto run_wide_repeats_test(bool proofs, const string & label, const vector<Position> & positions, unsigned long long expected_solutions) -> void
+{
+    println(cerr, "all_equal wide repeats [{}]{} expecting {} solutions", label, proofs ? " with proofs:" : ":", expected_solutions);
+
+    Problem p;
+    auto vars = p.create_integer_variable_vector(2, 0_i, 100000_i);
+    vector<IntegerVariableID> posted;
+    for (const auto & pos : positions)
+        posted.push_back(position_variable(pos, vars));
+    p.post(AllEqual{posted});
+
+    auto proof_name = proofs ? make_optional("all_equal_test_wide_repeats") : nullopt;
+    auto stats = solve_with(p,
+        SolveCallbacks{
+            .solution = [&](const CurrentState &) -> bool { return true; }, //
+            .stats_report = silent_stats_report()                           //
+        },
+        proof_name ? make_optional<ProofOptions>(ProofFileNames{*proof_name}) : nullopt);
+    if (stats.solutions != expected_solutions)
+        throw UnexpectedException{"wrong number of solutions"};
+    if (stats.propagations > 10)
+        throw UnexpectedException{"took " + std::to_string(stats.propagations) + " propagations over a wide domain"};
+    if (proofs)
+        verify_proof_and_clean_up(*proof_name);
 }
 
 // The same bug with holes made during search rather than at the root: other
@@ -489,22 +537,41 @@ auto main(int argc, char * argv[]) -> int
             // Issue #1153. vars[0] holey, and no hole left once the bounds
             // pass is done, so the hole pass never runs: x in {1, 3} and
             // y in {2, 4} land on x = 3 and y = 2.
-            run_disable_test(proofs, "holey_first_unsat", {{1, 3}, {2, 4}}, {{0, 1, 0}, {1, 1, 0}}, true);
-            run_disable_test(proofs, "holey_first_sat", {{1, 5}, int_range(0, 3)}, {{0, 1, 0}, {1, 1, 0}}, true);
-            run_disable_test(proofs, "holey_first_three", {{0, 2, 4}, int_range(1, 3), int_range(1, 3)}, {{0, 1, 0}, {1, 1, 0}, {2, 1, 0}}, true);
+            run_disable_test(proofs, "holey_first_unsat", {{1, 3}, {2, 4}}, {{0, 1, 0}, {1, 1, 0}});
+            run_disable_test(proofs, "holey_first_sat", {{1, 5}, int_range(0, 3)}, {{0, 1, 0}, {1, 1, 0}});
+            run_disable_test(proofs, "holey_first_three", {{0, 2, 4}, int_range(1, 3), int_range(1, 3)}, {{0, 1, 0}, {1, 1, 0}, {2, 1, 0}});
             // A repeat through an offset view fixes x part-way through the
             // bounds pass, over intervals; and through the hole pass's removals
             // from x + 1, when the bounds pass leaves x holey.
-            run_disable_test(proofs, "offset_repeat", {int_range(0, 2), int_range(0, 5)}, {{0, 1, 0}, {1, 1, 0}, {0, 1, 1}}, false);
-            run_disable_test(proofs, "offset_repeat_holey", {{-1, 0, 1, 2, 4, 5}, int_range(0, 5)}, {{0, 1, 0}, {1, 1, 0}, {0, 1, 1}}, false);
+            run_disable_test(proofs, "offset_repeat", {int_range(0, 2), int_range(0, 5)}, {{0, 1, 0}, {1, 1, 0}, {0, 1, 1}});
+            run_disable_test(proofs, "offset_repeat_holey", {{-1, 0, 1, 2, 4, 5}, int_range(0, 5)}, {{0, 1, 0}, {1, 1, 0}, {0, 1, 1}});
             // Through an opposite-sign view: 2 - x >= 1 fixes x = 1.
-            run_disable_test(proofs, "negated_repeat", {int_range(0, 3), int_range(1, 5)}, {{0, 1, 0}, {1, 1, 0}, {0, -1, 2}}, false);
+            run_disable_test(proofs, "negated_repeat", {int_range(0, 3), int_range(1, 5)}, {{0, 1, 0}, {1, 1, 0}, {0, -1, 2}});
             // {x, x + 1} is unsatisfiable, and y is free. At an even width x is
             // fixed mid-call before its domain empties; at an odd width it
             // empties first.
             for (int width : {2, 10, 11})
                 run_disable_test(
-                    proofs, "offset_pair_width_" + std::to_string(width), {int_range(0, width), int_range(0, width)}, {{0, 1, 0}, {0, 1, 1}}, false);
+                    proofs, "offset_pair_width_" + std::to_string(width), {int_range(0, width), int_range(0, width)}, {{0, 1, 0}, {0, 1, 1}});
+
+            // Issue #1154: repeats are decided at the root. Between positions
+            // that are not neighbours, and with the first position negated.
+            run_disable_test(proofs, "same_view_repeat", {int_range(-2, 4), int_range(0, 9)}, {{0, -1, 3}, {1, 1, 0}, {0, -1, 3}});
+            run_disable_test(proofs, "negated_offset_repeat", {int_range(-2, 4), int_range(0, 9)}, {{0, -1, 3}, {1, 1, 0}, {0, -1, 5}});
+            run_disable_test(proofs, "far_negated_repeat", {int_range(-6, 6), int_range(-6, 6), int_range(-9, 9)},
+                {{1, 1, 0}, {0, -1, -1}, {2, -1, 2}, {0, 1, 5}});
+            run_disable_test(proofs, "odd_negated_repeat", {int_range(-6, 6), int_range(-6, 6)}, {{0, 1, 0}, {1, 1, 0}, {0, -1, -3}});
+            run_disable_test(proofs, "two_negated_repeats", {int_range(0, 9)}, {{0, 1, 0}, {0, -1, 6}, {0, -1, 8}});
+            run_disable_test(proofs, "fixed_outside_bounds", {int_range(0, 9)}, {{0, 1, 0}, {0, -1, -10}});
+            run_disable_test(proofs, "fixed_in_hole", {{0, 1, 2, 4, 5}}, {{0, 1, 0}, {0, -1, 6}});
+            for (int i = 0; i < 20; ++i)
+                run_random_repeats_test(proofs, rand);
+
+            // The width of the domain does not matter.
+            run_wide_repeats_test(proofs, "offset", {{0, 1, 0}, {0, 1, 1}}, 0);
+            run_wide_repeats_test(proofs, "far_offset", {{0, 1, 0}, {1, 1, 0}, {0, 1, 1}}, 0);
+            run_wide_repeats_test(proofs, "negated", {{0, 1, 0}, {1, 1, 0}, {0, -1, 100000}}, 1);
+            run_wide_repeats_test(proofs, "odd_negated", {{0, 1, 0}, {1, 1, 0}, {0, -1, 100001}}, 0);
 
             run_search_holes_test(proofs, "trial_437", {{1, 5}, {0, 3}, {0, 3}, {0, 5}, {0, 5}, {0, 5}}, {{0, 4}}, {{1, 4, 4}, {1, 4, 6}}, {0, 1, 2},
                 {3, 4, 5, 0, 1, 2});

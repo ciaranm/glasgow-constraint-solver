@@ -511,7 +511,7 @@ namespace
             });
         add("AllEqual", Expect::Clean, [](Problem & p) { p.post(AllEqual{wide(p, 3)}); });
         add("AllEqual/holes", Expect::Clean, [](Problem & p) {
-            // all_equal.cc:116 prunes every variable to the intersection of all
+            // all_equal.cc:226 prunes every variable to the intersection of all
             // the domains once any of them has holes. It used to walk each
             // interval of the difference a value at a time, so it needed a
             // *large* difference as well as a hole; it now removes each range in

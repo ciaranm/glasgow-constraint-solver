@@ -979,7 +979,7 @@ now a `KnownTrip`:
   probe made the hazard disappear by being too wide. (And a narrow entry reaches
   only half of that sweep; see below.)
 * `AllEqual` needed holes *and* a large difference. Bounds propagation runs first
-  (`all_equal.cc:97-104`) and collapses a merely narrow partner, so the hole has
+  (`all_equal.cc:207-214`) and collapses a merely narrow partner, so the hole has
   to be spread across the full width: a two-value domain at the extremes leaves
   the whole middle of the other variable to be removed, which was one value at a
   time and is now one range removal.

@@ -379,9 +379,8 @@ variant](TEMPLATE.md#the-presolver-variant).
   the call while another position was left unequal to it, so
   `AllEqual{x, y}` with `x ∈ {1, 3}`, `y ∈ {2, 4}` reported `(3, 2)`, from
   the C++ API, the `.scp` reader, XCSP3 and, under search, MiniZinc; it now
-  disables only when the entry bounds meet. A same-sign repeat with offsets
-  (`{x, x + 1}`) takes W/2 calls to fail, and an opposite-sign one is
-  not `bounds(Z)`; both need a view, which only the C++ API can post. On an
+  disables only when the entry bounds meet. A repeated variable is
+  decided at the root since #1154, so it is GAC on those too. On an
   identical enumeration it makes 4.0 to 15.0 times fewer calls than the
   `n − 1` `Equals` it replaces, but is no faster, and takes 4.6 to 10.5 times
   Gecode's time. Bounds and values are one RUP each, a removed interval three;
