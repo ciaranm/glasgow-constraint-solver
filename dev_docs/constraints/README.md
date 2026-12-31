@@ -348,7 +348,9 @@ variant](TEMPLATE.md#the-presolver-variant).
   quarter of the time. Also: its proofs are quadratic in the
   array per inference, 654 MB for 211 inferences at 200; repeated variables,
   which lex-leader symmetry breaking produces in seven corpus models, lose
-  generalised arc consistency, and one such shape takes W/2 calls to fail;
+  generalised arc consistency, except, since #1143's first step, where a variable
+  only repeats at the same position of both arrays (which used to take W/2 calls
+  to fail);
   and the reified detection is incomplete. Fixed since the audit: under the general constructor's `NotIf`
   a correct inference was justified under the wrong half of the condition
   (VeriPB rejected 50 of 160 random proofs; #1179), and `LexSmartTable`
