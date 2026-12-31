@@ -1517,14 +1517,15 @@ it is the deliverable of this PR.
 **3. Zero-weight-cycle unification — not implemented, but detected and counted.**
 See below.
 
-**4. Node removal — implemented in part, internal.** A node with no incident
-edge left cannot send or receive a bound, so it is dropped from the round bound,
-which falls to the number of nodes that still have an edge. That is all it
-does: the propagator still seeds the isolated nodes (all of them on the
-incremental route's first call and on every call from scratch, and one whose
-bound has moved on a later incremental call), scans them on every wake and is
-woken by their bounds, although `isolated_nodes_removed` counts them as removed
-(#1385). In practice these are nodes that only ever appeared in a static bound.
+**4. Node removal — implemented, internal.** A node with no incident
+edge left cannot send or receive a bound, so it is dropped: the graph is
+renumbered over the nodes that still have an edge, and the round bound falls to
+their number. Until #1385 only the round bound changed, and the propagator went
+on seeding and scanning the dropped nodes. Static bounds keep the original
+numbering, so they still reach a dropped node. The propagator is still woken by
+a dropped node's bounds, because its triggers are fixed before this stage runs;
+but if no edge is left at all, and no conditional static bound, it disables
+itself on its first call. In practice these are nodes that only ever appeared in a static bound.
 
 ### The proof for condition fixing
 
@@ -1674,8 +1675,7 @@ worth stating plainly. `--variant=global --order unlucky --mode fixpoint`:
 | 640 | 1,283 | 1,287 | 0.312 | 0.474 | 0.164 | 639 |
 
 `recursions` and `propagations` are identical down every column — which is the
-point, since redundant-edge removal and the lower round bound (node removal,
-which keeps the nodes: #1385) are propagation-neutral by construction — and the
+point, since redundant-edge removal and node removal are propagation-neutral by construction — and the
 entire wall-time difference is the Johnson's pass. It drops `n - 1` edges out of
 `n(n+5)/2`, i.e. essentially nothing, and costs 30 to 50 % of the solve.
 `--mode refute` is the same, with the Johnson's pass accounting for the whole

@@ -721,7 +721,7 @@ Facts that hold for rules 1 and 2:
   case under `luby(50)` (`disjunctive_2d_test.cc:500-503`), whose strict proof
   carries 744 learned-nogood lines (counted by the fact-check); and
   `difference_test`'s randomised restart stress
-  (`difference_constraints_test.cc:1125-1187`). None of them checks the store as
+  (`difference_constraints_test.cc:1157-1219`). None of them checks the store as
   such; they exercise it.
 - **`restarts_test`**: the Luby sequence.
 - **`scp_reader_test`**: one `nogoods` enumeration and one round trip.
@@ -1172,7 +1172,7 @@ Anything else, which would need work first:
   #1396.
 - `restarts.hh:23-26`: restarts with all-solution enumeration are "rejected at
   runtime (gcs::solve_with throws UnimplementedException)";
-  `difference_constraints_test.cc:1132-1134` says the same. `solve.hh:133-134`
+  `difference_constraints_test.cc:1164-1166` says the same. `solve.hh:133-134`
   says restarts are "Sound only for finding one solution or for optimising".
   Both are stale: enumeration with restarts is supported, and `solve.cc` throws
   nothing. `fzn_glasgow.cc:371-373`'s help and `minizinc/glasgow.msc.in:10`'s
