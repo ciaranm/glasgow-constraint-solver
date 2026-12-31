@@ -262,9 +262,10 @@ deterministic `Regular` posted to keep the solution count small:
 ## `Regular`'s Top-level scaffolding
 
 `install_initialiser` emits, **once** at search root and only if proof
-logging is enabled at `AssertionLevel::Off` (above `Off` it emits only an
-ambiguous automaton's canonical run, since the per-call inferences are
-asserted; #1332 is what that leaves out):
+logging is enabled at `AssertionLevel::Off` (above `Off`, where the per-call
+inferences are asserted, it emits only what solution lines need: an ambiguous
+automaton's canonical run, or an unambiguous non-deterministic one's statically
+dead states):
 
 1. **Per-val backward chains.** For each `(i, q', val)` with
    `val ∈ initial dom(vars[i])`:

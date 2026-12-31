@@ -706,8 +706,8 @@ variant](TEMPLATE.md#the-presolver-variant).
   start is not final (#1329), and its proofs were rejected because its
   scaffold left out three kinds of published unit clause (#1331), both fixed
   by #1366; above `Off` the default strategy
-  omits the static dead lines an unambiguous NFA's solution lines need
-  (#1332); and the scaffolding `Regular` writes at every level is rejected at
+  omitted the static dead lines an unambiguous NFA's solution lines need
+  (#1332, fixed); and the scaffolding `Regular` writes at every level is rejected at
   `Inferences` and `Backtracking` for a variable declared as a range whose
   bounds unit propagation cannot recover, such as `-1..2`, or a view whose own
   range is one, because the tracker omits the boundary pins above `Links`
