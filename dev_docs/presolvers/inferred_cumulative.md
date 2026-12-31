@@ -13,8 +13,8 @@
 > (Sidorov's early stop, correctly gated), #868 (cross-solver comparisons),
 > #976 (the scheduling tracker), #983 (no front end reaches the scheduling
 > presolvers). Owned by `cumulative.md`: #1234, and #1267 (the installed
-> makespan initialiser scans the whole candidate horizon; filed from the
-> Codex review). At
+> makespan initialiser scanned the whole candidate horizon; filed from the
+> Codex review, and fixed). At
 > `AssertionLevel::Definitions` and above, a derived `Cumulative`
 > over posted donors makes VeriPB reject the proof under the default
 > start-checkpoint encoding. Over a `Disjunctive2D` projection donor the
@@ -500,11 +500,10 @@ per stretch, whatever the horizon. What the pass installs is another matter
 when a makespan is named, in two ways:
 - **The makespan bound's rows**, with proofs on, are linear in the bound.
 - **The installed makespan initialisers**, one per posted cut, run once at
-  the root with proofs on or off. Each scans every candidate bound up to
-  `min(ub(m), last window end)` and sums every counted task at each, so it is
-  `O(n · H)` on a loose `ub(m)` (`cumulative.md`'s `makespan-bound`, #1267).
-  That grows with unused horizon even where the bound, and its certificate's
-  window, stay small. It is not part of the pass's own cost above.
+  the root with proofs on or off. Each tries candidate bounds one at a time and
+  sums every counted task at each, but since #1267 only as far as the tasks'
+  whole energy could reach, not up to a loose `ub(m)` (`cumulative.md`'s
+  `makespan-bound`). It is not part of the pass's own cost above.
 
 ### Propagator inventory
 
@@ -588,9 +587,9 @@ sensitivity is `cumulative.md`'s.
    every read is a bound, and `cumulative_task_window` is two bound reads. Its
    work is in tasks, donors, covers, subproblems and programme states. It is
    **fine at any width**, and at any horizon, for the pass itself. What it
-   installs is not, with a makespan named: each cut's makespan initialiser
-   scans the candidate horizon, proofs on or off (see
-   [Initialisation](#initialisation-and-global-data), #1267).
+   installs is a derived `Cumulative`, whose arrays are horizon-sized; its
+   makespan initialiser's scan has not been since #1267 (see
+   [Initialisation](#initialisation-and-global-data)).
 2. **The reason side.** The pass gives no reasons. The makespan bound's reason
    (`bounds_reason(scope)` over the counted starts, plus presence literals) is
    per task, not per value.

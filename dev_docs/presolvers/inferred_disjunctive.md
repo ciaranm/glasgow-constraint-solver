@@ -18,9 +18,9 @@
 > donor, under the default start-checkpoint encoding, VeriPB rejects the
 > proof. Over a `Disjunctive2D` projection, under any encoding, nothing is
 > installed. That is #1234, owned by
-> [`cumulative.md`](../constraints/cumulative.md). It also shares #1267 (the
-> installed makespan initialiser scans the whole candidate horizon), filed
-> from the Codex review. Tracked under #871.
+> [`cumulative.md`](../constraints/cumulative.md). It also shared #1267 (the
+> installed makespan initialiser scanned the whole candidate horizon; fixed),
+> filed from the Codex review. Tracked under #871.
 
 ### Re-audit, 2026-10-08
 
@@ -475,9 +475,10 @@ clique size `k`:
 
 That is the pass. What it installs adds, when a makespan is named, one
 makespan initialiser per posted clique. Each runs once at the root, with
-proofs on or off, and scans every candidate bound up to `min(ub(m), last
-window end)`, summing the clique's `k` counted members at each: `O(k · H)` on
-a loose `ub(m)` (`cumulative.md`'s `makespan-bound`, #1267).
+proofs on or off, and tries candidate bounds one at a time, summing the clique's
+`k` counted members at each. Since #1267 it tries only as far as the members'
+whole energy could reach, not up to a loose `ub(m)` (`cumulative.md`'s
+`makespan-bound`).
 
 Measured at `7e1c4178` (Release, fataepyc-08, 2026-10-05, pinned to one
 core, proofs off, seed 1). The pass alone was timed between two marker
@@ -610,12 +611,11 @@ is bounds.
    pass reads window bounds (`cumulative_task_window`) and constants. Its work
    is in tasks and appearances, as above. "Reaches for `State`'s per-value
    iterators nowhere at all" is true of `inferred_disjunctive.cc`. What it
-   installs is not horizon-free, with a makespan named: each clique's
-   makespan initialiser scans the candidate horizon at the root, proofs on
-   or off (see [Initialisation](#initialisation-and-global-data), #1267).
-   That grows with unused horizon even when the bound and its certificate's
-   window stay small. Its memory counterpart, the installed constraint's
-   slot prefix, is under item 3.
+   installs is not horizon-free: its
+   slot prefix is under item 3. With a makespan named, each clique's
+   makespan initialiser also used to scan the candidate horizon at the root,
+   and since #1267 does not (see
+   [Initialisation](#initialisation-and-global-data)).
 2. **Reason side.** The pass gives no reasons. The derived constraint's are
    `cumulative.md`'s.
 3. **Proof side.** Per derived time point, the recipe writes

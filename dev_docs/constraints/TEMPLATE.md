@@ -976,8 +976,8 @@ costs apart there and in **Initialisation and global data**: the presolver's
 own discovery pass; the initialisers it installs, which run once at the root
 and may cost CPU with proofs off too; the installed machinery's propagation
 during search; and certificate generation. They need not scale alike. An
-installed makespan initialiser can scan the whole candidate horizon while the
-pass is horizon-free and the certificate covers a short window (#1267). Three
+installed makespan initialiser once scanned the whole candidate horizon while the
+pass was horizon-free and the certificate covered a short window (#1267). Three
 smaller adjustments: the frontend table lists **entry points** (the option or
 flag that turns the presolver on, per frontend), with `frontend gap (#nnn)`
 where a frontend has none; a budget that applies only with proofs on is a
