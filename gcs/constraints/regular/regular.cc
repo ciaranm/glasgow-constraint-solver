@@ -585,19 +585,10 @@ auto Regular::prepare(Propagators & propagators, State & initial_state, ProofMod
     if (_regex) {
         // Alphabet for "." and "[^...]": the contiguous min..max range over the
         // union of the variables' domains, mirroring MiniZinc's semantics.
-        auto lo = Integer::max_value(), hi = Integer::min_value();
+        vector<pair<Integer, Integer>> bounds;
         for (const auto & var : _vars)
-            for (const auto & val : initial_state.each_value_immutable(var)) {
-                if (val < lo)
-                    lo = val;
-                if (val > hi)
-                    hi = val;
-            }
-        vector<Integer> alphabet;
-        for (auto val = lo; val <= hi; ++val)
-            alphabet.push_back(val);
-
-        auto nfa = regex_to_nfa(*_regex, alphabet);
+            bounds.push_back(initial_state.bounds(var));
+        auto nfa = regex_to_nfa(*_regex, regex_alphabet(bounds), _vars.size());
         _num_states = nfa.num_states;
         _transitions = move(nfa.transitions);
         _final_states = move(nfa.final_states);
@@ -615,10 +606,13 @@ auto Regular::prepare(Propagators & propagators, State & initial_state, ProofMod
     // variable's domain gets no row at that position: the row would only mention
     // a literal that is already false, nothing in the proof uses it, and naming
     // it defines order atoms beyond the domain that cake_pb_cp's OPB lacks (#489).
-    _opb_alphabet.assign(_vars.size(), {});
-    for (size_t i = 0; i < _vars.size(); ++i)
-        for (const auto & val : initial_state.each_value_immutable(_vars[i]))
-            _opb_alphabet[i].insert(val);
+    // Only the rows read it, so do not walk the domains when there are none.
+    if (optional_model) {
+        _opb_alphabet.assign(_vars.size(), {});
+        for (size_t i = 0; i < _vars.size(); ++i)
+            for (const auto & val : initial_state.each_value_immutable(_vars[i]))
+                _opb_alphabet[i].insert(val);
+    }
 
     return true;
 }
@@ -744,16 +738,10 @@ auto Regular::s_expr(const ProofModel * const model) const -> SExpr
     const auto * final_states = &_final_states;
     RegexNfa compiled{};
     if (_regex && 0 == num_states) {
-        auto lo = Integer::max_value(), hi = Integer::min_value();
-        for (const auto & var : _vars) {
-            auto [l, u] = tracker.declared_bounds(var);
-            lo = min(lo, l);
-            hi = max(hi, u);
-        }
-        vector<Integer> alphabet;
-        for (auto val = lo; val <= hi; ++val)
-            alphabet.push_back(val);
-        compiled = regex_to_nfa(*_regex, alphabet);
+        vector<pair<Integer, Integer>> bounds;
+        for (const auto & var : _vars)
+            bounds.push_back(tracker.declared_bounds(var));
+        compiled = regex_to_nfa(*_regex, regex_alphabet(bounds), _vars.size());
         num_states = compiled.num_states;
         transitions = &compiled.transitions;
         final_states = &compiled.final_states;

@@ -720,7 +720,7 @@ variant](TEMPLATE.md#the-presolver-variant).
   with `mdd`, fixed), and `Upfront`'s and `PerCall`'s cascades rescanned a state's
   targets, so one decision that deleted many edges cost quadratic time even
   for a deterministic automaton (#1352, fixed); the regex form's value-by-value
-  alphabet is a comment on #1227.
+  alphabet is a comment on #1227 (fixed).
 - [`mdd.md`](mdd.md) — `MDD`, MiniZinc's and XCSP3's `mdd`: a sequence of
   variables spells a root to accepting path through a deterministic layered
   diagram. One class, one propagator and one rule, `unsupported-value`, made

@@ -136,7 +136,8 @@ auto run_dup_regular_test(bool proofs, const string & label, const vector<pair<i
 // Regex-string form of the constraint. The oracle is the independent reference
 // matcher from regular/regex.hh, given the same contiguous min..max alphabet
 // that Regular::prepare derives from the variable domains.
-auto run_regular_regex_test(bool proofs, const string & label, const string & regex, const vector<pair<int, int>> & var_ranges) -> void
+auto run_regular_regex_test(bool proofs, const string & label, const string & regex, const vector<pair<int, int>> & var_ranges,
+    const string & same_regex_but_small = "") -> void
 {
     print(cerr, "regular regex {} \"{}\" {} vars{}", label, regex, var_ranges.size(), proofs ? " with proofs:" : ":");
     cerr << flush;
@@ -146,15 +147,13 @@ auto run_regular_regex_test(bool proofs, const string & label, const string & re
         lo = a < lo ? a : lo;
         hi = b > hi ? b : hi;
     }
-    vector<Integer> alphabet;
-    for (int v = lo; v <= hi; ++v)
-        alphabet.push_back(Integer(v));
+    IntervalSet<Integer> alphabet{Integer(lo), Integer(hi)};
 
     auto accepts = [&](const vector<int> & seq) -> bool {
         vector<Integer> as_integers;
         for (int v : seq)
             as_integers.push_back(Integer(v));
-        return gcs::innards::regex_reference_accepts(regex, alphabet, as_integers);
+        return gcs::innards::regex_reference_accepts(same_regex_but_small.empty() ? regex : same_regex_but_small, alphabet, as_integers);
     };
 
     set<tuple<vector<int>>> expected, actual;
@@ -265,6 +264,13 @@ auto run_all_regex_tests(bool proofs) -> void
     run_regular_regex_test(proofs, "counted", "0{1,2} 1*", {{0, 1}, {0, 1}, {0, 1}});
     // Negated class over an alphabet with a hole at the top of the range.
     run_regular_regex_test(proofs, "negclass", "[^0] [^0]", {{0, 2}, {0, 2}});
+    // Integers far beyond the domains and the length (issue #1227): a class is
+    // cut to the alphabet, and a count to how many copies fit. The third has no
+    // word short enough, so its automaton has no final state. The reference
+    // matcher does not shorten counts, so give it a small equivalent.
+    run_regular_regex_test(proofs, "wide_class", "[1-1152921504606846975] [^1-1152921504606846975]", {{0, 2}, {0, 2}}, "[1-2] 0");
+    run_regular_regex_test(proofs, "large_count", "(0?){1152921504606846975} 1{1,1152921504606846975}", {{0, 1}, {0, 1}, {0, 1}}, "0* 1 1*");
+    run_regular_regex_test(proofs, "count_too_large", "1{1152921504606846975}", {{0, 1}, {0, 1}}, "1 1 1");
 }
 
 auto run_all_tests(bool proofs, const ViewWrapConfig & view_cfg, bool run_dup) -> void
@@ -547,11 +553,36 @@ auto run_long_cascade_tests() -> bool
     return ok;
 }
 
+// A variable whose two values are as far apart as they can be. With no proof
+// there is nothing to write for the values between them, and this regular
+// expression says nothing about them either, so none of them should be visited:
+// this used to run out of memory (issue #1227).
+auto run_wide_regex_test() -> bool
+{
+    for (const auto & strategy : vector<RegularProofStrategy>{proof_strategy::Upfront{}, proof_strategy::PerCall{}}) {
+        println(cerr, "regular regex over a wide variable");
+        Problem p;
+        auto x = p.create_integer_variable(vector<Integer>{0_i, Integer::max_bounded_value()});
+        auto y = p.create_integer_variable(0_i, 1_i);
+        p.post(Regular{{x, y}, "0{1,5} [1-3]|7 (7 7)*"}.with_proof_strategy(strategy));
+        vector<pair<Integer, Integer>> solutions;
+        solve_with(p, SolveCallbacks{.solution = [&](const CurrentState & s) -> bool {
+            solutions.emplace_back(s(x), s(y));
+            return true;
+        }});
+        if (solutions != vector<pair<Integer, Integer>>{{0_i, 1_i}}) {
+            println(cerr, "wrong solutions for the regular regex over a wide variable");
+            return false;
+        }
+    }
+    return true;
+}
+
 auto main(int argc, char * argv[]) -> int
 {
     establish_and_announce_seed(argc, argv);
 
-    if (! run_malformed_tests())
+    if (! run_malformed_tests() || ! run_wide_regex_test())
         return EXIT_FAILURE;
 
     auto view_cfg = parse_view_wrap_config_from_argv(argc, argv);
